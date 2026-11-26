@@ -119,6 +119,9 @@ class MainActivity : ComponentActivity() {
                         openSd = { openSdStorage() },
                         openTrash = {
                             startActivity(Intent(this@MainActivity, TrashActivity::class.java))
+                        },
+                        openVisual = {
+                            startActivity(Intent(this@MainActivity, PandoraWebActivity::class.java))
                         }
                     )
                 }
@@ -202,7 +205,8 @@ private val homeModules = listOf(
 private fun PandoraDashboard(
     openInternal: () -> Unit,
     openSd: () -> Unit,
-    openTrash: () -> Unit
+    openTrash: () -> Unit,
+    openVisual: () -> Unit
 ) {
     var notice by remember { mutableStateOf<String?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -248,6 +252,14 @@ private fun PandoraDashboard(
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.headlineLarge
             )
+            Button(
+                onClick = openVisual,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+            ) {
+                Icon(Icons.Outlined.Image, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Novo visual Hatchable · Android")
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth()
