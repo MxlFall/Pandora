@@ -155,6 +155,7 @@ class LocalExplorerActivity : ComponentActivity() {
         var viewMenu by remember { mutableStateOf(false) }
         var newMenu by remember { mutableStateOf(false) }
         var moreMenu by remember { mutableStateOf(false) }
+        var bottomNewMenu by remember { mutableStateOf(false) }
         var selectionMode by remember { mutableStateOf(false) }
         var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
         var pending by remember { mutableStateOf<TransferRequest?>(null) }
@@ -734,7 +735,54 @@ class LocalExplorerActivity : ComponentActivity() {
                 }
             },
             bottomBar = {
-                if (selectionMode) {
+                if (pending != null) {
+                    val operation = pending!!
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = {
+                                if (operation.move) dialog = "move" else pasteFiles()
+                            },
+                            enabled = !busy
+                        ) { Text(if (busy) "Aguarde" else "Colar") }
+                        Box {
+                            TextButton(onClick = { bottomNewMenu = true }, enabled = !busy) {
+                                Icon(Icons.Outlined.Add, contentDescription = null)
+                                Text("Novo")
+                            }
+                            DropdownMenu(
+                                expanded = bottomNewMenu,
+                                onDismissRequest = { bottomNewMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Pasta") },
+                                    onClick = {
+                                        bottomNewMenu = false
+                                        inputName = ""
+                                        dialog = "newFolder"
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Arquivo de texto") },
+                                    onClick = {
+                                        bottomNewMenu = false
+                                        inputName = ""
+                                        dialog = "newText"
+                                    }
+                                )
+                            }
+                        }
+                        TextButton(onClick = { pending = null }, enabled = !busy) {
+                            Icon(Icons.Outlined.Close, contentDescription = null)
+                            Text("Cancelar")
+                        }
+                    }
+                } else if (selectionMode) {
                     Row(
                         modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
                             .padding(vertical = 5.dp),
@@ -745,18 +793,20 @@ class LocalExplorerActivity : ComponentActivity() {
                         BottomAction("Cortar", Icons.Outlined.ContentCut, Modifier.weight(1f),
                             selected.isNotEmpty() && !busy) { chooseFiles(true) }
                         BottomAction("Apagar", Icons.Outlined.DeleteOutline, Modifier.weight(1f),
-                            selected.isNotEmpty()) {
-                            notice = "A exclusão estará disponível com a lixeira restaurável."
-                            selected = emptySet()
-                            selectionMode = false
+                            selected.isNotEmpty() && !busy) {
+                            trashCandidates = visible.filter { it.absolutePath in selected }
                         }
                         BottomAction("Renomear", Icons.Outlined.DriveFileRenameOutline, Modifier.weight(1f),
-                            selected.size == 1 && !busy) {
-                            target = visible.firstOrNull { it.absolutePath in selected }
-                            inputName = target?.name ?: ""
-                            dialog = "rename"
-                            selected = emptySet()
-                            selectionMode = false
+                            selected.isNotEmpty() && !busy) {
+                            if (selected.size > 1) {
+                                batchFiles = visible.filter { it.absolutePath in selected }
+                            } else {
+                                target = visible.firstOrNull { it.absolutePath in selected }
+                                inputName = target?.name ?: ""
+                                dialog = "rename"
+                                selected = emptySet()
+                                selectionMode = false
+                            }
                         }
                         Box(Modifier.weight(1f)) {
                             BottomAction("Mais", Icons.Outlined.MoreVert, Modifier.fillMaxWidth(),
@@ -773,12 +823,28 @@ class LocalExplorerActivity : ComponentActivity() {
                                 DropdownMenuItem(
                                     text = { Text("Propriedades") },
                                     leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
-                                    enabled = selected.size == 1,
                                     onClick = {
-                                        infoTarget = visible.firstOrNull { it.absolutePath in selected }
+                                        infoTargets = visible.filter { it.absolutePath in selected }
                                         moreMenu = false
                                         selectionMode = false
                                         selected = emptySet()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Renomear em lote") },
+                                    leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, contentDescription = null) },
+                                    enabled = selected.size > 1,
+                                    onClick = {
+                                        batchFiles = visible.filter { it.absolutePath in selected }
+                                        moreMenu = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Compactar (em desenvolvimento)") },
+                                    leadingIcon = { Icon(Icons.Outlined.FolderCopy, contentDescription = null) },
+                                    onClick = {
+                                        moreMenu = false
+                                        notice = "Compactação estará disponível no módulo Compactador."
                                     }
                                 )
                                 DropdownMenuItem(
@@ -806,35 +872,6 @@ class LocalExplorerActivity : ComponentActivity() {
                         }
                     }
                 } else {
-                    if (notice != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(notice ?: "", modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = { notice = null }) { Text("Fechar") }
-                        }
-                    }
-                    if (pending != null) {
-                        val action = pending!!
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(action.items.size.toString() +
-                                (if (action.move) " para mover" else " para copiar"),
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = { pending = null }, enabled = !busy) {
-                                Text("Cancelar")
-                            }
-                            Button(
-                                onClick = { if (action.move) dialog = "move" else pasteFiles() },
-                                enabled = !busy
-                            ) { Text(if (busy) "Processando" else "Colar") }
-                        }
-                    }
                     if (options.layout == ExplorerLayout.GRID) {
                         val size = when (options.previewSize) {
                             PreviewSize.LARGE -> 82.dp
@@ -935,6 +972,11 @@ class LocalExplorerActivity : ComponentActivity() {
                         }
                     }
                 }
+            }
+        }
+        if (notice != null) {
+            Popup(alignment = Alignment.Center) {
+                CenterNotice(notice, onExpired = { notice = null })
             }
         }
     }
