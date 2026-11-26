@@ -1,6 +1,10 @@
 package com.mxlfall.pandora
 
 import android.content.pm.ApplicationInfo
+import android.content.Intent
+import android.net.Uri
+import android.webkit.ValueCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.Color
 import android.os.Bundle
 import android.webkit.WebChromeClient
@@ -23,6 +27,15 @@ import org.json.JSONObject
 class PandoraWebActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private lateinit var bridge: PandoraNativeBridge
+    private var chosenFiles: ValueCallback<Array<Uri>>? = null
+    private val filePicker = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        chosenFiles?.onReceiveValue(
+            WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+        )
+        chosenFiles = null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,13 +73,36 @@ class PandoraWebActivity : ComponentActivity() {
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 allowFileAccess = false
-                allowContentAccess = false
+                // Only files explicitly selected with the system picker are exposed.
+                allowContentAccess = true
                 javaScriptCanOpenWindowsAutomatically = false
                 setSupportMultipleWindows(false)
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             }
             isVerticalScrollBarEnabled = false
-            webChromeClient = WebChromeClient()
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(
+                    webView: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?
+                ): Boolean {
+                    if (filePathCallback == null) return false
+                    chosenFiles?.onReceiveValue(null)
+                    chosenFiles = filePathCallback
+                    try {
+                        val picker = fileChooserParams?.createIntent()
+                            ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                                type = "*/*"
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                            }
+                        filePicker.launch(picker)
+                    } catch (_: Exception) {
+                        chosenFiles?.onReceiveValue(null)
+                        chosenFiles = null
+                    }
+                    return true
+                }
+            }
             webViewClient = object : WebViewClient() {
                 private fun forbidden() =
                     WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
@@ -134,6 +170,8 @@ class PandoraWebActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        chosenFiles?.onReceiveValue(null)
+        chosenFiles = null
         if (::webView.isInitialized) {
             bridge.close()
             webView.removeJavascriptInterface("PandoraAndroid")
