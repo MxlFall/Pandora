@@ -328,6 +328,26 @@ class MainActivity : ComponentActivity() {
                     if (message != null) {
                         Text(message ?: "", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
                     }
+                    if (pending != null) {
+                        val clipboard = pending!!
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                (if (clipboard.move) "Mover " else "Copiar ") + clipboard.files.size + " itens: escolha destino",
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            TextButton(onClick = { pending = null }, enabled = !transferBusy) {
+                                Text("Cancelar")
+                            }
+                            Button(
+                                onClick = { if (clipboard.move) confirmMove = true else paste() },
+                                enabled = !transferBusy && folderStack.isNotEmpty()
+                            ) { Text(if (transferBusy) "Aguarde" else "Colar") }
+                        }
+                    }
                     val current = folderStack.lastOrNull()
                     if (current == null) {
                         Text(
@@ -345,11 +365,34 @@ class MainActivity : ComponentActivity() {
                                 emptyList()
                             }
                         }
+                        if (selectedUris.isNotEmpty()) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    selectedUris.size.toString() + "/" + entries.size + " selecionados",
+                                    Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                TextButton(onClick = { selectedUris = emptySet() }) { Text("Cancelar") }
+                                TextButton(onClick = {
+                                    pending = PendingTransfer(entries.filter { it.uri in selectedUris }, false)
+                                    selectedUris = emptySet()
+                                }) { Text("Copiar") }
+                                TextButton(onClick = {
+                                    pending = PendingTransfer(entries.filter { it.uri in selectedUris }, true)
+                                    selectedUris = emptySet()
+                                }) { Text("Recortar") }
+                            }
+                        }
                         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                             items(entries, key = { it.uri.toString() }) { entry ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth().clickable {
-                                        if (entry.isDirectory) {
+                                        if (selectedUris.isNotEmpty()) {
+                                            toggle(entry.uri)
+                                        } else if (entry.isDirectory) {
                                             folderStack = folderStack + entry
                                         } else {
                                             try {
@@ -369,7 +412,11 @@ class MainActivity : ComponentActivity() {
                                         if (entry.isDirectory) Icons.Outlined.Folder else Icons.Outlined.InsertDriveFile,
                                         contentDescription = null
                                     )
-                                    Spacer(Modifier.width(16.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Checkbox(
+                                        checked = entry.uri in selectedUris,
+                                        onCheckedChange = { toggle(entry.uri) }
+                                    )
                                     Text(entry.name ?: "Arquivo sem nome", maxLines = 2, modifier = Modifier.weight(1f))
                                     var menuExpanded by remember { mutableStateOf(false) }
                                     TextButton(onClick = { menuExpanded = true }) { Text("⋮") }
