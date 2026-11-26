@@ -130,7 +130,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     private fun success(message: String): String =
         JSONObject().put("ok", true).put("message", message).toString()
 
-    private fun error(t: Throwable): String =
+    private fun failureJson(t: Throwable): String =
         JSONObject().put("ok", false).put("message", t.message ?: "Operação não permitida.").toString()
 
     @JavascriptInterface
@@ -156,7 +156,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 .put("free", remaining.toDouble() / 1e9))
         }
         JSONObject().put("ok", true).put("roots", list).toString()
-    } catch (t: Exception) { error(t) }
+    } catch (t: Exception) { failureJson(t) }
 
     @JavascriptInterface
     fun listDirectory(pathJson: String): String = try {
@@ -172,7 +172,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         }
         JSONObject().put("ok", true)
             .put("items", items).put("truncated", children.size > 3000).toString()
-    } catch (t: Exception) { error(t) }
+    } catch (t: Exception) { failureJson(t) }
 
     @JavascriptInterface
     fun metadata(pathJson: String): String = try {
@@ -187,7 +187,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             .put("readable", file.canRead())
             .put("writable", file.canWrite())
             .toString()
-    } catch (t: Exception) { error(t) }
+    } catch (t: Exception) { failureJson(t) }
 
     @JavascriptInterface
     fun properties(pathsJson: String): String = try {
@@ -199,7 +199,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             .put("bytes", stats.bytes).put("folders", stats.folders)
             .put("files", stats.files).put("inaccessible", stats.inaccessible)
             .put("truncated", stats.truncated).toString()
-    } catch (t: Exception) { error(t) }
+    } catch (t: Exception) { failureJson(t) }
 
     @JavascriptInterface
     fun trashList(): String = try {
@@ -211,7 +211,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 .put("date", entry.deletedAt))
         }
         JSONObject().put("ok", true).put("entries", entries).toString()
-    } catch (t: Exception) { error(t) }
+    } catch (t: Exception) { failureJson(t) }
 
     @JavascriptInterface
     fun mediaUrl(pathJson: String): String = try {
@@ -354,7 +354,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             else -> error("Ação desconhecida ou ainda não implementada.")
         }
-    } catch (t: Exception) { error(t) }
+    } catch (t: Exception) { failureJson(t) }
 }
 
 /** Activity abstraction only so the native bridge stays testable without WebView. */
