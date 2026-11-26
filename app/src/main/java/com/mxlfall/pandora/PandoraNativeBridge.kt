@@ -344,7 +344,10 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val request = JSONObject(requestJson)
         when (command) {
             "mediaIndex" -> PandoraMediaIndex.preview(activity, rootFiles, ::registerThumbnail)
-            "mediaIndexFull" -> PandoraMediaIndex.full(activity, rootFiles, ::registerThumbnail)
+            "mediaIndexFull" -> PandoraMediaIndex.full(
+                activity, rootFiles, ::registerThumbnail,
+                request.optBoolean("force", false)
+            )
             "create" -> {
                 val folder = resolve(request.getJSONArray("folder"))
                 require(folder.isDirectory && folder.canWrite()) { "Pasta sem permissão para escrita." }
