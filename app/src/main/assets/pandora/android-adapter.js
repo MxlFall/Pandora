@@ -85,6 +85,7 @@
       const name = row[0], type = row[1];
       metadataCache.set(pathKey([...path, name]), {
         size: Number(row[2]) || 0,
+        thumbUrl: typeof row[4]==='string'?row[4]:'',
         date: Number(row[3]) || 0,
         created: null,
         modified: Number(row[3]) || 0
@@ -142,13 +143,13 @@
   };
 
   // Fast native thumbnails: never decode full-resolution photos in the grid.
-  const thumbnailFor = (f) => android.thumbnailUrl(
-    JSON.stringify(filePath(f.path,f.name))
-  ) || '';
+  const thumbnailFor = (f) => f.thumbUrl ||
+    metadataCache.get(pathKey(filePath(f.path,f.name)))?.thumbUrl ||
+    android.thumbnailUrl(JSON.stringify(filePath(f.path,f.name))) || '';
   window.PandoraFilePreview = (file, tab) => {
     if (!isNativeFolder(tab.path) ||
         !['image','video'].includes(file.type)) return iconFor(file.type);
-    const src=android.thumbnailUrl(JSON.stringify(filePath(tab.path,file.name)));
+    const src=thumbnailFor({...file,path:tab.path});
     if (!src) return iconFor(file.type);
     return '<span class="file-media-thumb"><img loading="lazy" decoding="async" src="' +
       esc(src)+'" alt="">'+(file.type==='video'?
@@ -213,7 +214,7 @@
           const full=row[0];
           return {name:full.at(-1),type:row[1],path:full.slice(0,-1),
             size:Number(row[2])||0,date:Number(row[3])||0,
-            created:null,modified:Number(row[3])||0};
+            thumbUrl:row[4]||'',created:null,modified:Number(row[3])||0};
         });
         mediaStatus='ready';
       }
