@@ -48,6 +48,7 @@
       metadataCache.clear();
       if (onDone) onDone(response);
       else { toast(response.message || 'Operação concluída.'); render(); }
+      if (response.ok && current()?.kind==='gallery') requestMediaIndex();
     });
     try {
       android.submit(id, command, JSON.stringify(payload));
