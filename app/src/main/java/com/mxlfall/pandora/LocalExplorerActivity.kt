@@ -16,10 +16,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,6 +37,17 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.Deselect
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DriveFileRenameOutline
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.FolderMove
+import androidx.compose.material.icons.outlined.FolderCopy
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Storage
@@ -64,6 +77,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -174,10 +188,7 @@ class LocalExplorerActivity : ComponentActivity() {
             } else if (folder == null) {
                 finish()
             } else if (folder.absolutePath == volumeRoot?.absolutePath) {
-                current = null
-                selected = emptySet()
-                selectionMode = false
-                pending = null
+                finish()
             } else {
                 current = folder.parentFile
                 selected = emptySet()
@@ -296,18 +307,32 @@ class LocalExplorerActivity : ComponentActivity() {
                 TopAppBar(
                     title = {
                         Text(
-                            current?.name?.takeIf { it.isNotBlank() } ?: "Armazenamento",
+                            if (selectionMode && current != null) selected.size.toString() + "/" + entries.size
+                            else current?.name?.takeIf { it.isNotBlank() } ?: "Armazenamento",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     },
                     navigationIcon = {
                         IconButton(onClick = { navigateBack() }) {
-                            Icon(Icons.Outlined.ArrowBack, contentDescription = "Voltar")
+                            Icon(
+                                if (selectionMode) Icons.Outlined.Close else Icons.Outlined.ArrowBack,
+                                contentDescription = if (selectionMode) "Sair da seleção" else "Voltar"
+                            )
                         }
                     },
                     actions = {
-                        if (current != null) {
+                        if (selectionMode && current != null) {
+                            IconButton(onClick = { selected = entries.map { it.absolutePath }.toSet() }) {
+                                Icon(Icons.Outlined.SelectAll, contentDescription = "Selecionar tudo")
+                            }
+                            IconButton(onClick = {
+                                val all = entries.map { it.absolutePath }.toSet()
+                                selected = all - selected
+                            }) {
+                                Icon(Icons.Outlined.Deselect, contentDescription = "Inverter seleção")
+                            }
+                        } else if (current != null) {
                             TextButton(onClick = { topMenu = true }) { Text("⋮") }
                             DropdownMenu(expanded = topMenu, onDismissRequest = { topMenu = false }) {
                                 DropdownMenuItem(
