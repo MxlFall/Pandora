@@ -46,7 +46,6 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.FolderMove
 import androidx.compose.material.icons.outlined.FolderCopy
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.InsertDriveFile
@@ -357,7 +356,7 @@ class LocalExplorerActivity : ComponentActivity() {
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Mover para") },
-                                    leadingIcon = { Icon(Icons.Outlined.FolderMove, contentDescription = null) },
+                                    leadingIcon = { Icon(Icons.Outlined.Folder, contentDescription = null) },
                                     onClick = {
                                         pending = LocalPending(entries.filter { it.absolutePath in selected }, true)
                                         actionMenu = false
