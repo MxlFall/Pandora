@@ -297,9 +297,20 @@
     if(mediaStatus==='loading')
       return '<p class="empty-message">Carregando galeria do dispositivo...</p>';
     if(mediaStatus==='failed')
-      return '<p class="empty-message">Não foi possível consultar a galeria. Confira o acesso aos arquivos.</p>';
+      return '<div class="empty-message">Não foi possível consultar a galeria. Confira o acesso aos arquivos.<p><button class="action" data-gallery-rescan>Tentar novamente</button></p></div>';
+    if(!indexedMedia.length)
+      return '<div class="empty-message">Nenhuma mídia localizada pelo índice. O Pandora também verificou as pastas acessíveis.<p><button class="action" data-gallery-rescan>Verificar novamente</button></p></div>';
     return originalGalleryHTML(tab,query);
   };
+  $('pages').addEventListener('click', event => {
+    if (event.target.closest('[data-gallery-rescan]')) {
+      mediaStatus='loading';
+      indexedMedia=[];
+      galleryCache.clear();
+      requestMediaIndex(true);
+      render();
+    }
+  });
   // Open directly from the indexed location (without re-reading the folder).
   galleryOpenMedia=function(full) {
     const file=indexedMedia.find(f=>pathKey([...f.path,f.name])===pathKey(full));
