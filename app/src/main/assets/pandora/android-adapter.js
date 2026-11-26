@@ -352,11 +352,35 @@
       render();
     }
   });
-  // Open directly from the indexed location (without re-reading the folder).
+  // Native mixed-media session, retaining the visible list order.
+  function openNativeMedia(queue, index=0) {
+    const clean=queue.filter(f=>isNativeFolder(f.path));
+    if(!clean.length){toast('Nenhuma mídia disponível.');return}
+    const target=queue[index]||clean[0];
+    const found=clean.findIndex(f=>pathKey([...f.path,f.name])===pathKey([...target.path,target.name]));
+    perform('mediaViewer',{items:clean.map(f=>[...f.path,f.name]),index:Math.max(0,found)},r=>{if(!r.ok)toast(r.message||'Não foi possível abrir a mídia.')});
+  }
+  function nativeFolderMedia(name,path,type) {
+    const t=current();
+    const files=t&&pathKey(t.path)===pathKey(path)&&t.kind!=='gallery'?itemList(t):
+      itemsAt(path).map(([n,k])=>({name:n,type:classifiedType(n,k)}));
+    const queue=files.filter(f=>['image','video'].includes(f.type)).map(f=>({...f,path:[...path]}));
+    let index=queue.findIndex(f=>f.name===name);
+    if(index<0){index=queue.length;queue.push({name,type,path:[...path]})}
+    openNativeMedia(queue,index);
+  }
+  const oldVideoQueue=openVideoQueue;
+  openVideoQueue=function(queue,index=0){
+    if(queue.length&&queue.every(f=>isNativeFolder(f.path)&&!f.local)){openNativeMedia(queue,index);return}
+    return oldVideoQueue(queue,index);
+  };
   galleryOpenMedia=function(full) {
     const file=indexedMedia.find(f=>pathKey([...f.path,f.name])===pathKey(full));
-    if(file?.type==='video'){const queue=indexedMedia.filter(f=>f.type==='video'&&pathKey(f.path)===pathKey(file.path));openVideoQueue(queue,queue.indexOf(file));return;}
-    if(file) openInternalFile(file.name,file.type,file.path);
+    if(!file)return;
+    const visible=current()?._galleryVisibleMedia||[];
+    const queue=visible.length?visible:indexedMedia.filter(f=>pathKey(f.path)===pathKey(file.path));
+    const index=queue.findIndex(f=>pathKey([...f.path,f.name])===pathKey(full));
+    openNativeMedia(index<0?[file]:queue,index<0?0:index);
   };
   // Index once on opening the application, then reuse the result for all albums.
   requestMediaIndex();
@@ -367,23 +391,8 @@
       return;
     }
     if(name.toLowerCase().endsWith('.zip')) { nativeArchiveList(path,name);return; }
-    if(/\.(?:rpgmvp|png_)$/i.test(name)){
-      perform('rpgImagePrepare',{path:filePath(path,name)},result=>{
-        if(result.ok){openImageViewer(name,path);return}
-        if(result.needsKey){nativeRpgPreview(name,path);return}
-        toast(result.message||'Não foi possível ler a imagem RPG Maker.');
-      });
-      return;
-    }
     const mediaType=PandoraFormats.identify(name,type).type;
-    if (mediaType==='image') {
-      openImageViewer(name,path);
-      return;
-    }
-    if (mediaType==='video') {
-      openVideoViewer(name,path);
-      return;
-    }
+    if(mediaType==='image'||mediaType==='video'){nativeFolderMedia(name,path,mediaType);return}
     perform('open',{path:filePath(path,name)},r=>{
       if (!r.ok) toast(r.message);
     });
@@ -646,10 +655,11 @@
     });
   }, true);
 
-  window.pandoraAndroidRefresh = function() {
+  window.pandoraAndroidRefresh = function(forceMedia=false) {
     dirCache.clear();
     metadataCache.clear();
-    if (current()?.kind==='gallery') requestMediaIndex(false);
+    if(forceMedia){galleryCache.clear();requestMediaIndex(true);render()}
+    else if (current()?.kind==='gallery') requestMediaIndex(false);
     else render();
   };
   window.PandoraOpenVideoExternal = (name,path) =>

@@ -3,7 +3,7 @@ name: Pandora Signed Release
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feat/native-media-v014]
     paths:
       - 'app/**'
       - 'web-preview/hatchable/**'

@@ -85,6 +85,24 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         activity.runOnUiThread { (activity as? PandoraWebActivity)?.enterVideoPip(width, height) }
     }
 
+    internal fun viewerFile(path: String): File {
+        val file = resolve(JSONArray(path))
+        require(mediaAllowed(file) && fileType(file) in setOf("image", "video")) { "Mídia indisponível." }
+        return file
+    }
+    internal fun viewerType(file: File): String = fileType(file)
+    internal fun viewerRpg(file: File, key: String? = null): ByteArray {
+        val scope = rpgKeyScope(file)
+        val bytes = PandoraRpgImage.open(file, key ?: rpgSessionKeys[scope])
+        if (key != null) rpgSessionKeys[scope] = key
+        return bytes
+    }
+    internal fun viewerTrash(path: String): TrashReport {
+        val report = trash.moveToTrash(listOf(viewerFile(path)))
+        if (report.succeeded > 0) (activity as? PandoraWebActivity)?.mediaViewerChanged = true
+        return report
+    }
+
     @JavascriptInterface
     fun appVersion(): String = runCatching {
         activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: ""
@@ -465,6 +483,21 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 JSONObject().put("ok", report.errors.isEmpty())
                     .put("completed", report.completed)
                     .put("message", report.summary()).toString()
+            }
+            "mediaViewer" -> {
+                val items = request.getJSONArray("items")
+                require(items.length() in 1..20000) { "Lista de mídia muito grande." }
+                val index = request.getInt("index")
+                require(index in 0 until items.length()) { "Posição inválida." }
+                val paths = (0 until items.length()).map { items.getJSONArray(it).toString() }
+                viewerFile(paths[index])
+                val token = PandoraMediaSessions.put(PandoraMediaSession(this, paths, index))
+                activity.runOnUiThread {
+                    if (!activity.isFinishing && !activity.isDestroyed)
+                        activity.startActivity(Intent(activity, PandoraMediaActivity::class.java).putExtra("session", token))
+                    else PandoraMediaSessions.take(token)
+                }
+                success("Abrindo mídia.")
             }
             "rpgImagePrepare" -> {
                 val file = resolve(request.getJSONArray("path"))
