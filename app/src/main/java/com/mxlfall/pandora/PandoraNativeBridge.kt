@@ -6,6 +6,8 @@ import android.util.LruCache
 import android.util.Size
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.FileInputStream
+import java.io.FilterInputStream
 import android.net.Uri
 import android.os.Environment
 import android.os.StatFs
@@ -278,14 +280,48 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         }
     }
 
-    internal fun mediaResponse(key: String): WebResourceResponse? {
+    internal fun mediaResponse(key: String, rangeHeader: String? = null): WebResourceResponse? {
         val file = mediaFiles[key] ?: return null
         if (!mediaAllowed(file) || (file.extension.lowercase() !in imageExtensions &&
                 file.extension.lowercase() !in videoExtensions)) return null
         return try {
             val mime = MimeTypeMap.getSingleton()
-                .getMimeTypeFromExtension(file.extension.lowercase()) ?: "image/jpeg"
-            WebResourceResponse(mime, null, file.inputStream())
+                .getMimeTypeFromExtension(file.extension.lowercase())
+                ?: if (file.extension.lowercase() in videoExtensions) "video/mp4" else "image/jpeg"
+            val total = file.length()
+            val range = rangeHeader?.let { Regex("""bytes=(\d+)-(\d*)""").find(it) }
+            if (range == null || total <= 0L) {
+                WebResourceResponse(mime, null, file.inputStream())
+            } else {
+                val start = range.groupValues[1].toLongOrNull() ?: return null
+                if (start >= total) return null
+                val explicitEnd = range.groupValues[2].toLongOrNull()
+                val last = minOf(total - 1, explicitEnd ?: total - 1)
+                if (last < start) return null
+                val size = last - start + 1
+                val input = FileInputStream(file)
+                input.channel.position(start)
+                val limited = object : FilterInputStream(input) {
+                    var remaining = size
+                    override fun read(): Int {
+                        if (remaining <= 0) return -1
+                        val read = super.read()
+                        if (read >= 0) remaining--
+                        return read
+                    }
+                    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                        if (remaining <= 0) return -1
+                        val read = super.read(buffer, offset, minOf(length.toLong(), remaining).toInt())
+                        if (read > 0) remaining -= read
+                        return read
+                    }
+                }
+                WebResourceResponse(mime, null, 206, "Partial Content", mapOf(
+                    "Accept-Ranges" to "bytes",
+                    "Content-Range" to "bytes " + start + "-" + last + "/" + total,
+                    "Content-Length" to size.toString()
+                ), limited)
+            }
         } catch (_: Exception) { null }
     }
 
