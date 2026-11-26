@@ -27,6 +27,8 @@ internal object FileTransferEngine {
             val name = source.name ?: "Sem nome"
             try {
                 require(source.exists()) { "Origem indisponível" }
+                require(!move || source.isFile) { "Por segurança, mover pastas ainda não está disponível; use Copiar." }
+                require(source.canRead()) { "Origem sem permissão de leitura" }
                 require(source.uri != destination.uri) { "Origem e destino são iguais" }
                 require(!source.isDirectory || source.uri !in ancestors) {
                     "Não é possível copiar uma pasta para dentro dela mesma"
