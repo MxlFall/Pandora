@@ -51,6 +51,7 @@ class PandoraWebActivity : ComponentActivity() {
 
     private fun updateStoragePermission() {
         val granted = hasStorageAccess()
+        if (granted != storageGranted) bridge.invalidateStorageRoots()
         if (granted && !storageGranted && ::webView.isInitialized) webView.reload()
         storageGranted = granted
         if (!granted && !permissionDialogOpen) {
