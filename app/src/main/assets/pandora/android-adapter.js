@@ -324,6 +324,7 @@
       toast('Este módulo ainda não tem acesso nativo a esses arquivos.');
       return;
     }
+    if(name.toLowerCase().endsWith('.zip')) { nativeArchiveList(path,name);return; }
     if (PandoraFormats.identify(name,type).type==='image') {
       openImageViewer(name,path);
       return;
@@ -450,20 +451,112 @@
       if(!r.ok)toast(r.message);
     });
   };
+  // The original Hatchable dialogs are preserved visually. Only operations
+  // implemented by the Android backend are enabled; no simulated success.
+  let nativeArchiveContext=null;
+  const browserArchiveDialog=archiveDialog;
   archiveDialog = function() {
+    const t=current(), names=selectedNames(t);
+    if(!isNativeFolder(t.path)||!names.length) {
+      toast('Selecione arquivos de uma pasta real.');return;
+    }
+    nativeArchiveContext={id:t.id,path:[...t.path],names};
     hideMenu();
-    modal('Compactar','<p>Compactação ainda não está implementada no Android.</p><p>Os arquivos originais não serão modificados.</p><button class="action" data-modal-action="close">Fechar</button>');
+    browserArchiveDialog();
+    $('modalBody').querySelectorAll('input[name="archiveType"]').forEach(input=>{
+      if(input.value!=='ZIP'){
+        input.disabled=true;
+        input.closest('label').style.opacity='.46';
+        input.closest('label').title='Disponível em uma próxima atualização';
+      }else input.checked=true;
+    });
+    const note=$('archiveFormatNote');
+    if(note){note.textContent='ZIP sem senha já disponível. ZIP protegido, 7Z, RAR e TAR.GZ serão ativados depois da validação dos leitores correspondentes.';note.classList.remove('hidden')}
+    const suggested=$('archiveName');
+    if(suggested&&suggested.value.toLowerCase().endsWith('.zip')) {
+      suggested.value=suggested.value.slice(0,-4);
+    }
   };
+
+  function nativeArchiveList(path, name){
+    if(!isNativeFolder(path))return;
+    modal('Abrir ZIP','<p>Carregando conteúdo do arquivo...</p>');
+    perform('archiveList',{path:filePath(path,name)},response=>{
+      if(!response.ok){modal('Erro', '<p>'+esc(response.message||'ZIP indisponível.')+'</p>');return}
+      const entries=response.entries||[];
+      const rows=entries.map(entry=>
+        '<div class="special-file">'+iconLabel(entry.folder?'folder':'file',esc(entry.name))+
+        '<small>'+compactBytes(entry.size||0)+'</small></div>').join('');
+      modal('Conteúdo do ZIP',
+        '<div class="special-file">'+iconLabel('archive',esc(name))+'</div>'+
+        '<div class="special-list">'+(rows||'<p>ZIP vazio.</p>')+'</div>'+
+        '<p class="note">'+Number(response.count||0)+' itens no ZIP.'+
+        (response.count>entries.length?' Exibindo os primeiros '+entries.length+'.':'')+'</p>'+
+        '<div class="dialog-actions"><button class="action" data-modal-action="close">Fechar</button></div>');
+    });
+  }
+
+  applyExtract = function() {
+    const c=specialContext;
+    if(!c||c.action!=='extract'||current().id!==c.id)return;
+    if(!isNativeFolder(c.path)){toast('Abra uma pasta real.');return}
+    const names=c.items.map(item=>item.name);
+    const password=$('extractPassword')?.value||'';
+    if(password){toast('ZIP com senha ainda não está disponível. Nenhum arquivo foi alterado.');return}
+    if(names.some(n=>!n.toLowerCase().endsWith('.zip'))){
+      toast('A extração real disponível nesta versão é ZIP.');return;
+    }
+    const separate=Boolean($('extractFolders')?.checked);
+    perform('archiveExtract',{folder:[...c.path],names,destination:[...c.path],separate},r=>{
+      if(r.ok){closeModal();exitSelection();render()}
+      toast(r.message||'Não foi possível descompactar.');
+    });
+  };
+
+  // A capture-phase handler prevents the demo's "confirm" action from closing
+  // the dialog without actually creating an archive.
+  $('modal').addEventListener('click',event=>{
+    if(!event.target.closest('[data-confirm-archive]'))return;
+    event.preventDefault();event.stopPropagation();
+    const c=nativeArchiveContext;
+    if(!c||current().id!==c.id){toast('Seleção não disponível.');return}
+    const type=$('modalBody').querySelector('input[name="archiveType"]:checked')?.value;
+    if(type!=='ZIP'){toast('Este formato ainda não está disponível.');return}
+    if($('archivePassword')?.value){
+      toast('ZIP com senha ainda não está disponível; nenhum arquivo foi criado.');
+      return;
+    }
+    let name=$('archiveName')?.value.trim()||'';
+    if(!name){toast('Informe um nome para o ZIP.');return}
+    if(!name.toLowerCase().endsWith('.zip')) name+='.zip';
+    if(!validItemName(name)){toast('Nome inválido.');return}
+    const levels={'Guardar':0,'Rápido':1,'Standard':6,'Melhor':9};
+    const level=levels[$('archiveLevel')?.value]??6;
+    perform('archiveCreate',{folder:[...c.path],names:[...c.names],name,level},r=>{
+      if(r.ok){closeModal();exitSelection();render()}
+      toast(r.message||'Não foi possível compactar.');
+    });
+  },true);
 
   const originalCommand = command;
   command = function(action) {
-    if (action==='openas' || action==='install' || action==='openarchive') {
+    if(action==='extract'){
+      const t=current(),names=selectedNames(t);
+      if(!isNativeFolder(t.path)||!names.length){toast('Selecione arquivos ZIP reais.');return}
+      hideMenu();specialSelectionAction('extract');return;
+    }
+    if(action==='openarchive'){
+      const t=current(),name=selectedNames(t)[0];
+      if(name)nativeArchiveList(t.path,name);
+      hideMenu();return;
+    }
+    if (action==='openas' || action==='install') {
       const t=current(),name=selectedNames(t)[0];
       if (!name) return;
       openInternalFile(name,classifiedType(name),t.path);
       hideMenu();return;
     }
-    if (['extract','playsequence','playlist'].includes(action)) {
+    if (['playsequence','playlist'].includes(action)) {
       hideMenu();toast('Essa função ainda não está disponível no Android.');return;
     }
     return originalCommand(action);
