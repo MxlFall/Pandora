@@ -33,6 +33,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
 
     private val mediaFiles = ConcurrentHashMap<String, File>()
+    private val rpgSessionKeys = ConcurrentHashMap<String, String>()
     private fun registerThumbnail(
         file: File, modified: Long = file.lastModified(), size: Long = file.length()
     ): String {
@@ -60,6 +61,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         workers.shutdownNow()
         mediaWorker.shutdownNow()
         mediaFiles.clear()
+        rpgSessionKeys.clear()
         thumbnails.evictAll()
     }
 
@@ -105,7 +107,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     // and video pipelines. Unsupported ones retain their category icon.
     private val imageExtensions = setOf(
         "jpg", "jpeg", "jpe", "png", "webp", "gif", "bmp",
-        "heic", "heif", "avif", "apng", "svg", "svgz", "psd", "psb"
+        "heic", "heif", "avif", "apng", "svg", "svgz", "psd", "psb", "rpgmvp", "png_"
     )
     private val videoExtensions = setOf(
         "mp4", "mkv", "mov", "webm", "avi", "3gp", "m4v"
@@ -288,6 +290,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         if (!mediaAllowed(file)) return null
         try {
             val ext = file.extension.lowercase()
+            if (ext == "rpgmvp" || ext == "png_") {
+                val keyValue = rpgSessionKeys[file.canonicalPath] ?: return null
+                return WebResourceResponse("image/png", null,
+                    ByteArrayInputStream(PandoraRpgImage.thumbnail(file, keyValue)))
+            }
             if (ext == "svg" || ext == "svgz") return PandoraSvgPreview.response(file)
             if (ext == "psd" || ext == "psb") {
                 val bytes = PandoraPsdPreview.png(file, 288)
@@ -326,6 +333,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 "image/png", null,
                 ByteArrayInputStream(PandoraPsdPreview.png(file, 3000))
             )
+            if (ext == "rpgmvp" || ext == "png_") {
+                val keyValue = rpgSessionKeys[file.canonicalPath] ?: return null
+                return WebResourceResponse("image/png", null,
+                    ByteArrayInputStream(PandoraRpgImage.decode(file, keyValue)))
+            }
             val mime = MimeTypeMap.getSingleton()
                 .getMimeTypeFromExtension(file.extension.lowercase())
                 ?: if (file.extension.lowercase() in videoExtensions) "video/mp4" else "image/jpeg"
@@ -416,6 +428,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 JSONObject().put("ok", report.errors.isEmpty())
                     .put("completed", report.completed)
                     .put("message", report.summary()).toString()
+            }
+            "rpgImageKey" -> {
+                val file = resolve(request.getJSONArray("path"))
+                val keyValue = request.getString("key")
+                // Validate the actual resource before accepting the key.
+                PandoraRpgImage.decode(file, keyValue)
+                rpgSessionKeys[file.canonicalPath] = keyValue
+                success("Imagem RPG Maker autorizada para esta sessão.")
             }
             "archiveCreate" -> {
                 val inputs = selected(request)
