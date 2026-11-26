@@ -16,6 +16,11 @@
   };
   const rootResult = asJson(android.roots());
   const roots = rootResult.ok ? rootResult.roots : [];
+  try {
+    const name = android.appVersion();
+    const badge = document.getElementById('appVersion');
+    if (badge) badge.textContent = name ? 'v' + name : 'Versão indisponível';
+  } catch (e) {}
   const rootNames = new Set(roots.map(r => r.name));
   DEMO_STORAGE.splice(0, DEMO_STORAGE.length, ...roots);
 
