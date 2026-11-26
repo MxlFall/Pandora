@@ -541,6 +541,18 @@
     return originalImageAction(action);
   };
 
+  // If Android cannot decode a particular thumbnail, retain the native
+  // type icon instead of leaving an empty/broken picture in the grid.
+  $('pages').addEventListener('error', event => {
+    const image=event.target;
+    if (image.tagName!=='IMG') return;
+    const container=image.closest('.file-media-thumb,.gallery-cover');
+    if(!container) return;
+    image.insertAdjacentHTML('afterend',
+      icon(container.querySelector('.gallery-video-badge')?'video':'image'));
+    image.remove();
+  }, true);
+
   // The initial HTML was rendered with demo roots by app.js. Immediately
   // replace it with actual device roots, before the user interacts.
   render();
