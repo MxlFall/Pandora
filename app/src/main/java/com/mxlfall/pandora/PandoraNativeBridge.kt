@@ -84,12 +84,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         }
     }
 
-    private fun checkName(value: String): String {
-        require(value.isNotEmpty() && value != "." && value != ".." &&
-            value.length <= 255 && '/' !in value && '\\' !in value &&
-            '\u0000' !in value && '\n' !in value && '\r' !in value) { "Nome inválido." }
-        return value
-    }
+    private fun checkName(value: String): String = PandoraPathPolicy.validateSegment(value)
 
     internal fun resolve(parts: JSONArray): File {
         require(parts.length() in 1..64) { "Localização inválida." }
@@ -100,7 +95,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         for (i in 1 until parts.length()) {
             path = File(path, checkName(parts.getString(i)))
             val canonical = path.canonicalPath
-            require(canonical.startsWith(rootPath + File.separator)) {
+            require(PandoraPathPolicy.isChild(rootPath, canonical)) {
                 "Tentativa de acesso fora do armazenamento autorizado."
             }
         }
@@ -115,7 +110,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val files = (0 until names.length()).map { index ->
             val name = checkName(names.getString(index))
             val file = File(folder, name)
-            require(file.canonicalPath.startsWith(folder.canonicalPath + File.separator)) {
+            require(PandoraPathPolicy.isChild(folder.canonicalPath, file.canonicalPath)) {
                 "Caminho inválido."
             }
             require(file.exists()) { "Arquivo não encontrado: $name" }
