@@ -1,0 +1,135 @@
+package com.mxlfall.pandora
+
+import android.content.pm.ApplicationInfo
+import android.graphics.Color
+import android.os.Bundle
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.ComponentActivity
+import androidx.webkit.WebViewAssetLoader
+import java.io.ByteArrayInputStream
+
+/**
+ * Hatchable's exact offline layout inside Android. The UI is local, and storage
+ * operations travel through PandoraNativeBridge, never through a remote server.
+ */
+class PandoraWebActivity : ComponentActivity() {
+    private lateinit var webView: WebView
+    private lateinit var bridge: PandoraNativeBridge
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.rgb(48, 42, 37)
+        window.navigationBarColor = Color.rgb(48, 42, 37)
+        bridge = PandoraNativeBridge(this)
+
+        val allowedAssets = setOf(
+            "index.html", "style.css", "app.js", "formats.js",
+            "image-viewer.js", "android-adapter.js", "manifest.webmanifest"
+        )
+        val assetLoader = WebViewAssetLoader.Builder()
+            .setDomain("appassets.androidplatform.net")
+            .addPathHandler("/pandora/", WebViewAssetLoader.PathHandler { path ->
+                if (path !in allowedAssets) null
+                else try {
+                    val mime = when {
+                        path.endsWith(".html") -> "text/html"
+                        path.endsWith(".css") -> "text/css"
+                        path.endsWith(".webmanifest") -> "application/manifest+json"
+                        else -> "text/javascript"
+                    }
+                    WebResourceResponse(mime, "utf-8", assets.open("pandora/$path"))
+                } catch (_: Exception) { null }
+            })
+            .addPathHandler("/media/", WebViewAssetLoader.PathHandler { key ->
+                if (!key.matches(Regex("[a-f0-9-]{36}"))) null
+                else bridge.mediaResponse(key)
+            })
+            .build()
+
+        webView = WebView(this).apply {
+            setBackgroundColor(Color.rgb(48, 42, 37))
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                allowFileAccess = false
+                allowContentAccess = false
+                javaScriptCanOpenWindowsAutomatically = false
+                setSupportMultipleWindows(false)
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            }
+            isVerticalScrollBarEnabled = false
+            webChromeClient = WebChromeClient()
+            webViewClient = object : WebViewClient() {
+                private fun forbidden() =
+                    WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?, request: WebResourceRequest?
+                ): Boolean {
+                    val uri = request?.url ?: return true
+                    // Navigation is restricted to local bundled HTML; never open
+                    // external content in a context exposing the native bridge.
+                    return uri.scheme != "https" ||
+                        uri.host != "appassets.androidplatform.net" ||
+                        uri.path != "/pandora/index.html"
+                }
+
+                override fun shouldInterceptRequest(
+                    view: WebView?, request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    val uri = request?.url ?: return forbidden()
+                    if (uri.scheme != "https" || uri.host != "appassets.androidplatform.net") {
+                        return forbidden()
+                    }
+                    return assetLoader.shouldInterceptRequest(uri) ?: forbidden()
+                }
+            }
+            addJavascriptInterface(bridge, "PandoraAndroid")
+            loadUrl(PandoraNativeBridge.ORIGIN + "/pandora/index.html")
+        }
+        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            WebView.setWebContentsDebuggingEnabled(true)
+        }
+        setContentView(FrameLayout(this).apply {
+            addView(webView, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+        })
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                webView.evaluateJavascript(
+                    "typeof pandoraAndroidBack === 'function' ? pandoraAndroidBack() : false"
+                ) { handled ->
+                    if (handled != "true") finish()
+                }
+            }
+        })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::webView.isInitialized) {
+            webView.evaluateJavascript(
+                "typeof pandoraAndroidRefresh === 'function' ? pandoraAndroidRefresh() : null",
+                null
+            )
+        }
+    }
+
+    override fun onDestroy() {
+        if (::webView.isInitialized) {
+            webView.removeJavascriptInterface("PandoraAndroid")
+            webView.stopLoading()
+            webView.destroy()
+        }
+        super.onDestroy()
+    }
+}
