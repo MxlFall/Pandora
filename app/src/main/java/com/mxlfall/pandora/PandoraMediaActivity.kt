@@ -499,6 +499,90 @@ class PandoraMediaActivity:ComponentActivity(){
         if(show&&!pip)system.show(WindowInsetsCompat.Type.systemBars())else system.hide(WindowInsetsCompat.Type.systemBars())
         scheduleHide()
     }
+    private fun returnToExplorer(action:String){
+        if(busy||file==null)return
+        runCatching{session.bridge.viewerReturn(action,paths[index])}
+            .onSuccess{finish()}
+            .onFailure{Toast.makeText(this,it.message?:"Arquivo indisponível.",Toast.LENGTH_SHORT).show()}
+    }
+    private fun renameCurrent(){
+        val f=file?:return
+        if(busy)return
+        val input=EditText(this).apply{
+            setText(f.name);isSingleLine=true
+            filters=arrayOf(android.text.InputFilter.LengthFilter(255))
+            setSelection(0,f.name.lastIndexOf('.').takeIf{it>0}?:f.name.length)
+        }
+        val dialog=AlertDialog.Builder(this).setTitle("Renomear arquivo").setView(input)
+            .setMessage("Mantenha a extensão original.")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Renomear",null).create()
+        dialog.setOnShowListener{
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+                val newName=input.text.toString().trim()
+                if(newName==f.name){dialog.dismiss();return@setOnClickListener}
+                if(newName.isBlank()){input.error="Informe um nome.";return@setOnClickListener}
+                val oldPath=paths[index];val oldIndex=index
+                dialog.dismiss();busy=true;++generation;releasePlayer();clearImage();updateNav()
+                setStatus("Renomeando…")
+                executor.execute{
+                    val result=runCatching{session.bridge.viewerRename(oldPath,newName)}
+                    runOnUiThread{
+                        if(dead)return@runOnUiThread
+                        busy=false
+                        result.onSuccess{paths[oldIndex]=it}.onFailure{
+                            Toast.makeText(this,it.message?:"Não foi possível renomear.",Toast.LENGTH_LONG).show()
+                        }
+                        index=oldIndex;load()
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+    private fun selectMedia(){
+        if(busy||paths.isEmpty())return
+        val chosen=BooleanArray(paths.size)
+        chosen[index]=true
+        val names=paths.map{path->
+            val a=JSONArray(path);a.getString(a.length()-1)+"  ·  "+(0 until a.length()-1).joinToString("/"){a.getString(it)}
+        }.toTypedArray()
+        val dialog=AlertDialog.Builder(this).setTitle("Selecionar mídias")
+            .setMultiChoiceItems(names,chosen){_,which,checked->chosen[which]=checked}
+            .setNegativeButton("Cancelar",null).setPositiveButton("Mover para lixeira",null).create()
+        dialog.setOnShowListener{
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+                val selected=paths.filterIndexed{i,_->chosen[i]}
+                if(selected.isEmpty()){Toast.makeText(this,"Selecione pelo menos um arquivo.",Toast.LENGTH_SHORT).show();return@setOnClickListener}
+                dialog.dismiss()
+                AlertDialog.Builder(this).setTitle("Mover "+selected.size+" arquivo(s) para a lixeira?")
+                    .setMessage("Os arquivos poderão ser restaurados na lixeira do Pandora.")
+                    .setNegativeButton("Cancelar",null).setPositiveButton("Mover"){_,_->trashSelected(selected)}.show()
+            }
+        }
+        dialog.show()
+    }
+    private fun trashSelected(selected:List<String>){
+        if(busy||selected.isEmpty())return
+        val oldPath=paths[index];val oldIndex=index
+        busy=true;++generation;releasePlayer();clearImage();updateNav();setStatus("Movendo para a lixeira…")
+        executor.execute{
+            val removed=mutableSetOf<String>()
+            var failures=0
+            for(path in selected.distinct()){
+                val result=runCatching{session.bridge.viewerTrash(path)}
+                if(result.getOrNull()?.succeeded==1)removed.add(path)else failures++
+            }
+            runOnUiThread{
+                if(dead)return@runOnUiThread
+                paths.removeAll(removed)
+                busy=false
+                Toast.makeText(this,removed.size.toString()+" movido(s)"+if(failures>0)" · "+failures+" falha(s)"else "",Toast.LENGTH_LONG).show()
+                if(paths.isEmpty()){finish();return@runOnUiThread}
+                index=paths.indexOf(oldPath).takeIf{it>=0}?:min(oldIndex,paths.lastIndex)
+                load()
+            }
+        }
+    }
     private fun showQueue(){
         if(busy)return
         val labels=paths.mapIndexed{i,path->
@@ -557,6 +641,13 @@ class PandoraMediaActivity:ComponentActivity(){
         if(busy)return
         val popup=PopupMenu(this,menu)
         val actions=linkedMapOf<String,()->Unit>("Tela inteira" to {setChrome(false)},"Girar tela" to {rotateScreen()},"Compartilhar" to {external(true)},"Abrir com" to {external(false)})
+        if(file!=null){
+            actions["Renomear"]={renameCurrent()}
+            actions["Copiar"]={returnToExplorer("copy")}
+            actions["Cortar"]={returnToExplorer("cut")}
+            actions["Localizar na pasta"]={returnToExplorer("locate")}
+        }
+        actions["Selecionar mídias"]={selectMedia()}
         actions["Rotação automática"]={requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED}
         if(isVideo){
             actions["Enquadramento"]={showVideoFit()}

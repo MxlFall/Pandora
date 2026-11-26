@@ -28,3 +28,11 @@
 4. GIF animado pausa/retoma e não reinicia involuntariamente ao voltar do segundo plano; WebP animado quando suportado.
 5. Seek por botão e barra com mídia curta/longa e no fim; replay, velocidade, ausência de codec; controle e barras ocultam sem deslocar conteúdo.
 6. Nenhuma versão é considerada estável apenas com compilação. Testes físicos ainda necessários.
+
+## Lote 1 — operações compartilhadas (v0.14.4)
+- Renomear mídia individual mantendo extensão (mesmo backend BatchRename); fila atualizada após sucesso.
+- Copiar e cortar: retorna à pasta de origem e usa clipboard nativo do Explorador; usuário escolhe destino e confirma Colar aqui.
+- Localizar: abre a pasta de origem com o arquivo selecionado.
+- Selecionar várias mídias na lista e mover para lixeira após confirmação; só remove da fila os arquivos efetivamente movidos.
+- Na seleção da Galeria, copiar/cortar/renomear/compartilhar/apagar encaminham ao fluxo existente do Explorador, quando todos os arquivos estão na mesma pasta. Seleção entre pastas não é suportada por esse atalho.
+- Validar renomear com colisão, nomes inválidos, extensão diferente; copiar/cortar e cancelar; localizar; lixeira com falha parcial, restauração; ação pela Galeria e Explorador. Compilação e testes reais pendentes.

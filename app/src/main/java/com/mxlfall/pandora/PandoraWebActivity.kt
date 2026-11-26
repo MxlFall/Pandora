@@ -40,6 +40,7 @@ class PandoraWebActivity : ComponentActivity() {
     private var permissionDialogOpen = false
     private var storageGranted = false
     @Volatile internal var mediaViewerChanged = false
+    @Volatile internal var mediaViewerAction: String? = null
     private val requestLegacy = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { updateStoragePermission() }
@@ -273,9 +274,12 @@ class PandoraWebActivity : ComponentActivity() {
             else if (storageGranted) {
                 val changed = mediaViewerChanged
                 mediaViewerChanged = false
-                webView.evaluateJavascript(
-                    "typeof pandoraAndroidRefresh === 'function' && !videoViewerState ? pandoraAndroidRefresh(" + changed + ") : null", null
-                )
+                val action = mediaViewerAction
+                mediaViewerAction = null
+                val refresh = "typeof pandoraAndroidRefresh === 'function' && !videoViewerState ? pandoraAndroidRefresh(" + changed + ") : null"
+                val callback = if (action == null) refresh else refresh +
+                    ";window.PandoraViewerReturn && window.PandoraViewerReturn(" + JSONObject.quote(action) + ")"
+                webView.evaluateJavascript(callback, null)
             }
             if (!storageGranted && !permissionDialogOpen) updateStoragePermission()
         }

@@ -655,6 +655,32 @@
     });
   }, true);
 
+  // The native viewer returns an authorized file path to the existing Explorer
+  // actions; clipboard/transfer semantics stay identical to ordinary selection.
+  window.PandoraViewerReturn = function(raw) {
+    const request=asJson(raw),path=request.path;
+    if(!Array.isArray(path)||path.length<2||!['copy','cut','locate'].includes(request.action))return;
+    const folder=path.slice(0,-1),name=path.at(-1);
+    if(!isNativeFolder(folder))return;
+    const items=getDirectory(folder);
+    if(!items.some(([n])=>n===name)){toast('Arquivo não encontrado.');return}
+    exitSelection();clearSearch();makeTab(folder.at(-1),folder);
+    current().selected.add(name);selectionMode=true;
+    if(request.action==='locate'){render();return}
+    operation(request.action);
+  };
+
+  const baseGalleryAction=gallerySelectionAction;
+  gallerySelectionAction=function(action){
+    if(!['copy','cut','rename','delete','share'].includes(action))return baseGalleryAction(action);
+    const picked=gallerySelected(current());
+    if(!picked.length)return;
+    const folder=picked[0].path;
+    if(!picked.every(f=>pathKey(f.path)===pathKey(folder))){toast('Para esta operação, selecione arquivos da mesma pasta.');return}
+    exitSelection();clearSearch();makeTab(folder.at(-1),folder);
+    picked.forEach(f=>current().selected.add(f.name));selectionMode=true;render();
+    if(action==='share')command('share');else operation(action);
+  };
   window.pandoraAndroidRefresh = function(forceMedia=false) {
     dirCache.clear();
     metadataCache.clear();

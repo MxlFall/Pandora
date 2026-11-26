@@ -97,6 +97,30 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         if (key != null) rpgSessionKeys[scope] = key
         return bytes
     }
+    internal fun viewerRename(path: String, name: String): String {
+        val original = viewerFile(path)
+        val newName = checkName(name)
+        require(newName.substringAfterLast('.', "").equals(original.extension, ignoreCase = true)) {
+            "Mantenha a extensão original para continuar visualizando a mídia."
+        }
+        val parts = JSONArray(path)
+        val folder = JSONArray()
+        for (i in 0 until parts.length() - 1) folder.put(parts.getString(i))
+        val result = JSONObject(action("rename", JSONObject().put("folder", folder)
+            .put("changes", JSONArray().put(JSONObject().put("old", original.name).put("name", newName))).toString()))
+        require(result.optBoolean("ok")) { result.optString("message", "Não foi possível renomear.") }
+        parts.put(parts.length() - 1, newName)
+        (activity as? PandoraWebActivity)?.mediaViewerChanged = true
+        return parts.toString()
+    }
+
+    internal fun viewerReturn(command: String, path: String) {
+        require(command in setOf("copy", "cut", "locate")) { "Ação inválida." }
+        viewerFile(path)
+        val host = activity as? PandoraWebActivity ?: error("Explorador indisponível.")
+        host.mediaViewerAction = JSONObject().put("action", command).put("path", JSONArray(path)).toString()
+    }
+
     internal fun viewerTrash(path: String): TrashReport {
         val report = trash.moveToTrash(listOf(viewerFile(path)))
         if (report.succeeded > 0) (activity as? PandoraWebActivity)?.mediaViewerChanged = true
