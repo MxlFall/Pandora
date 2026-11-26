@@ -33,9 +33,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
 
     private val mediaFiles = ConcurrentHashMap<String, File>()
-    private fun registerThumbnail(file: File): String {
+    private fun registerThumbnail(
+        file: File, modified: Long = file.lastModified(), size: Long = file.length()
+    ): String {
         val key = UUID.nameUUIDFromBytes(
-            (file.absolutePath + ":" + file.lastModified() + ":" + file.length())
+            (file.absolutePath + ":" + modified + ":" + size)
                 .toByteArray(Charsets.UTF_8)
         ).toString()
         mediaFiles[key] = file
@@ -45,6 +47,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
     private val workers = Executors.newSingleThreadExecutor()
+    // Large gallery indexing must never block real file operations or opening.
+    private val mediaWorker = Executors.newSingleThreadExecutor()
     @Volatile private var responder: ((String, String) -> Unit)? = null
 
     internal fun setResponder(callback: (String, String) -> Unit) {
@@ -54,6 +58,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     internal fun close() {
         responder = null
         workers.shutdownNow()
+        mediaWorker.shutdownNow()
         mediaFiles.clear()
         thumbnails.evictAll()
     }
@@ -61,7 +66,9 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     @JavascriptInterface
     fun submit(id: String, command: String, requestJson: String) {
         if (!id.matches(Regex("[a-zA-Z0-9_-]{1,40}"))) return
-        workers.execute {
+        val queue = if (command == "mediaIndex" || command == "mediaIndexFull")
+            mediaWorker else workers
+        queue.execute {
             val answer = action(command, requestJson)
             activity.runOnUiThread { responder?.invoke(id, answer) }
         }
@@ -335,7 +342,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     fun action(command: String, requestJson: String): String = try {
         val request = JSONObject(requestJson)
         when (command) {
-            "mediaIndex" -> PandoraMediaIndex.query(activity, rootFiles, ::registerThumbnail)
+            "mediaIndex" -> PandoraMediaIndex.preview(activity, rootFiles, ::registerThumbnail)
+            "mediaIndexFull" -> PandoraMediaIndex.full(activity, rootFiles, ::registerThumbnail)
             "create" -> {
                 val folder = resolve(request.getJSONArray("folder"))
                 require(folder.isDirectory && folder.canWrite()) { "Pasta sem permissão para escrita." }
