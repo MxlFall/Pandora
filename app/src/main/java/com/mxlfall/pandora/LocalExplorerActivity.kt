@@ -17,6 +17,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,6 +42,8 @@ import androidx.compose.material.icons.outlined.SdStorage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -63,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -77,6 +82,10 @@ import java.util.Date
  * Diretórios privados de outros apps podem continuar bloqueados pelo Android.
  */
 class LocalExplorerActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_ROOT = "storageRoot"
+        const val EXTRA_SHOW_STORAGE_ROOTS = "showStorageRoots"
+    }
     private fun canManageFiles(): Boolean =
         if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
         else checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED &&
@@ -103,15 +112,22 @@ class LocalExplorerActivity : ComponentActivity() {
         setContent { PandoraTheme { ExplorerScreen() } }
     }
 
-    @OptIn(ExperimentalMaterial3Api::class)
+    @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
     @Composable
     private fun ExplorerScreen() {
         var allowed by remember { mutableStateOf(canManageFiles()) }
-        var current by remember { mutableStateOf<File?>(null) }
-        var volumeRoot by remember { mutableStateOf<File?>(null) }
+        var current by remember {
+            mutableStateOf<File?>(
+                intent.getStringExtra(EXTRA_ROOT)?.let(::File)?.takeIf { it.isDirectory && it.canRead() }
+            )
+        }
+        var volumeRoot by remember { mutableStateOf<File?>(intent.getStringExtra(EXTRA_ROOT)?.let(::File)) }
         var revision by remember { mutableIntStateOf(0) }
         var entries by remember { mutableStateOf<List<File>>(emptyList()) }
-        var grid by remember { mutableStateOf(false) }
+        var grid by remember { mutableStateOf(true) }
+        var selectionMode by remember { mutableStateOf(false) }
+        var topMenu by remember { mutableStateOf(false) }
+        var actionMenu by remember { mutableStateOf(false) }
         var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
         var pending by remember { mutableStateOf<LocalPending?>(null) }
         var busy by remember { mutableStateOf(false) }
@@ -152,15 +168,20 @@ class LocalExplorerActivity : ComponentActivity() {
         fun navigateBack() {
             if (busy) return
             val folder = current
-            if (folder == null) {
+            if (selectionMode) {
+                selectionMode = false
+                selected = emptySet()
+            } else if (folder == null) {
                 finish()
             } else if (folder.absolutePath == volumeRoot?.absolutePath) {
                 current = null
                 selected = emptySet()
+                selectionMode = false
                 pending = null
             } else {
                 current = folder.parentFile
                 selected = emptySet()
+                selectionMode = false
             }
         }
 
