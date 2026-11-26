@@ -7,7 +7,7 @@ import java.util.UUID
 /**
  * Motor local de cópia e movimentação. Nunca substitui um item existente.
  * Copia para temporário, verifica SHA-256 e renomeia no destino antes de remover
- * a origem. Por segurança, mover diretórios está desabilitado nesta fase.
+ * a origem. Pastas também podem ser movidas após verificação da cópia.
  */
 internal object LocalFileOperations {
     internal data class Report(val completed: Int, val errors: List<String>) {
@@ -23,9 +23,6 @@ internal object LocalFileOperations {
         for (source in sources) {
             try {
                 require(source.exists() && source.canRead()) { "Origem inacessível." }
-                require(!move || source.isFile) {
-                    "Mover pastas ainda está desativado por segurança; use Copiar."
-                }
                 val sourcePath = source.canonicalPath
                 val destPath = destination.canonicalPath
                 require(sourcePath != destPath) { "Origem e destino coincidem." }
@@ -34,9 +31,14 @@ internal object LocalFileOperations {
                 }
                 val target = File(destination, source.name)
                 require(!target.exists()) { "Nome já existente no destino." }
+                if (move && source.isDirectory && source.renameTo(target)) {
+                    // Same-volume rename is atomic and does not touch file contents.
+                    complete++
+                    continue
+                }
                 copyChecked(source, target, 0)
-                if (move && !source.delete()) {
-                    errors.add(source.name + ": cópia verificada, mas origem não removida.")
+                if (move && !source.deleteRecursively()) {
+                    errors.add(source.name + ": cópia verificada, mas a origem não foi totalmente removida.")
                 } else {
                     complete++
                 }
