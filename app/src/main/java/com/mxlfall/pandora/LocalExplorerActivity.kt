@@ -470,18 +470,24 @@ class LocalExplorerActivity : ComponentActivity() {
                                 LocalFileRow(
                                     file = file,
                                     checked = file.absolutePath in selected,
+                                    selectionMode = selectionMode,
+                                    onLongClick = {
+                                        selectionMode = true
+                                        selected = selected + file.absolutePath
+                                    },
                                     onSelect = {
                                         selected = if (file.absolutePath in selected)
                                             selected - file.absolutePath
                                         else selected + file.absolutePath
                                     },
                                     onOpen = {
-                                        if (selected.isNotEmpty()) {
+                                        if (selectionMode) {
                                             selected = if (file.absolutePath in selected)
                                                 selected - file.absolutePath
                                             else selected + file.absolutePath
                                         } else if (file.isDirectory) {
                                             current = file
+                                            selectionMode = false
                                         } else openFile(file) { message = it }
                                     },
                                     onRename = {
@@ -498,35 +504,51 @@ class LocalExplorerActivity : ComponentActivity() {
                         }
                     } else {
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(3),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            columns = GridCells.Fixed(4),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             gridItems(entries, key = { it.absolutePath }) { file ->
                                 Card(
-                                    modifier = Modifier.padding(3.dp).clickable {
-                                        if (file.isDirectory) current = file
-                                        else openFile(file) { message = it }
-                                    },
-                                    shape = RoundedCornerShape(12.dp)
+                                    modifier = Modifier.padding(2.dp).combinedClickable(
+                                        onClick = {
+                                            if (selectionMode) {
+                                                selected = if (file.absolutePath in selected)
+                                                    selected - file.absolutePath
+                                                else selected + file.absolutePath
+                                            } else if (file.isDirectory) {
+                                                current = file
+                                            } else openFile(file) { message = it }
+                                        },
+                                        onLongClick = {
+                                            selectionMode = true
+                                            selected = selected + file.absolutePath
+                                        }
+                                    ),
+                                    shape = RoundedCornerShape(10.dp)
                                 ) {
-                                    Column(Modifier.padding(10.dp)) {
-                                        Icon(
-                                            if (file.isDirectory) Icons.Outlined.Folder else Icons.Outlined.InsertDriveFile,
-                                            contentDescription = null
+                                    Column(
+                                        Modifier.fillMaxWidth().padding(4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        FilePreview(file, 62.dp)
+                                        Text(
+                                            file.name,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                            style = MaterialTheme.typography.labelSmall
                                         )
-                                        Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (selectionMode) {
                                             Checkbox(
                                                 checked = file.absolutePath in selected,
                                                 onCheckedChange = {
                                                     selected = if (file.absolutePath in selected)
-                                                        selected - file.absolutePath else selected + file.absolutePath
+                                                        selected - file.absolutePath
+                                                    else selected + file.absolutePath
                                                 }
                                             )
-                                            TextButton(onClick = {
-                                                targetItem = file
-                                                nameInput = "__details__"
-                                            }) { Text("⋮") }
                                         }
                                     }
                                 }
