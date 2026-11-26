@@ -71,8 +71,9 @@ internal object PandoraMediaIndex {
     }
 
     fun full(context: Context, roots: Map<String, File>,
-             thumbnailUrl: (File, Long, Long) -> String): String {
-        val stored = cached(context)
+             thumbnailUrl: (File, Long, Long) -> String,
+             forceRefresh: Boolean = false): String {
+        val stored = if (forceRefresh) null else cached(context)
         if (stored != null &&
             System.currentTimeMillis() - stored.optLong("savedAt") < MAX_AGE_MS) {
             stored.put("partial", false).put("cached", true)
