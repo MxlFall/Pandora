@@ -97,9 +97,23 @@ internal object PandoraMediaIndex {
         roots: Map<String, File>,
         thumbnailUrl: (File, Long, Long) -> String,
         limit: Int,
-        output: JSONArray
+        output: JSONArray,
+        specialsOnly: Boolean = false
     ): Boolean {
         val catalogue = PandoraFileCatalog(context)
+        val specialImageSuffixes = setOf(
+            "svg", "svgz", "psd", "psb", "rpgmvp", "png_",
+            "tif", "tiff", "jxl", "dng", "cr2", "cr3", "nef",
+            "arw", "raf", "rw2", "orf", "heic", "heif", "avif"
+        )
+        val alreadyIndexed = hashSetOf<String>()
+        for (i in 0 until output.length()) {
+            val row = output.getJSONArray(i).getJSONArray(0)
+            val base = roots[row.getString(0)] ?: continue
+            var indexed = base
+            for (j in 1 until row.length()) indexed = File(indexed, row.getString(j))
+            alreadyIndexed.add(indexed.absolutePath)
+        }
         val visited = hashSetOf<String>()
         val queue = ArrayDeque<Pair<File, Int>>()
         val prominent = listOf(
@@ -132,6 +146,9 @@ internal object PandoraMediaIndex {
                     if (child.name in setOf(".thumbnails", "cache", ".cache")) continue
                     queue.addLast(child to depth + 1)
                 } else if (child.isFile && child.canRead()) {
+                    if (specialsOnly && child.extension.lowercase() !in specialImageSuffixes)
+                        continue
+                    if (!alreadyIndexed.add(child.absolutePath)) continue
                     val type = catalogue.type(child)
                     if (type != "image" && type != "video") continue
                     val filePath = runCatching { child.canonicalPath }.getOrNull()
@@ -240,6 +257,12 @@ internal object PandoraMediaIndex {
         if (fallbackUsed) {
             truncated = filesystemFallback(context, roots, thumbnailUrl, limit, entries) ||
                 truncated
+        } else if (save && roots.isNotEmpty() && entries.length() < limit) {
+            // MediaStore does not index Photoshop, SVG or encrypted game graphics
+            // consistently. Enrich the full index on the worker, never on the UI.
+            truncated = filesystemFallback(
+                context, roots, thumbnailUrl, limit, entries, specialsOnly = true
+            ) || truncated
         }
         val response = JSONObject().put("ok", true)
             .put("items", entries)
