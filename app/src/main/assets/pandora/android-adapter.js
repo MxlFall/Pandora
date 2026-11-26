@@ -366,8 +366,13 @@
     if(/\.(?:rpgmvp|png_)$/i.test(name)){
       nativeRpgPreview(name,path);return;
     }
-    if (PandoraFormats.identify(name,type).type==='image') {
+    const mediaType=PandoraFormats.identify(name,type).type;
+    if (mediaType==='image') {
       openImageViewer(name,path);
+      return;
+    }
+    if (mediaType==='video') {
+      openVideoViewer(name,path);
       return;
     }
     perform('open',{path:filePath(path,name)},r=>{
@@ -636,7 +641,14 @@
     if (current()?.kind==='gallery') requestMediaIndex(false);
     else render();
   };
+  window.PandoraOpenVideoExternal = (name,path) =>
+    perform('open',{path:filePath(path,name)},r=>{
+      if(!r.ok)toast(r.message||'Nenhum aplicativo disponível para este vídeo.');
+    });
   window.pandoraAndroidBack = function() {
+    if(typeof videoViewerState!=='undefined'&&videoViewerState){
+      closeVideoViewer();return true;
+    }
     if (typeof imageViewerState!=='undefined'&&imageViewerState) {
       ivClose();return true;
     }
