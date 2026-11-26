@@ -20,15 +20,14 @@
                 android:resource="@xml/file_paths" />
         </provider>
         <activity android:name=".LocalExplorerActivity" android:exported="false" />
-        <activity android:name=".PandoraWebActivity" android:exported="false" />
-        <activity android:name=".TrashActivity" android:exported="false" />
-        <activity
-            android:name=".MainActivity"
-            android:exported="true">
+        <activity android:name=".PandoraWebActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".TrashActivity" android:exported="false" />
+        <!-- Legacy Compose home kept only as non-launcher during migration. -->
+        <activity android:name=".MainActivity" android:exported="false" />
     </application>
 </manifest>
