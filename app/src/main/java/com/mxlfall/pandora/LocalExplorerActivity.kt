@@ -520,6 +520,24 @@ class LocalExplorerActivity : ComponentActivity() {
             )
         }
 
+        val tabSwipe = Modifier.pointerInput(activeTabId, tabs.size, selectionMode) {
+            var traveled = 0f
+            detectHorizontalDragGestures(
+                onDragEnd = {
+                    if (!selectionMode && kotlin.math.abs(traveled) >= 100f && tabs.size > 1) {
+                        val position = tabs.indexOfFirst { it.id == activeTabId }
+                        val next = if (traveled < 0) position + 1 else position - 1
+                        if (next in tabs.indices) switchTab(tabs[next].id)
+                    }
+                    traveled = 0f
+                },
+                onHorizontalDrag = { change, distance ->
+                    traveled += distance
+                    change.consume()
+                }
+            )
+        }
+
         Scaffold(
             topBar = {
                 Column {
@@ -885,6 +903,7 @@ class LocalExplorerActivity : ComponentActivity() {
                             PreviewSize.SMALL -> 5
                         }
                         LazyVerticalGrid(
+                            modifier = Modifier.fillMaxSize().then(tabSwipe),
                             columns = GridCells.Fixed(cols),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -935,7 +954,7 @@ class LocalExplorerActivity : ComponentActivity() {
                         }
                     } else {
                         val compact = options.layout == ExplorerLayout.COMPACT
-                        LazyColumn {
+                        LazyColumn(modifier = Modifier.fillMaxSize().then(tabSwipe)) {
                             items(visible, key = { it.absolutePath }) { file ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth().combinedClickable(
