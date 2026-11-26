@@ -364,7 +364,12 @@
     }
     if(name.toLowerCase().endsWith('.zip')) { nativeArchiveList(path,name);return; }
     if(/\.(?:rpgmvp|png_)$/i.test(name)){
-      nativeRpgPreview(name,path);return;
+      perform('rpgImagePrepare',{path:filePath(path,name)},result=>{
+        if(result.ok){openImageViewer(name,path);return}
+        if(result.needsKey){nativeRpgPreview(name,path);return}
+        toast(result.message||'Não foi possível ler a imagem RPG Maker.');
+      });
+      return;
     }
     const mediaType=PandoraFormats.identify(name,type).type;
     if (mediaType==='image') {
