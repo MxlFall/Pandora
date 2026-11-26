@@ -357,6 +357,74 @@
     parent();return true;
   };
 
+  // Image viewer actions also need the real native backend. The original
+  // Hatchable handlers only rename a demo entry or try navigator.share.
+  const browserImageRename = ivRename;
+  ivRename = function() {
+    const file=ivCurrent();
+    if (!file || !isNativeFolder(file.path)) {
+      browserImageRename();return;
+    }
+    const newName=$('ivRenameInput')?.value.trim()||'';
+    const problem=$('ivRenameError');
+    const fail=message=>{
+      if (problem) {
+        problem.textContent=message;
+        problem.classList.remove('hidden');
+      } else ivToast(message);
+    };
+    if (!validItemName(newName)) { fail('Nome inválido.');return; }
+    if (newName===file.name) {
+      $('ivDialog').classList.add('hidden');return;
+    }
+    perform('rename',{
+      folder:[...file.path],
+      changes:[{old:file.name,name:newName}]
+    },result=>{
+      if(!result.ok) { fail(result.message);return; }
+      file.name=newName;
+      $('ivName').textContent=newName;
+      $('ivDialog').classList.add('hidden');
+      ivThumbs();
+      render();
+      ivToast('Imagem renomeada.');
+    });
+  };
+
+  const browserImageShare=ivShare;
+  ivShare = async function() {
+    const file=ivCurrent();
+    if(!file || !isNativeFolder(file.path)) {
+      return browserImageShare();
+    }
+    $('ivMenu').classList.add('hidden');
+    perform('share',{
+      folder:[...file.path],names:[file.name]
+    },result=>{
+      if (!result.ok) ivToast(result.message);
+    });
+  };
+
+  const originalImageAction=ivHandleAction;
+  ivHandleAction = function(action) {
+    const file=ivCurrent();
+    if(file && isNativeFolder(file.path)) {
+      if(action==='external') {
+        $('ivMenu').classList.add('hidden');
+        perform('open',{path:filePath(file.path,file.name)},result=>{
+          if(!result.ok) ivToast(result.message);
+        });
+        return;
+      }
+      if(action==='print') {
+        $('ivMenu').classList.add('hidden');
+        ivToast('Impressão direta ainda não está disponível.');
+        return;
+      }
+    }
+    return originalImageAction(action);
+  };
+
   // The initial HTML was rendered with demo roots by app.js. Immediately
   // replace it with actual device roots, before the user interacts.
   render();
