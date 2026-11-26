@@ -49,12 +49,62 @@ jobs:
           PANDORA_KEY_PASSWORD: ${{ secrets.PANDORA_KEY_PASSWORD }}
           PANDORA_STORE_PASSWORD: ${{ secrets.PANDORA_STORE_PASSWORD }}
         run: |
-          set -euo pipefail
-          if [[ -z "$PANDORA_KEY_ALIAS" || -z "$PANDORA_KEY_PASSWORD" || -z "$PANDORA_STORE_PASSWORD" ]]; then
-            echo "::error::One or more signing secrets are missing."
-            exit 1
-          fi
-          gradle :app:testDebugUnitTest :app:assembleRelease --no-daemon --stacktrace
+          python3 - <<'PY'
+          import os
+          import subprocess
+          import sys
+          import tempfile
+          import unicodedata
+
+          secrets = ("PANDORA_KEY_ALIAS", "PANDORA_KEY_PASSWORD", "PANDORA_STORE_PASSWORD")
+          for name in secrets:
+              original = os.environ.get(name, "")
+              normalized = unicodedata.normalize("NFKC", original.strip())
+              cleaned = "".join(ch for ch in normalized if ord(ch) < 128 and ch.isprintable())
+              if not cleaned:
+                  print("::error::Missing or invalid secret: " + name)
+                  sys.exit(1)
+              if cleaned != original:
+                  print("::warning::Removed unsupported pasted characters from " + name)
+              os.environ[name] = cleaned
+
+          key_file = os.environ["PANDORA_KEYSTORE_FILE"]
+          store_check = subprocess.run(
+              ["keytool", "-list", "-keystore", key_file,
+               "-storepass:env", "PANDORA_STORE_PASSWORD",
+               "-alias", os.environ["PANDORA_KEY_ALIAS"]],
+              capture_output=True, env=os.environ
+          )
+          if store_check.returncode != 0:
+              print("::error::Keystore cannot be opened with PANDORA_STORE_PASSWORD or PANDORA_KEY_ALIAS.")
+              sys.exit(1)
+
+          with tempfile.TemporaryDirectory() as folder:
+              check_env = os.environ.copy()
+              check_env["PANDORA_VERIFY_PASS"] = "pandora-temp-verify-ascii-2026"
+              key_check = subprocess.run(
+                  ["keytool", "-importkeystore",
+                   "-srckeystore", key_file,
+                   "-srcstorepass:env", "PANDORA_STORE_PASSWORD",
+                   "-srcalias", check_env["PANDORA_KEY_ALIAS"],
+                   "-srckeypass:env", "PANDORA_KEY_PASSWORD",
+                   "-destkeystore", os.path.join(folder, "check.p12"),
+                   "-deststoretype", "PKCS12",
+                   "-deststorepass:env", "PANDORA_VERIFY_PASS",
+                   "-destkeypass:env", "PANDORA_VERIFY_PASS",
+                   "-noprompt"],
+                  capture_output=True, env=check_env
+              )
+              if key_check.returncode != 0:
+                  print("::error::Signing key could not be recovered. Recheck PANDORA_KEY_PASSWORD.")
+                  sys.exit(1)
+
+          print("Signing credentials validated without exposing their values.")
+          subprocess.run(
+              ["gradle", ":app:testDebugUnitTest", ":app:assembleRelease", "--no-daemon", "--stacktrace"],
+              env=os.environ, check=True
+          )
+          PY
       - name: Verify APK signature
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/release/app-release.apk
