@@ -66,6 +66,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
 
     @JavascriptInterface
+    fun appVersion(): String = runCatching {
+        activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: ""
+    }.getOrDefault("")
+
+    @JavascriptInterface
     fun submit(id: String, command: String, requestJson: String) {
         if (!id.matches(Regex("[a-zA-Z0-9_-]{1,40}"))) return
         val queue = if (command == "mediaIndex" || command == "mediaIndexFull")
