@@ -227,7 +227,7 @@
     if (mediaStatus!=='ready') return {media:[],albums:[],hierarchy:[]};
     const filter=Array.isArray(tab.galleryFilter)?tab.galleryFilter:allGalleryFilters();
     const p=galleryPrefs(tab);
-    const key=JSON.stringify([filter,p.hidden,mediaStatus,tab.path,galleryRevision]);
+    const key=JSON.stringify([filter,p.hidden,galleryRevision]);
     const cached=galleryCache.get(key);
     if(cached) return cached;
     const media=indexedMedia.filter(f=>(p.hidden||!f.name.startsWith('.')) &&
