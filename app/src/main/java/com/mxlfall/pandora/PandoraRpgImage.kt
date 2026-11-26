@@ -17,6 +17,23 @@ internal object PandoraRpgImage {
         0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a
     )
 
+    fun isPlainPng(file: File): Boolean = try {
+        if (!file.isFile || !file.canRead() || file.length() !in 8L..MAX_RESOURCE_BYTES)
+            false
+        else FileInputStream(file).use { input ->
+            val header = ByteArray(8)
+            input.read(header) == 8 && header.contentEquals(pngHeader)
+        }
+    } catch (_: Exception) { false }
+
+    fun open(file: File, hexKey: String? = null): ByteArray {
+        require(file.length() in 8L..MAX_RESOURCE_BYTES) {
+            "Recurso de imagem grande demais ou inválido."
+        }
+        return if (isPlainPng(file)) FileInputStream(file).use { it.readBytes() }
+        else decode(file, hexKey ?: error("Informe a chave legítima do projeto."))
+    }
+
     fun decode(file: File, hexKey: String): ByteArray {
         require(file.extension.lowercase() in setOf("rpgmvp", "png_")) {
             "Este recurso não é uma imagem RPG Maker reconhecida."
@@ -45,8 +62,8 @@ internal object PandoraRpgImage {
         return image
     }
 
-    fun thumbnail(file: File, key: String): ByteArray {
-        val png = decode(file, key)
+    fun thumbnail(file: File, key: String? = null): ByteArray {
+        val png = open(file, key)
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(png, 0, png.size, options)
         require(options.outWidth > 0 && options.outHeight > 0) {
