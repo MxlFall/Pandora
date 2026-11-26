@@ -27,7 +27,5 @@
             </intent-filter>
         </activity>
         <activity android:name=".TrashActivity" android:exported="false" />
-        <!-- Legacy Compose home kept only as non-launcher during migration. -->
-        <activity android:name=".MainActivity" android:exported="false" />
     </application>
 </manifest>
