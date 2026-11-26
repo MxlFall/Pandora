@@ -2,6 +2,12 @@ package com.mxlfall.pandora
 
 import android.content.pm.ApplicationInfo
 import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import android.app.AlertDialog
 import android.net.Uri
 import android.webkit.ValueCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +33,57 @@ import org.json.JSONObject
 class PandoraWebActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private lateinit var bridge: PandoraNativeBridge
+    private var permissionDialogOpen = false
+    private var storageGranted = false
+    private val requestLegacy = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { updateStoragePermission() }
+    private val requestManager = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { updateStoragePermission() }
+
+    private fun hasStorageAccess(): Boolean =
+        if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+        else checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) ==
+            PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun updateStoragePermission() {
+        val granted = hasStorageAccess()
+        if (granted && !storageGranted && ::webView.isInitialized) webView.reload()
+        storageGranted = granted
+        if (!granted && !permissionDialogOpen) {
+            permissionDialogOpen = true
+            AlertDialog.Builder(this)
+                .setTitle("Acesso aos arquivos")
+                .setMessage("Para mostrar os arquivos reais do celular, o Pandora precisa de acesso ao armazenamento. A interface funciona offline.")
+                .setPositiveButton("Permitir") { _, _ ->
+                    permissionDialogOpen = false
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:" + packageName)
+                        )
+                        try { requestManager.launch(intent) }
+                        catch (_: Exception) {
+                            requestManager.launch(
+                                Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                            )
+                        }
+                    } else {
+                        requestLegacy.launch(arrayOf(
+                            Manifest.permission.READ_EXTERNAL_STORAGE,
+                            Manifest.permission.WRITE_EXTERNAL_STORAGE
+                        ))
+                    }
+                }
+                .setNegativeButton("Agora não") { _, _ ->
+                    permissionDialogOpen = false
+                }
+                .show()
+        }
+    }
     private var chosenFiles: ValueCallback<Array<Uri>>? = null
     private val filePicker = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -60,6 +117,10 @@ class PandoraWebActivity : ComponentActivity() {
                     }
                     WebResourceResponse(mime, "utf-8", assets.open("pandora/$path"))
                 } catch (_: Exception) { null }
+            })
+            .addPathHandler("/thumb/", WebViewAssetLoader.PathHandler { key ->
+                if (!key.matches(Regex("[a-f0-9-]{36}"))) null
+                else bridge.thumbnailResponse(key)
             })
             .addPathHandler("/media/", WebViewAssetLoader.PathHandler { key ->
                 if (!key.matches(Regex("[a-f0-9-]{36}"))) null
@@ -162,10 +223,12 @@ class PandoraWebActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (::webView.isInitialized) {
-            webView.evaluateJavascript(
+            if (hasStorageAccess() != storageGranted) updateStoragePermission()
+            else if (storageGranted) webView.evaluateJavascript(
                 "typeof pandoraAndroidRefresh === 'function' ? pandoraAndroidRefresh() : null",
                 null
             )
+            if (!storageGranted && !permissionDialogOpen) updateStoragePermission()
         }
     }
 
