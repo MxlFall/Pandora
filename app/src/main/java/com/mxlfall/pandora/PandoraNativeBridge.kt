@@ -403,6 +403,24 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     .put("completed", report.completed)
                     .put("message", report.summary()).toString()
             }
+            "archiveCreate" -> {
+                val inputs = selected(request)
+                val folder = resolve(request.getJSONArray("folder"))
+                val name = checkName(request.getString("name"))
+                val level = request.optInt("level", 6)
+                PandoraZipOperations.create(inputs, folder, name, level).toString()
+            }
+            "archiveList" -> {
+                val archive = resolve(request.getJSONArray("path"))
+                PandoraZipOperations.list(archive).toString()
+            }
+            "archiveExtract" -> {
+                val inputs = selected(request)
+                val folder = resolve(request.getJSONArray("destination"))
+                PandoraZipOperations.extract(
+                    inputs, folder, request.optBoolean("separate", true)
+                ).toString()
+            }
             "trash" -> {
                 val report = trash.moveToTrash(selected(request))
                 JSONObject().put("ok", report.failures.isEmpty())
