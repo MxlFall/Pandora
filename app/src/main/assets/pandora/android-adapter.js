@@ -141,13 +141,140 @@
     return Boolean(response.ok && response.type==='folder');
   };
 
+  // Fast native thumbnails: never decode full-resolution photos in the grid.
+  const thumbnailFor = (f) => android.thumbnailUrl(
+    JSON.stringify(filePath(f.path,f.name))
+  ) || '';
+  window.PandoraFilePreview = (file, tab) => {
+    if (!isNativeFolder(tab.path) ||
+        !['image','video'].includes(file.type)) return iconFor(file.type);
+    const src=android.thumbnailUrl(JSON.stringify(filePath(tab.path,file.name)));
+    if (!src) return iconFor(file.type);
+    return '<span class="file-media-thumb"><img loading="lazy" decoding="async" src="' +
+      esc(src)+'" alt="">'+(file.type==='video'?
+      '<span class="gallery-video-badge">'+icon('play')+'</span>':'')+'</span>';
+  };
   const browserPreview = galleryPreview;
   galleryPreview = function(file) {
     if (!file) return '';
     if (!isNativeFolder(file.path)) return browserPreview(file);
-    if (file.type!=='image') return '';
-    return android.mediaUrl(JSON.stringify(filePath(file.path,file.name))) || '';
+    if (!['image','video'].includes(file.type)) return '';
+    return thumbnailFor(file);
   };
+  window.PandoraFullImageSource = (file) => isNativeFolder(file.path)
+    ? (android.mediaUrl(JSON.stringify(filePath(file.path,file.name))) || '')
+    : browserPreview(file);
+  window.PandoraVideoSource = (file) => isNativeFolder(file.path)
+    ? (android.mediaUrl(JSON.stringify(filePath(file.path,file.name))) || '') : '';
+
+  // The viewer must use the ORIGINAL image to preserve detail when zooming.
+  const originalIvSrc = ivSrc;
+  ivSrc = function(file) {
+    if (file && file.type==='image' && isNativeFolder(file.path))
+      return window.PandoraFullImageSource(file);
+    return originalIvSrc(file);
+  };
+  // Only load thumbnails near the active image, not thousands of full photos.
+  const originalIvThumbs = ivThumbs;
+  ivThumbs = function() {
+    const state=imageViewerState;
+    if (!state || !state.queue.some(f=>isNativeFolder(f.path))) {
+      originalIvThumbs();return;
+    }
+    const first=Math.max(0,state.index-7);
+    const last=Math.min(state.queue.length,state.index+8);
+    $('ivThumbs').innerHTML=state.queue.slice(first,last).map((f,offset)=>{
+      const index=first+offset,src=isNativeFolder(f.path)?thumbnailFor(f):originalIvSrc(f);
+      return '<button class="iv-thumb '+(index===state.index?'current':'')+
+        '" data-iv-thumb="'+index+'" title="'+esc(f.name)+'">'+
+        (src?'<img loading="lazy" src="'+esc(src)+'" alt="">':icon('image'))+'</button>';
+    }).join('');
+    if(state.controls)ivScrollThumb();
+  };
+
+  // MediaStore already tracks images and videos. Build albums once on a
+  // worker thread instead of recursively calling Java for each folder.
+  let mediaStatus='loading';
+  let indexedMedia=[];
+  let galleryRevision=0;
+  const originalGalleryMedia=galleryMedia;
+  const originalGalleryHTML=galleryHTML;
+  function requestMediaIndex() {
+    if (mediaStatus==='loading' && galleryRevision>0) return;
+    mediaStatus='loading';
+    const id='gallery'+(++counter);
+    galleryRevision++;
+    callbacks.set(id,response=>{
+      if (!response.ok) {
+        mediaStatus='failed';
+        indexedMedia=[];
+      } else {
+        indexedMedia=response.items.map(row=>{
+          const full=row[0];
+          return {name:full.at(-1),type:row[1],path:full.slice(0,-1),
+            size:Number(row[2])||0,date:Number(row[3])||0,
+            created:null,modified:Number(row[3])||0};
+        });
+        mediaStatus='ready';
+      }
+      if(current()?.kind==='gallery') render();
+    });
+    try { android.submit(id,'mediaIndex','{}'); }
+    catch(e) { callbacks.delete(id); mediaStatus='failed'; }
+  }
+  const galleryCache=new Map();
+  galleryMedia=function(tab) {
+    if (mediaStatus!=='ready') return {media:[],albums:[],hierarchy:[]};
+    const filter=Array.isArray(tab.galleryFilter)?tab.galleryFilter:allGalleryFilters();
+    const p=galleryPrefs(tab);
+    const key=JSON.stringify([filter,p.hidden,mediaStatus,tab.path,galleryRevision]);
+    const cached=galleryCache.get(key);
+    if(cached) return cached;
+    const media=indexedMedia.filter(f=>(p.hidden||!f.name.startsWith('.')) &&
+      galleryAllowed(f.name,f.type,f.path,filter));
+    const albumsByPath=new Map(),hierarchyByPath=new Map();
+    for(const f of media) {
+      const parts=f.path,folderKey=pathKey(parts);
+      let album=albumsByPath.get(folderKey);
+      if(!album) {
+        album={name:parts.at(-1),type:'folder',path:[...parts],
+          count:0,size:0,cover:f,modified:f.modified,created:null};
+        albumsByPath.set(folderKey,album);
+      }
+      album.count++;
+      album.size+=f.size;
+      for(let i=1;i<=parts.length;i++) {
+        const parent=parts.slice(0,i),parentKey=pathKey(parent);
+        let ancestor=hierarchyByPath.get(parentKey);
+        if(!ancestor) {
+          ancestor={name:parent.at(-1),type:'folder',path:parent,
+            count:0,size:0,cover:f,modified:f.modified,created:null};
+          hierarchyByPath.set(parentKey,ancestor);
+        }
+        ancestor.count++;
+        ancestor.size+=f.size;
+      }
+    }
+    const result={media,albums:[...albumsByPath.values()],
+      hierarchy:[...hierarchyByPath.values()]};
+    if(galleryCache.size>12)galleryCache.clear();
+    galleryCache.set(key,result);
+    return result;
+  };
+  galleryHTML=function(tab,query) {
+    if(mediaStatus==='loading')
+      return '<p class="empty-message">Carregando galeria do dispositivo...</p>';
+    if(mediaStatus==='failed')
+      return '<p class="empty-message">Não foi possível consultar a galeria. Confira o acesso aos arquivos.</p>';
+    return originalGalleryHTML(tab,query);
+  };
+  // Open directly from the indexed location (without re-reading the folder).
+  galleryOpenMedia=function(full) {
+    const file=indexedMedia.find(f=>pathKey([...f.path,f.name])===pathKey(full));
+    if(file) openInternalFile(file.name,file.type,file.path);
+  };
+  // Index once on opening the application, then reuse the result for all albums.
+  requestMediaIndex();
 
   openInternalFile = function(name, type, path) {
     if (!isNativeFolder(path)) {
@@ -343,7 +470,8 @@
   window.pandoraAndroidRefresh = function() {
     dirCache.clear();
     metadataCache.clear();
-    render();
+    if (current()?.kind==='gallery') requestMediaIndex();
+    else render();
   };
   window.pandoraAndroidBack = function() {
     if (typeof imageViewerState!=='undefined'&&imageViewerState) {
