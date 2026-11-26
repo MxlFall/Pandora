@@ -1049,8 +1049,27 @@ $('pages').addEventListener('contextmenu',e=>{
 $('pages').addEventListener('selectstart',e=>{
  if(e.target.closest('.file-item,.gallery-tile'))e.preventDefault();
 },true);
-$('pages').addEventListener('pointerdown',e=>{const target=e.target.closest('[data-file]');if(!target)return;longStarted=false;const n=target.dataset.file;longTimer=setTimeout(()=>{longStarted=true;clearSearch();selectionMode=true;current().selected.add(n);render();setTimeout(()=>{longStarted=false},300)},550)});
-['pointerup','pointercancel','pointermove'].forEach(ev=>$('pages').addEventListener(ev,()=>clearTimeout(longTimer)));
+let longStart=null;
+$('pages').addEventListener('pointerdown',e=>{
+ const target=e.target.closest('[data-file]');if(!target||e.button>0)return;
+ clearTimeout(longTimer);longStarted=false;
+ longStart={x:e.clientX,y:e.clientY,id:e.pointerId,tab:active,name:target.dataset.file};
+ longTimer=setTimeout(()=>{
+  if(!longStart||longStart.id!==e.pointerId||longStart.tab!==active)return;
+  longStarted=true;clearSearch();selectionMode=true;
+  current().selected.add(longStart.name);
+  longStart=null;render();setTimeout(()=>{longStarted=false},460);
+ },440);
+});
+$('pages').addEventListener('pointermove',e=>{
+ if(!longStart||e.pointerId!==longStart.id)return;
+ if(Math.hypot(e.clientX-longStart.x,e.clientY-longStart.y)>14){
+  clearTimeout(longTimer);longStart=null;
+ }
+});
+['pointerup','pointercancel'].forEach(ev=>$('pages').addEventListener(ev,()=>{
+ clearTimeout(longTimer);longStart=null;
+}));
 $('galleryMode').addEventListener('click',galleryToggle);$('galleryCamera').addEventListener('click',galleryCameraAction);$('galleryCameraInput').addEventListener('change',e=>{const f=e.target.files?.[0];e.target.value='';if(f)galleryCapture(f)});
 $('moreBtn').addEventListener('click',()=>mainMenu());$('backBtn').addEventListener('click',()=>selectionMode?exitSelection():parent());
 $('searchBtn').addEventListener('click',()=>{if(selectionMode){command('selectall');return}openSearch()});$('searchClose').addEventListener('click',closeSearch);
