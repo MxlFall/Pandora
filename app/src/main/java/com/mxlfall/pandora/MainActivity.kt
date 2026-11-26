@@ -35,6 +35,9 @@ import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
@@ -45,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -79,6 +83,9 @@ class MainActivity : ComponentActivity() {
         var rootUri by remember { mutableStateOf<Uri?>(null) }
         var folderStack by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
         var message by remember { mutableStateOf<String?>(null) }
+        var revision by remember { mutableIntStateOf(0) }
+        var createDialog by remember { mutableStateOf(false) }
+        var newFolderName by remember { mutableStateOf("") }
 
         val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) {
@@ -107,6 +114,44 @@ class MainActivity : ComponentActivity() {
             }
         }
         BackHandler(screen != "home") { goBack() }
+
+
+        if (createDialog) {
+            AlertDialog(
+                onDismissRequest = { createDialog = false },
+                title = { Text("Nova pasta") },
+                text = {
+                    OutlinedTextField(
+                        value = newFolderName,
+                        onValueChange = { newFolderName = it },
+                        label = { Text("Nome da pasta") },
+                        singleLine = true
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val folder = folderStack.lastOrNull()
+                        val name = newFolderName.trim()
+                        try {
+                            require(name.isNotEmpty() && '/' !in name && name != "." && name != "..") {
+                                "Nome de pasta inválido."
+                            }
+                            require(folder != null) { "Selecione uma pasta primeiro." }
+                            require(folder.findFile(name) == null) { "Esse nome já existe." }
+                            require(folder.createDirectory(name) != null) { "Não foi possível criar a pasta." }
+                            message = "Pasta criada."
+                            revision++
+                        } catch (e: Exception) {
+                            message = e.message ?: "Erro ao criar pasta."
+                        }
+                        createDialog = false
+                    }) { Text("Criar") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { createDialog = false }) { Text("Cancelar") }
+                }
+            )
+        }
 
         Scaffold(
             topBar = {
@@ -168,6 +213,11 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Text(folderStack.lastOrNull()?.name ?: "Nenhuma pasta selecionada", Modifier.weight(1f))
                         Spacer(Modifier.width(8.dp))
+                        if (folderStack.isNotEmpty()) {
+                            TextButton(onClick = { newFolderName = ""; createDialog = true }) {
+                                Text("Nova pasta")
+                            }
+                        }
                         Button(onClick = { folderPicker.launch(rootUri) }) {
                             Text("Escolher pasta")
                         }
@@ -182,7 +232,7 @@ class MainActivity : ComponentActivity() {
                             Modifier.padding(20.dp)
                         )
                     } else {
-                        val entries = remember(current.uri) {
+                        val entries = remember(current.uri, revision) {
                             try {
                                 current.listFiles().sortedWith(
                                     compareByDescending<DocumentFile> { it.isDirectory }
