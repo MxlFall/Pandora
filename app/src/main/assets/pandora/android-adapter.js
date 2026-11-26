@@ -169,6 +169,39 @@
   window.PandoraVideoSource = (file) => isNativeFolder(file.path)
     ? (android.mediaUrl(JSON.stringify(filePath(file.path,file.name))) || '') : '';
 
+  // RPG Maker resources require the legitimate per-project encryption key.
+  // It remains in native process memory only; never in localStorage or a file.
+  let pendingRpgImage=null;
+  function nativeRpgPreview(name,path) {
+    pendingRpgImage={name,path:[...path]};
+    modal('Imagem RPG Maker',
+      '<div class="special-file">'+iconLabel('image',esc(name))+'</div>'+
+      '<p class="note">Para visualizar recursos gráficos MV/MZ protegidos, informe a chave de criptografia do seu projeto autorizado. Nenhum arquivo será modificado.</p>'+
+      '<label for="rpgKeyInput">Chave do projeto (32 caracteres hexadecimais)</label>'+
+      '<input id="rpgKeyInput" type="password" maxlength="32" autocomplete="off" placeholder="Chave de criptografia">'+
+      '<label class="archive-check"><input type="checkbox" id="rpgShowKey">Mostrar chave</label>'+
+      '<div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button>'+
+      '<button class="action" data-rpg-preview>Abrir imagem</button></div>');
+  }
+  $('modal').addEventListener('change',event=>{
+    if(event.target.id==='rpgShowKey')$('rpgKeyInput').type=
+      event.target.checked?'text':'password';
+  });
+  $('modal').addEventListener('click',event=>{
+    if(!event.target.closest('[data-rpg-preview]'))return;
+    event.preventDefault();event.stopPropagation();
+    const context=pendingRpgImage;
+    if(!context){toast('Imagem indisponível.');return}
+    const key=$('rpgKeyInput')?.value.trim()||'';
+    if(!/^[0-9a-f]{32}$/i.test(key)){
+      toast('A chave deve ter 32 caracteres hexadecimais.');return;
+    }
+    perform('rpgImageKey',{path:filePath(context.path,context.name),key},r=>{
+      if(!r.ok){toast(r.message||'Chave inválida.');return}
+      closeModal();openImageViewer(context.name,context.path);
+    });
+  },true);
+
   // The viewer must use the ORIGINAL image to preserve detail when zooming.
   const originalIvSrc = ivSrc;
   ivSrc = function(file) {
@@ -325,6 +358,9 @@
       return;
     }
     if(name.toLowerCase().endsWith('.zip')) { nativeArchiveList(path,name);return; }
+    if(/\.(?:rpgmvp|png_)$/i.test(name)){
+      nativeRpgPreview(name,path);return;
+    }
     if (PandoraFormats.identify(name,type).type==='image') {
       openImageViewer(name,path);
       return;
