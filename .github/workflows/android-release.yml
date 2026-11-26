@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'app/**'
+      - 'web-preview/hatchable/**'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle/**'
@@ -35,6 +36,12 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Validate shared Pandora JavaScript
+        run: |
+          node --check web-preview/hatchable/app.js
+          node --check web-preview/hatchable/formats.js
+          node --check web-preview/hatchable/image-viewer.js
+          node --check app/src/main/assets/pandora/android-adapter.js
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
