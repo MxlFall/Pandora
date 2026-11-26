@@ -1,0 +1,218 @@
+package com.mxlfall.pandora
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+
+/**
+ * Offline ZIP writer/reader. No overwrites, no symlink traversal, no extraction
+ * outside the selected directory, and no success notice before files exist.
+ * Heavy operations run on the native worker thread.
+ */
+internal object PandoraZipOperations {
+    private const val MAX_ENTRIES = 25000
+    private const val MAX_DEPTH = 32
+    private const val MAX_BYTES = 6L * 1024 * 1024 * 1024
+    private const val MAX_ONE_FILE = 2L * 1024 * 1024 * 1024
+    private const val BUFFER_SIZE = 64 * 1024
+
+    internal fun safeEntryParts(entry: String): List<String> {
+        require(entry.isNotEmpty() && !entry.startsWith('/') &&
+            '\\' !in entry && '\u0000' !in entry && ':' !in entry
+        ) { "Nome perigoso dentro do arquivo ZIP." }
+        val parts = entry.trimEnd('/').split('/')
+        require(parts.size in 1..MAX_DEPTH) { "Muitas pastas aninhadas no ZIP." }
+        parts.forEach { PandoraPathPolicy.validateSegment(it) }
+        return parts
+    }
+
+    private fun checkNoLinks(file: File) {
+        require(!Files.isSymbolicLink(file.toPath())) { "Links simbólicos não são permitidos." }
+    }
+
+    fun create(files: List<File>, folder: File, name: String, level: Int): JSONObject {
+        PandoraPathPolicy.validateSegment(name)
+        require(name.lowercase().endsWith(".zip")) { "Escolha um nome terminado em .zip." }
+        require(folder.isDirectory && folder.canWrite()) { "Destino indisponível." }
+        require(files.isNotEmpty()) { "Selecione ao menos um arquivo." }
+        require(level in 0..9) { "Nível de compactação inválido." }
+        val output = File(folder, name)
+        require(!output.exists()) { "Já existe um arquivo com esse nome." }
+        val temp = File(folder, ".pandora-zip-" + UUID.randomUUID() + ".part")
+        var count = 0
+        var total = 0L
+        try {
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(temp)), Charsets.UTF_8).use { zip ->
+                zip.setLevel(level)
+                val names = hashSetOf<String>()
+                fun add(file: File, relative: String) {
+                    checkNoLinks(file)
+                    require(count++ < MAX_ENTRIES) { "Muitos itens para compactar." }
+                    safeEntryParts(relative)
+                    require(names.add(relative)) { "Arquivo repetido no ZIP." }
+                    if (file.isDirectory) {
+                        zip.putNextEntry(ZipEntry(relative.trimEnd('/') + "/"))
+                        zip.closeEntry()
+                        (file.listFiles() ?: error("Não foi possível ler a pasta " + file.name))
+                            .forEach { child -> add(child, relative.trimEnd('/') + "/" + child.name) }
+                    } else {
+                        require(file.isFile && file.canRead()) {
+                            "Arquivo inacessível: " + file.name
+                        }
+                        val length = file.length()
+                        require(length <= MAX_ONE_FILE && total + length <= MAX_BYTES) {
+                            "A seleção ultrapassa o limite de segurança."
+                        }
+                        total += length
+                        zip.putNextEntry(ZipEntry(relative))
+                        BufferedInputStream(FileInputStream(file)).use { input ->
+                            input.copyTo(zip, BUFFER_SIZE)
+                        }
+                        zip.closeEntry()
+                    }
+                }
+                files.forEach { add(it, it.name) }
+            }
+            require(!output.exists()) { "Já existe um arquivo com esse nome." }
+            Files.move(temp.toPath(), output.toPath())
+            return JSONObject().put("ok", true).put("completed", files.size)
+                .put("bytes", output.length()).put("message", "ZIP criado: " + output.name)
+        } finally {
+            if (temp.exists()) temp.delete()
+        }
+    }
+
+    fun list(archive: File): JSONObject {
+        require(archive.isFile && archive.canRead() &&
+            archive.extension.equals("zip", ignoreCase = true)
+        ) { "Selecione um arquivo ZIP acessível." }
+        val result = JSONArray()
+        var count = 0
+        ZipFile(archive, Charsets.UTF_8).use { zip ->
+            val entries = zip.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                safeEntryParts(entry.name)
+                count++
+                if (result.length() < 500) result.put(
+                    JSONObject().put("name", entry.name)
+                        .put("folder", entry.isDirectory)
+                        .put("size", entry.size.coerceAtLeast(0))
+                )
+                require(count <= MAX_ENTRIES) { "ZIP contém itens demais." }
+            }
+        }
+        return JSONObject().put("ok", true).put("count", count).put("entries", result)
+            .put("message", "Conteúdo do ZIP.")
+    }
+
+    fun extract(files: List<File>, target: File, separate: Boolean): JSONObject {
+        require(target.isDirectory && target.canWrite()) { "Destino indisponível." }
+        require(files.isNotEmpty() && files.size <= 100) { "Seleção inválida." }
+        var totalEntries = 0
+        for (file in files) {
+            require(file.isFile && file.canRead() &&
+                file.extension.equals("zip", ignoreCase = true)) {
+                "Descompactação disponível atualmente para ZIP."
+            }
+            if (separate) PandoraPathPolicy.validateSegment(file.nameWithoutExtension)
+            ZipFile(file, Charsets.UTF_8).use { zip ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    safeEntryParts(entry.name)
+                    if (entry.size >= 0) {
+                        require(entry.size <= MAX_ONE_FILE) { "Entrada grande demais." }
+                        if (entry.compressedSize > 0 && entry.size > 100_000_000L) {
+                            require(entry.size / entry.compressedSize <= 1000) {
+                                "Possível ZIP de expansão excessiva."
+                            }
+                        }
+                    }
+                    require(++totalEntries <= MAX_ENTRIES) { "ZIP contém itens demais." }
+                }
+            }
+        }
+        val staging = File(target, ".pandora-unpack-" + UUID.randomUUID())
+        require(staging.mkdir()) { "Não foi possível preparar o destino." }
+        var writtenBytes = 0L
+        var extracted = 0
+        val committed = mutableListOf<File>()
+        try {
+            for (archive in files) {
+                val prefix = if (separate) archive.nameWithoutExtension else ""
+                ZipFile(archive, Charsets.UTF_8).use { zip ->
+                    val entries = zip.entries()
+                    while (entries.hasMoreElements()) {
+                        val entry = entries.nextElement()
+                        val parts = safeEntryParts(entry.name)
+                        val relative = if (separate) listOf(prefix) + parts else parts
+                        val destination = relative.fold(staging) { dir, part -> File(dir, part) }
+                        require(PandoraPathPolicy.isChild(
+                            staging.canonicalPath, destination.canonicalPath
+                        )) { "Entrada ZIP fora da pasta de destino." }
+                        checkNoLinks(destination)
+                        if (entry.isDirectory) {
+                            require(destination.isDirectory || destination.mkdirs()) {
+                                "Não foi possível criar pasta."
+                            }
+                        } else {
+                            require(!destination.exists()) { "Nome duplicado na extração." }
+                            require(destination.parentFile.isDirectory ||
+                                destination.parentFile.mkdirs()) { "Não foi possível criar pasta." }
+                            zip.getInputStream(entry).use { input ->
+                                BufferedOutputStream(FileOutputStream(destination)).use { output ->
+                                    val buffer = ByteArray(BUFFER_SIZE)
+                                    var size = 0L
+                                    while (true) {
+                                        val read = input.read(buffer)
+                                        if (read < 0) break
+                                        size += read
+                                        writtenBytes += read
+                                        require(size <= MAX_ONE_FILE &&
+                                            writtenBytes <= MAX_BYTES) {
+                                            "ZIP ultrapassa os limites de segurança."
+                                        }
+                                        output.write(buffer, 0, read)
+                                    }
+                                }
+                            }
+                        }
+                        extracted++
+                    }
+                }
+            }
+            val top = staging.listFiles() ?: error("Não foi possível ler o resultado.")
+            require(top.isNotEmpty()) { "Arquivo ZIP vazio." }
+            top.forEach {
+                require(!File(target, it.name).exists()) {
+                    "Já existe " + it.name + " na pasta de destino. Nada foi substituído."
+                }
+            }
+            try {
+                top.forEach {
+                    val destination = File(target, it.name)
+                    Files.move(it.toPath(), destination.toPath())
+                    committed.add(destination)
+                }
+            } catch (e: Exception) {
+                committed.asReversed().forEach { it.deleteRecursively() }
+                throw e
+            }
+            return JSONObject().put("ok", true).put("completed", files.size)
+                .put("entries", extracted).put("bytes", writtenBytes)
+                .put("message", "ZIP descompactado: " + extracted + " item(ns).")
+        } finally {
+            if (staging.exists()) staging.deleteRecursively()
+        }
+    }
+}
