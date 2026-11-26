@@ -41,7 +41,7 @@ class LocalFileOperationsTest {
         assertEquals("mover", File(dest, "move.txt").readText())
     }
 
-    @Test fun copiesNestedFolderButRefusesToMoveFolders() {
+    @Test fun copiesNestedFolderAndMovesFolderAfterVerification() {
         val origin = temp.newFolder("origin4")
         val dest = temp.newFolder("dest4")
         val folder = File(origin, "sub").apply { mkdir() }
@@ -49,9 +49,11 @@ class LocalFileOperationsTest {
         val result = LocalFileOperations.transfer(listOf(folder), dest, false)
         assertEquals(1, result.completed)
         assertEquals("x", File(dest, "sub/x.txt").readText())
-        val move = LocalFileOperations.transfer(listOf(folder), dest, true)
-        assertEquals(0, move.completed)
-        assertTrue(folder.exists())
+        val other = temp.newFolder("anotherDest")
+        val move = LocalFileOperations.transfer(listOf(folder), other, true)
+        assertEquals(1, move.completed)
+        assertFalse(folder.exists())
+        assertEquals("x", File(other, "sub/x.txt").readText())
     }
 
     @Test fun rejectsCopyingFolderIntoItself() {
