@@ -411,24 +411,109 @@ class LocalExplorerActivity : ComponentActivity() {
             )
         }
 
-        if (infoTarget != null) {
-            val file = infoTarget!!
+        if (infoTargets.isNotEmpty()) {
+            FilePropertiesDialog(targets = infoTargets, onDismiss = { infoTargets = emptyList() })
+        }
+
+        if (trashCandidates.isNotEmpty()) {
+            val chosen = trashCandidates
             AlertDialog(
-                onDismissRequest = { infoTarget = null },
-                title = { Text("Propriedades") },
+                onDismissRequest = { trashCandidates = emptyList() },
+                title = { Text("Mover para a lixeira?") },
+                text = { Text(
+                    "Enviar " + chosen.size + " item(ns) para a Lixeira do Pandora? " +
+                        "Eles poderão ser restaurados pelo módulo Lixeira da página inicial."
+                ) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        trashCandidates = emptyList()
+                        busy = true
+                        scope.launch {
+                            try {
+                                val report = withContext(Dispatchers.IO) {
+                                    trash.moveToTrash(chosen)
+                                }
+                                notice = report.summary("movido(s) para a lixeira")
+                                refresh++
+                                selected = emptySet()
+                                selectionMode = false
+                            } catch (e: Exception) {
+                                notice = e.message ?: "Falha ao mover para a lixeira."
+                            } finally { busy = false }
+                        }
+                    }) { Text("Mover para lixeira") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { trashCandidates = emptyList() }) { Text("Cancelar") }
+                }
+            )
+        }
+
+        if (batchFiles.isNotEmpty()) {
+            AlertDialog(
+                onDismissRequest = { batchFiles = emptyList() },
+                title = { Text("Renomear em lote") },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text("Nome: " + file.name)
-                        Text("Caminho: " + file.absolutePath)
-                        Text("Tipo: " + if (file.isDirectory) "Pasta" else
-                            MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()).orEmpty())
-                        if (file.isFile) Text("Tamanho: " +
-                            Formatter.formatShortFileSize(this@LocalExplorerActivity, file.length()))
-                        Text("Alterado: " + DateFormat.getDateTimeInstance().format(Date(file.lastModified())))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Selecionados: " + batchFiles.size)
+                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            TextButton(onClick = { batchMode = RenameMode.NAME_NUMBER }) {
+                                Text(if (batchMode == RenameMode.NAME_NUMBER) "✓ Nome + número" else "Nome + número")
+                            }
+                            TextButton(onClick = { batchMode = RenameMode.PREFIX_ORIGINAL }) {
+                                Text(if (batchMode == RenameMode.PREFIX_ORIGINAL) "✓ Prefixo" else "Prefixo")
+                            }
+                        }
+                        OutlinedTextField(
+                            value = batchText, onValueChange = { batchText = it },
+                            label = { Text(if (batchMode == RenameMode.NAME_NUMBER) "Nome base" else "Prefixo") },
+                            singleLine = true
+                        )
+                        if (batchMode == RenameMode.NAME_NUMBER) {
+                            OutlinedTextField(
+                                value = batchStart, onValueChange = { batchStart = it },
+                                label = { Text("Número inicial") }, singleLine = true
+                            )
+                        }
+                        val preview = runCatching {
+                            BatchRename.plan(batchFiles, batchMode, batchText, batchStart.toInt())
+                        }.getOrNull()
+                        if (preview != null) {
+                            preview.take(3).forEach { Text(it.source.name + " → " + it.target.name,
+                                style = MaterialTheme.typography.bodySmall) }
+                        } else {
+                            Text("Confira nome, número e possíveis duplicidades.",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = { infoTarget = null }) { Text("Fechar") }
+                    TextButton(onClick = {
+                        val chosen = batchFiles
+                        batchFiles = emptyList()
+                        busy = true
+                        scope.launch {
+                            try {
+                                val result = withContext(Dispatchers.IO) {
+                                    BatchRename.apply(BatchRename.plan(
+                                        chosen, batchMode, batchText,
+                                        batchStart.toIntOrNull() ?: -1
+                                    ))
+                                }
+                                notice = result
+                                refresh++
+                            } catch (e: Exception) {
+                                notice = e.message ?: "Falha na renomeação em lote."
+                            } finally {
+                                busy = false
+                                selected = emptySet()
+                                selectionMode = false
+                            }
+                        }
+                    }) { Text("Renomear") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { batchFiles = emptyList() }) { Text("Cancelar") }
                 }
             )
         }
