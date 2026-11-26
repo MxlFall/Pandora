@@ -3,7 +3,19 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val releaseKeystore = System.getenv("PANDORA_KEYSTORE_FILE")
+
 android {
+    signingConfigs {
+        if (!releaseKeystore.isNullOrBlank()) {
+            create("pandoraRelease") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("PANDORA_STORE_PASSWORD")
+                keyAlias = System.getenv("PANDORA_KEY_ALIAS")
+                keyPassword = System.getenv("PANDORA_KEY_PASSWORD")
+            }
+        }
+    }
     namespace = "com.mxlfall.pandora"
     compileSdk = 35
 
@@ -11,13 +23,16 @@ android {
         applicationId = "com.mxlfall.pandora"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (!releaseKeystore.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("pandoraRelease")
+            }
         }
     }
     compileOptions {
