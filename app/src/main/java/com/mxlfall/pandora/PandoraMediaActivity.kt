@@ -10,6 +10,12 @@ import android.graphics.*
 import android.graphics.drawable.*
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
 import android.util.Rational
 import android.view.*
 import android.widget.*
@@ -56,6 +62,27 @@ class PandoraMediaActivity:ComponentActivity(){
     private lateinit var menu:Button
     private lateinit var image:MediaZoomView
     private lateinit var video:PlayerView
+    private lateinit var controls:LinearLayout
+    private lateinit var transport:LinearLayout
+    private lateinit var seek:SeekBar
+    private lateinit var play:Button
+    private lateinit var rewind:Button
+    private lateinit var forward:Button
+    private lateinit var elapsed:TextView
+    private lateinit var duration:TextView
+    private lateinit var fullscreen:Button
+    private lateinit var feedback:TextView
+    private val ui=Handler(Looper.getMainLooper())
+    private var draggingSeek=false
+    private var startSeek=0L
+    private var pendingSeek:Long?=null
+    private var pendingSeekTime=0L
+    private var gestureAllowed=false
+    private val autoHide=Runnable { if(!busy&&!draggingSeek&&player?.isPlaying==true)setChrome(false) }
+    private val clearFeedback=Runnable { if(::feedback.isInitialized)feedback.visibility=View.GONE }
+    private val tick=object:Runnable{
+        override fun run(){if(dead)return;updateTransport();ui.postDelayed(this,200)}
+    }
     private lateinit var status:LinearLayout
     private lateinit var message:TextView
     private lateinit var retry:Button
@@ -75,8 +102,9 @@ class PandoraMediaActivity:ComponentActivity(){
     private var startX=0f
     private var startY=0f
     private var swipe=false
-    private val panelColor=0xff19191d.toInt()
-    private val ink=0xfff1f1f4.toInt()
+    private val panelColor=0xe6302a25.toInt()
+    private val ink=0xffe4d0b0.toInt()
+    private val accent=0xffb59a76.toInt()
     private fun dp(n:Int)=(n*resources.displayMetrics.density+.5f).toInt()
     private fun label(s:String,size:Float)=TextView(this).apply{
         text=s;textSize=size;setTextColor(ink);gravity=Gravity.CENTER_VERTICAL
@@ -88,7 +116,7 @@ class PandoraMediaActivity:ComponentActivity(){
     private fun button(s:String,description:String=s,click:()->Unit)=Button(this).apply{
         text=s;contentDescription=description;textSize=12f;isAllCaps=false
         setTextColor(ink);setPadding(dp(8),0,dp(8),0)
-        background=GradientDrawable().apply{setColor(panelColor);cornerRadius=dp(8).toFloat()}
+        background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33e4d0b0), GradientDrawable().apply{setColor(0x00504b42);cornerRadius=dp(8).toFloat()}, GradientDrawable().apply{setColor(Color.WHITE);cornerRadius=dp(8).toFloat()})
         minWidth=dp(44);minimumWidth=dp(44);minHeight=dp(44);minimumHeight=dp(44)
         setOnClickListener{click()}
     }
@@ -98,57 +126,114 @@ class PandoraMediaActivity:ComponentActivity(){
         if(value==null){Toast.makeText(this,"Abra a mídia novamente.",Toast.LENGTH_SHORT).show();finish();return}
         session=value;paths.addAll(value.paths);index=value.index
         window.statusBarColor=Color.BLACK;window.navigationBarColor=Color.BLACK
-        window.decorView.systemUiVisibility=0
+        WindowCompat.setDecorFitsSystemWindows(window,false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val root=row(false).apply{setBackgroundColor(Color.BLACK)}
-        header=row(true).apply{setBackgroundColor(panelColor);setPadding(dp(4),0,dp(4),0)}
-        header.addView(button("‹","Voltar"){if(!busy)finish()})
-        val titles=row(false)
-        titleText=label("",14f).apply{maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END}
-        count=label("",11f).apply{setTextColor(0xffa8a8af.toInt())}
-        titles.addView(titleText);titles.addView(count)
-        header.addView(titles,LinearLayout.LayoutParams(0,dp(54),1f))
-        info=button("Info","Propriedades"){showInfo()};header.addView(info)
-        menu=button("⋮","Mais opções"){showMenu()};header.addView(menu)
-        root.addView(header,LinearLayout.LayoutParams(-1,dp(56)))
         stage=FrameLayout(this).apply{setBackgroundColor(Color.BLACK)}
         image=MediaZoomView(this).apply{visibility=View.GONE;onTap={setChrome(!chrome)}}
         stage.addView(image,FrameLayout.LayoutParams(-1,-1))
         video=PlayerView(this).apply{
-            visibility=View.GONE;useController=true;controllerShowTimeoutMs=3500
-            setShowNextButton(false);setShowPreviousButton(false)
-            setShowRewindButton(true);setShowFastForwardButton(true)
+            visibility=View.GONE;useController=false
             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
             setShutterBackgroundColor(Color.BLACK)
         }
         stage.addView(video,FrameLayout.LayoutParams(-1,-1))
+        val videoTouch=View(this).apply{
+            contentDescription="Vídeo; toque para controles, toque duplo para avançar ou voltar"
+            isClickable=true
+        }
+        val videoGestures=GestureDetector(this,object:GestureDetector.SimpleOnGestureListener(){
+            override fun onDown(e:MotionEvent)=true
+            override fun onSingleTapConfirmed(e:MotionEvent):Boolean{setChrome(!chrome);return true}
+            override fun onDoubleTap(e:MotionEvent):Boolean{
+                when{
+                    e.x<videoTouch.width*.33f->seekBy(-10000)
+                    e.x>videoTouch.width*.67f->seekBy(10000)
+                    else->togglePlayback()
+                }
+                return true
+            }
+        })
+        videoTouch.setOnTouchListener{_,event->if(isVideo){videoGestures.onTouchEvent(event);true}else false}
+        stage.addView(videoTouch,FrameLayout.LayoutParams(-1,-1))
+        // Transparent layer is not allowed to consume image gestures.
+        videoTouch.visibility=View.GONE
+        video.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->videoTouch.visibility=if(video.visibility==View.VISIBLE)View.VISIBLE else View.GONE}
+        videoTouch.tag="videoTouch"
         status=row(false).apply{gravity=Gravity.CENTER;setPadding(dp(24),dp(16),dp(24),dp(16))}
         message=label("",14f).apply{gravity=Gravity.CENTER}
         retry=button("Tentar novamente"){if(needsKey)askKey() else load()}
         status.addView(message);status.addView(retry)
         stage.addView(status,FrameLayout.LayoutParams(-1,-2,Gravity.CENTER))
-        root.addView(stage,LinearLayout.LayoutParams(-1,0,1f))
-        footer=row(true).apply{setBackgroundColor(panelColor);setPadding(dp(5),0,dp(5),0)}
+        feedback=label("",15f).apply{gravity=Gravity.CENTER;setPadding(dp(16),dp(10),dp(16),dp(10));visibility=View.GONE
+            background=GradientDrawable().apply{setColor(panelColor);cornerRadius=dp(12).toFloat()}}
+        stage.addView(feedback,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
+        header=row(true).apply{setBackgroundColor(panelColor);setPadding(dp(4),0,dp(4),0)}
+        header.addView(button("‹","Voltar"){if(!busy)finish()},LinearLayout.LayoutParams(dp(44),dp(48)))
+        val titles=row(false)
+        titleText=label("",14f).apply{maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END}
+        count=label("",11f).apply{setTextColor(0xffb6a996.toInt())}
+        titles.addView(titleText);titles.addView(count)
+        header.addView(titles,LinearLayout.LayoutParams(0,dp(48),1f))
+        fullscreen=button("⛶","Tela inteira"){setChrome(false)};header.addView(fullscreen,LinearLayout.LayoutParams(dp(44),dp(48)))
+        info=button("ⓘ","Propriedades"){showInfo()};header.addView(info,LinearLayout.LayoutParams(dp(44),dp(48)))
+        menu=button("⋮","Mais opções"){showMenu()};header.addView(menu,LinearLayout.LayoutParams(dp(44),dp(48)))
+        stage.addView(header,FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
+        controls=row(false).apply{setBackgroundColor(panelColor)}
+        transport=row(false).apply{visibility=View.GONE;setPadding(dp(8),dp(2),dp(8),0)}
+        val progress=row(true)
+        elapsed=label("0:00",11f);duration=label("0:00",11f)
+        seek=SeekBar(this).apply{
+            max=1000;progressTintList=android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList=android.content.res.ColorStateList.valueOf(ink)
+            contentDescription="Posição da reprodução"
+            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                override fun onStartTrackingTouch(bar:SeekBar){
+                    draggingSeek=true;startSeek=player?.currentPosition?:0L;ui.removeCallbacks(autoHide)
+                }
+                override fun onProgressChanged(bar:SeekBar,value:Int,fromUser:Boolean){
+                    val d=player?.duration?:C.TIME_UNSET
+                    if(fromUser&&d>0)elapsed.text=time(d*value/1000)
+                }
+                override fun onStopTrackingTouch(bar:SeekBar){
+                    val p=player
+                    if(p!=null&&p.duration>0&&p.isCurrentMediaItemSeekable)seekTo(p.duration*bar.progress/1000)
+                    draggingSeek=false;scheduleHide();updateTransport()
+                }
+            })
+        }
+        progress.addView(elapsed);progress.addView(seek,LinearLayout.LayoutParams(0,dp(36),1f));progress.addView(duration)
+        transport.addView(progress)
+        val playback=row(true).apply{gravity=Gravity.CENTER}
+        rewind=button("−10 s","Retroceder 10 segundos"){seekBy(-10000)}
+        play=button("▶","Reproduzir ou pausar"){togglePlayback()}
+        forward=button("+10 s","Avançar 10 segundos"){seekBy(10000)}
+        playback.addView(rewind,LinearLayout.LayoutParams(0,dp(44),1f))
+        playback.addView(play,LinearLayout.LayoutParams(0,dp(44),1f))
+        playback.addView(forward,LinearLayout.LayoutParams(0,dp(44),1f))
+        transport.addView(playback);controls.addView(transport)
+        footer=row(true).apply{setPadding(dp(5),0,dp(5),0)}
         prev=button("‹","Mídia anterior"){move(-1)}
         next=button("›","Próxima mídia"){move(1)}
         queue=button("Lista","Lista de imagens e vídeos"){showQueue()}
         trash=button("Lixeira","Mover para a lixeira"){confirmTrash()}
-        footer.addView(prev,LinearLayout.LayoutParams(dp(48),-1))
-        footer.addView(queue,LinearLayout.LayoutParams(0,-1,1f))
-        footer.addView(trash,LinearLayout.LayoutParams(0,-1,1f))
-        footer.addView(next,LinearLayout.LayoutParams(dp(48),-1))
-        root.addView(footer,LinearLayout.LayoutParams(-1,dp(54)))
-        setContentView(root)
-        root.setOnApplyWindowInsetsListener{v,insets->
-            if(android.os.Build.VERSION.SDK_INT>=30){
-                val i=insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                v.setPadding(i.left,i.top,i.right,i.bottom)
-            }else v.setPadding(insets.systemWindowInsetLeft,insets.systemWindowInsetTop,insets.systemWindowInsetRight,insets.systemWindowInsetBottom)
+        footer.addView(prev,LinearLayout.LayoutParams(dp(48),dp(46)))
+        footer.addView(queue,LinearLayout.LayoutParams(0,dp(46),1f))
+        footer.addView(trash,LinearLayout.LayoutParams(0,dp(46),1f))
+        footer.addView(next,LinearLayout.LayoutParams(dp(48),dp(46)))
+        controls.addView(footer)
+        stage.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
+        setContentView(stage)
+        stage.setOnApplyWindowInsetsListener{_,insets->
+            val i=WindowInsetsCompat.toWindowInsetsCompat(insets,stage)
+                .getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            header.setPadding(dp(4)+i.left,i.top,dp(4)+i.right,0)
+            controls.setPadding(i.left,0,i.right,i.bottom)
             insets
         }
-        root.requestApplyInsets()
+        stage.requestApplyInsets()
+        ui.post(tick)
         onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true){
-            override fun handleOnBackPressed(){if(!busy)finish()}
+            override fun handleOnBackPressed(){if(!busy){if(!chrome)setChrome(true)else finish()}}
         })
         load()
     }
@@ -166,6 +251,7 @@ class PandoraMediaActivity:ComponentActivity(){
         listOf(prev,next,queue,trash,info,menu).forEach{it.alpha=if(it.isEnabled)1f else .4f}
     }
     private fun releasePlayer(){
+        ui.removeCallbacks(autoHide);pendingSeek=null;draggingSeek=false
         video.player=null;player?.release();player=null
     }
     private fun clearImage(){
@@ -175,8 +261,10 @@ class PandoraMediaActivity:ComponentActivity(){
         if(dead||paths.isEmpty()){finish();return}
         val token=++generation
         releasePlayer();clearImage();image.visibility=View.GONE;video.visibility=View.GONE
+        stage.findViewWithTag<View>("videoTouch")?.visibility=View.GONE;transport.visibility=View.GONE
+        feedback.visibility=View.GONE
         file=null;isVideo=false;needsKey=false;busy=false
-        setChrome(true);updateNav();setStatus("Carregando…")
+        setChrome(chrome);updateNav();setStatus("Carregando…")
         val path=paths[index]
         executor.execute{
             var f:File?=null
@@ -199,7 +287,7 @@ class PandoraMediaActivity:ComponentActivity(){
                 }else if(movie&&f!=null)openVideo(f!!)
                 else if(drawable!=null){
                     image.setImageDrawable(drawable);image.visibility=View.VISIBLE;image.reset()
-                    (drawable as? Animatable)?.start();setStatus("")
+                    (drawable as? Animatable)?.start();image.alpha=.65f;image.animate().alpha(1f).setDuration(130).start();setStatus("")
                 }else setStatus("Não foi possível decodificar a imagem.",true)
             }
         }
@@ -231,7 +319,7 @@ class PandoraMediaActivity:ComponentActivity(){
         }
     }
     private fun openVideo(f:File){
-        video.visibility=View.VISIBLE;setStatus("")
+        video.visibility=View.VISIBLE;stage.findViewWithTag<View>("videoTouch")?.visibility=View.VISIBLE;transport.visibility=View.VISIBLE;setStatus("")
         try{
             val p=ExoPlayer.Builder(this).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build()
             player=p;video.player=p
@@ -239,16 +327,21 @@ class PandoraMediaActivity:ComponentActivity(){
                 override fun onPlayerError(error:PlaybackException){
                     if(player!==p)return
                     setStatus("Não foi possível reproduzir este formato ou codec. Use Abrir com ou tente novamente.",true)
-                    video.hideController();setChrome(true)
+                    setChrome(true)
                 }
                 override fun onPlaybackStateChanged(state:Int){
                     if(player!==p)return
-                    if(state==Player.STATE_ENDED){video.showController();setChrome(true)}
-                    if(state==Player.STATE_READY)setStatus("")
+                    if(state==Player.STATE_ENDED)setChrome(true)
+                    if(state==Player.STATE_READY){setStatus("");scheduleHide()}
+                    updateTransport()
+                }
+                override fun onIsPlayingChanged(isPlaying:Boolean){if(player===p){updateTransport();scheduleHide()}}
+                override fun onPositionDiscontinuity(oldPosition:Player.PositionInfo,newPosition:Player.PositionInfo,reason:Int){
+                    if(player===p){pendingSeek=null;updateTransport()}
                 }
             })
             p.setMediaItem(MediaItem.fromUri(Uri.fromFile(f)))
-            p.prepare();p.playWhenReady=true
+            p.prepare();p.playWhenReady=true;updateTransport()
         }catch(e:Exception){releasePlayer();setStatus(e.message?:"Reprodução indisponível.",true)}
     }
     private fun askKey(){
@@ -257,10 +350,61 @@ class PandoraMediaActivity:ComponentActivity(){
             .setNegativeButton("Cancelar",null).setPositiveButton("Abrir"){_,_->load(input.text.toString().trim())}.show()
     }
     private fun move(delta:Int){if(!busy&&(index+delta) in paths.indices){index+=delta;load()}}
+    private fun time(ms:Long):String{
+        val total=(ms.coerceAtLeast(0)/1000)
+        return if(total>=3600)String.format(java.util.Locale.ROOT,"%d:%02d:%02d",total/3600,total/60%60,total%60)
+        else String.format(java.util.Locale.ROOT,"%d:%02d",total/60,total%60)
+    }
+    private fun updateTransport(){
+        if(!::seek.isInitialized)return
+        val p=player
+        val d=p?.duration?:C.TIME_UNSET
+        val canSeek=p!=null&&d>0&&p.isCurrentMediaItemSeekable
+        seek.isEnabled=canSeek;rewind.isEnabled=canSeek;forward.isEnabled=canSeek
+        play.isEnabled=p!=null
+        play.text=if(p?.isPlaying==true)"❚❚" else "▶"
+        play.contentDescription=if(p?.isPlaying==true)"Pausar" else "Reproduzir"
+        if(!draggingSeek){
+            val pos=p?.currentPosition?:0L
+            elapsed.text=time(pos);duration.text=if(d>0)time(d)else "–:–"
+            seek.progress=if(d>0)((pos.coerceIn(0,d)*1000)/d).toInt() else 0
+        }
+    }
+    private fun seekTo(target:Long){
+        val p=player?:return
+        if(!p.isCurrentMediaItemSeekable||p.duration<=0)return
+        val clamped=target.coerceIn(0,p.duration)
+        pendingSeek=clamped;pendingSeekTime=android.os.SystemClock.elapsedRealtime()
+        p.seekTo(clamped);updateTransport()
+    }
+    private fun seekBy(delta:Long){
+        val p=player?:return
+        if(!p.isCurrentMediaItemSeekable||p.duration<=0)return
+        val now=android.os.SystemClock.elapsedRealtime()
+        val from=pendingSeek?.takeIf{now-pendingSeekTime<900}?:p.currentPosition
+        seekTo(from+delta)
+        feedback.text=if(delta<0)"−10 s" else "+10 s"
+        feedback.visibility=View.VISIBLE;ui.removeCallbacks(clearFeedback);ui.postDelayed(clearFeedback,650)
+        scheduleHide()
+    }
+    private fun togglePlayback(){
+        val p=player?:return
+        if(p.playbackState==Player.STATE_ENDED){p.seekTo(0);p.play()}
+        else if(p.playWhenReady)p.pause()else p.play()
+        updateTransport();scheduleHide()
+    }
+    private fun scheduleHide(){
+        ui.removeCallbacks(autoHide)
+        if(chrome&&!busy&&!draggingSeek&&player?.isPlaying==true)ui.postDelayed(autoHide,3500)
+    }
     private fun setChrome(show:Boolean){
         chrome=show
-        header.visibility=if(show)View.VISIBLE else View.INVISIBLE
-        footer.visibility=if(show)View.VISIBLE else View.INVISIBLE
+        val visible=if(show&&!pip)View.VISIBLE else View.GONE
+        header.visibility=visible;controls.visibility=visible
+        val system=WindowCompat.getInsetsController(window,stage)
+        system.systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if(show&&!pip)system.show(WindowInsetsCompat.Type.systemBars())else system.hide(WindowInsetsCompat.Type.systemBars())
+        scheduleHide()
     }
     private fun showQueue(){
         if(busy)return
@@ -319,7 +463,7 @@ class PandoraMediaActivity:ComponentActivity(){
     private fun showMenu(){
         if(busy)return
         val popup=PopupMenu(this,menu)
-        val actions=linkedMapOf<String,()->Unit>("Girar tela" to {rotateScreen()},"Compartilhar" to {external(true)},"Abrir com" to {external(false)})
+        val actions=linkedMapOf<String,()->Unit>("Tela inteira" to {setChrome(false)},"Girar tela" to {rotateScreen()},"Compartilhar" to {external(true)},"Abrir com" to {external(false)})
         if(isVideo){
             actions["Velocidade"]={showSpeed()}
             actions["Repetir vídeo"]={player?.let{p->p.repeatMode=if(p.repeatMode==Player.REPEAT_MODE_ONE)Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE;Toast.makeText(this,if(p.repeatMode==Player.REPEAT_MODE_ONE)"Repetição ativada" else "Repetição desativada",Toast.LENGTH_SHORT).show()}}
@@ -354,26 +498,32 @@ class PandoraMediaActivity:ComponentActivity(){
     override fun onPictureInPictureModeChanged(active:Boolean,config:Configuration){
         super.onPictureInPictureModeChanged(active,config);pip=active
         if(!::header.isInitialized)return
-        header.visibility=if(pip)View.GONE else View.VISIBLE
-        footer.visibility=if(pip)View.GONE else View.VISIBLE
-        video.useController=!pip
-        if(pip)video.hideController()else{chrome=true;video.showController()}
+        video.useController=false
+        setChrome(!pip)
+    }
+    private fun contains(v:View,x:Float,y:Float):Boolean{
+        if(v.visibility!=View.VISIBLE)return false
+        val r=Rect();return v.getGlobalVisibleRect(r)&&r.contains(x.toInt(),y.toInt())
     }
     override fun dispatchTouchEvent(e:MotionEvent):Boolean{
         if(::stage.isInitialized&&!busy&&!pip){
             when(e.actionMasked){
                 MotionEvent.ACTION_DOWN->{
-                    val location=IntArray(2);stage.getLocationOnScreen(location)
                     startX=e.rawX;startY=e.rawY
-                    swipe=startY>=location[1]+dp(12)&&startY<location[1]+stage.height-dp(if(isVideo)130 else 12)&&
+                    // Only a touch that begins on the actual media can turn pages.
+                    // Controls, sliders, error actions and pinch gestures never do.
+                    swipe=!contains(header,startX,startY)&&!contains(controls,startX,startY)&&!contains(status,startX,startY)&&
                         ((!isVideo&&image.visibility==View.VISIBLE&&!image.zoomed)||(isVideo&&video.visibility==View.VISIBLE))
                 }
                 MotionEvent.ACTION_POINTER_DOWN,MotionEvent.ACTION_CANCEL->swipe=false
                 MotionEvent.ACTION_UP->{
                     val x=e.rawX-startX;val y=e.rawY-startY
-                    if(swipe&&abs(x)>dp(72)&&abs(x)>abs(y)*1.5f){
-                        val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle()
-                        move(if(x<0)1 else -1);swipe=false;return true
+                    if(swipe&&abs(x)>dp(56)&&abs(x)>abs(y)*1.4f){
+                        val delta=if(x<0)1 else -1
+                        if(index+delta in paths.indices){
+                            val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle()
+                            swipe=false;move(delta);return true
+                        }
                     }
                     swipe=false
                 }
@@ -391,7 +541,7 @@ class PandoraMediaActivity:ComponentActivity(){
         if(::image.isInitialized)(image.drawable as? Animatable)?.start()
     }
     override fun onDestroy(){
-        dead=true;++generation;executor.shutdownNow()
+        dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow()
         if(::video.isInitialized)releasePlayer()
         if(::image.isInitialized)clearImage()
         super.onDestroy()
