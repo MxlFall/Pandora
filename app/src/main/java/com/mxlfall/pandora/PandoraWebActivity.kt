@@ -134,6 +134,8 @@ class PandoraWebActivity : ComponentActivity() {
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
+                // Only bundled local media is allowed by the origin policy below.
+                mediaPlaybackRequiresUserGesture = false
                 allowFileAccess = false
                 // Only files explicitly selected with the system picker are exposed.
                 allowContentAccess = true

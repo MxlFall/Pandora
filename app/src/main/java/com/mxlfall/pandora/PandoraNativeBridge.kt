@@ -356,15 +356,20 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 .getMimeTypeFromExtension(file.extension.lowercase())
                 ?: if (file.extension.lowercase() in videoExtensions) "video/mp4" else "image/jpeg"
             val total = file.length()
-            val range = rangeHeader?.let { Regex("""bytes=(\d+)-(\d*)""").find(it) }
-            if (range == null || total <= 0L) {
-                WebResourceResponse(mime, null, file.inputStream())
+            val headers = mapOf("Accept-Ranges" to "bytes", "Content-Length" to total.toString())
+            if (rangeHeader.isNullOrBlank()) {
+                WebResourceResponse(mime, null, 200, "OK", headers, file.inputStream())
             } else {
-                val start = range.groupValues[1].toLongOrNull() ?: return null
-                if (start >= total) return null
-                val explicitEnd = range.groupValues[2].toLongOrNull()
-                val last = minOf(total - 1, explicitEnd ?: total - 1)
-                if (last < start) return null
+                val range = Regex("""bytes=(\d*)-(\d*)""", RegexOption.IGNORE_CASE).matchEntire(rangeHeader.trim())
+                val first = range?.groupValues?.get(1)?.toLongOrNull()
+                val end = range?.groupValues?.get(2)?.toLongOrNull()
+                val start = first ?: if (end != null && end > 0) (total - end).coerceAtLeast(0L) else -1L
+                val last = if (first == null) total - 1 else minOf(total - 1, end ?: total - 1)
+                if (range == null || start < 0 || start >= total || last < start) {
+                    return WebResourceResponse(mime, null, 416, "Range Not Satisfiable",
+                        mapOf("Accept-Ranges" to "bytes", "Content-Range" to "bytes */$total",
+                            "Content-Length" to "0"), ByteArrayInputStream(ByteArray(0)))
+                }
                 val size = last - start + 1
                 val input = FileInputStream(file)
                 input.channel.position(start)
@@ -377,11 +382,18 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                         return read
                     }
                     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                        if (length == 0) return 0
                         if (remaining <= 0) return -1
                         val read = super.read(buffer, offset, minOf(length.toLong(), remaining).toInt())
                         if (read > 0) remaining -= read
                         return read
                     }
+                    override fun skip(n: Long): Long {
+                        val skipped = super.skip(n.coerceIn(0L, remaining))
+                        remaining -= skipped
+                        return skipped
+                    }
+                    override fun available(): Int = minOf(super.available().toLong(), remaining).toInt()
                 }
                 WebResourceResponse(mime, null, 206, "Partial Content", mapOf(
                     "Accept-Ranges" to "bytes",
