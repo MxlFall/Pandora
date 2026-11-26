@@ -224,7 +224,7 @@
     galleryCache.clear();
     if(current()?.kind==='gallery')render();
   }
-  function requestFullMediaIndex(){
+  function requestFullMediaIndex(force=false){
     if(fullRefreshPending)return;
     fullRefreshPending=true;
     const id='galleryFull'+(++counter);
@@ -232,14 +232,14 @@
       fullRefreshPending=false;
       applyMediaResponse(response);
     });
-    try { android.submit(id,'mediaIndexFull','{}'); }
+    try { android.submit(id,'mediaIndexFull',JSON.stringify({force})); }
     catch(e) { callbacks.delete(id);fullRefreshPending=false; }
   }
   function requestMediaIndex(force=false) {
     // Never interrupt an album with a loading screen if older data exists.
     if(indexRequestPending || fullRefreshPending)return;
     if(force && indexedMedia.length) {
-      requestFullMediaIndex();
+      requestFullMediaIndex(true);
       return;
     }
     if(!force && indexedMedia.length && Date.now()-lastMediaScan<MEDIA_REFRESH_AGE)return;
