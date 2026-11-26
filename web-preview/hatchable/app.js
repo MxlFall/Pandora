@@ -261,7 +261,7 @@ function galleryHTML(t,query=''){
  const more=remaining>0?'<button class="gallery-load-more" data-gallery-more>Exibir mais · '+remaining+' restante(s)</button>':'';
  return crumb+heading+'<div class="gallery-grid gallery-'+p.view+' gallery-size-'+p.size+(original?' gallery-original':'')+'" style="--gallery-columns:'+Math.min(8,Math.max(1,Number(p.columns)||5))+'">'+cards.join('')+'</div>'+more+(cards.length?'':'<p class="empty-message">'+(q?'Nenhum resultado encontrado.':'Nenhuma mídia encontrada.')+'</p>')
 }
-function galleryNavigate(path){const t=current();if(t.kind!=='gallery')return;clearSearch();t.path=[...path];t.galleryFlat=false;t.galleryPageLimit=120;t._scrollTop=0;render()}
+function galleryNavigate(path){const t=current();if(t.kind!=='gallery')return;clearSearch();t.path=[...path];t.galleryFlat=false;t.galleryPageLimit=120;t._scrollTop=0;t._resetScroll=true;render()}
 function galleryToggle(){const t=current();if(t.kind!=='gallery')return;if(t.path.length){setGalleryPref(t,'originalRatio',!galleryPrefs(t).originalRatio);render();return}clearSearch();t.galleryFlat=!t.galleryFlat;render()}
 function galleryCameraAction(){const t=current();if(t.kind!=='gallery')return;if(t.path.length){setGalleryPref(t,'showNames',galleryPrefs(t).showNames===false);render();return}$('galleryCameraInput').click()}
 function galleryFilterDialog(){
@@ -482,9 +482,25 @@ function browserHTML(t){
 }
 function nameEmpty(t){return !folderItems(t).length}
 function isTrash(t=current()){return t.path[0]==='Lixeira'}
-let lastRenderedTab=null;
+let lastRenderedTab=null, galleryContinuationObserver=null;
+function watchGalleryContinuation(){
+ if(galleryContinuationObserver)galleryContinuationObserver.disconnect();
+ galleryContinuationObserver=null;
+ const page=$('pages').querySelector('[data-page="'+active+'"]');
+ const next=page?.querySelector('[data-gallery-more]');
+ if(!next||typeof IntersectionObserver==='undefined')return;
+ galleryContinuationObserver=new IntersectionObserver(entries=>{
+  if(!entries.some(e=>e.isIntersecting))return;
+  galleryContinuationObserver.disconnect();
+  galleryContinuationObserver=null;
+  const t=current();if(t.kind!=='gallery')return;
+  t.galleryPageLimit=(Number(t.galleryPageLimit)||120)+120;
+  render();
+ },{root:page,rootMargin:'300px'});
+ galleryContinuationObserver.observe(next);
+}
 function render(){
- if(lastRenderedTab!==null){const old=$('pages').querySelector('[data-page="'+lastRenderedTab+'"]');const tab=tabs.find(x=>x.id===lastRenderedTab);if(old&&tab)tab._scrollTop=old.scrollTop}
+ if(lastRenderedTab!==null){const old=$('pages').querySelector('[data-page="'+lastRenderedTab+'"]');const tab=tabs.find(x=>x.id===lastRenderedTab);if(old&&tab&&!tab._resetScroll)tab._scrollTop=old.scrollTop;if(tab)tab._resetScroll=false}
  const index=tabs.findIndex(t=>t.id===active);$('tabs').innerHTML=tabs.map(t=>'<button class="tab '+(t.id===active?'active':'')+'" data-tab="'+t.id+'"><span class="tab-title">'+icon(t.kind==='home'?'home':labelIcon(t.title))+esc(t.title)+'</span>'+(t.id!==tabs[0].id?'<span class="tab-x" data-close="'+t.id+'" title="Fechar janela">'+icon('close')+'</span>':'')+'</button>').join('')+'<button class="new-tab" data-new title="Nova janela">'+icon('window')+'</button>';
  $('pages').innerHTML=tabs.map(t=>'<section class="page" data-page="'+t.id+'">'+(t.id===active?(t.kind==='gallery'?galleryHTML(t,searchQuery(t)):searchQuery(t)?searchResultsHTML(t,searchQuery(t)):t.kind==='home'?homeHTML():browserHTML(t)):'')+'</section>').join('');
  lastRenderedTab=active;const activePage=$('pages').querySelector('[data-page="'+active+'"]');if(activePage)activePage.scrollTop=current()._scrollTop||0;
@@ -508,6 +524,7 @@ function render(){
  $('pasteBottom').classList.toggle('hidden',!clipboard||sel||t.kind!=='folder'||isTrash(t));
  $('selectionBottom').querySelectorAll('button').forEach(b=>{const blocked=b.dataset.operation==='rename'&&mixedSelection(t);b.disabled=!t.selected.size||blocked;b.title=blocked?'Selecione apenas pastas ou apenas arquivos para renomear.':''});
  $('tabs').querySelector('.tab.active')?.scrollIntoView({inline:'nearest',block:'nearest'});
+ watchGalleryContinuation();
 }
 function toast(msg){clearTimeout(toastTimer);$('toast').textContent=msg;$('toast').classList.remove('hidden');toastTimer=setTimeout(()=>$('toast').classList.add('hidden'),2700)}
 function hideMenu(){$('menu').classList.add('hidden');$('overlay').classList.add('hidden')}
