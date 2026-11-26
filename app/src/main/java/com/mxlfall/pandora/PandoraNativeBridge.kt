@@ -1,6 +1,11 @@
 package com.mxlfall.pandora
 
 import android.content.Intent
+import android.media.ThumbnailUtils
+import android.util.LruCache
+import android.util.Size
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import android.net.Uri
 import android.os.Environment
 import android.os.StatFs
@@ -26,6 +31,9 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
 
     private val mediaFiles = ConcurrentHashMap<String, File>()
+    private val thumbnails = object : LruCache<String, ByteArray>(12 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray): Int = value.size
+    }
     private val workers = Executors.newSingleThreadExecutor()
     @Volatile private var responder: ((String, String) -> Unit)? = null
 
@@ -37,6 +45,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         responder = null
         workers.shutdownNow()
         mediaFiles.clear()
+        thumbnails.evictAll()
     }
 
     @JavascriptInterface
@@ -211,7 +220,9 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     @JavascriptInterface
     fun mediaUrl(pathJson: String): String = try {
         val file = resolve(JSONArray(pathJson))
-        require(file.isFile && file.canRead() && file.extension.lowercase() in imageExtensions) {
+        require(file.isFile && file.canRead() &&
+            (file.extension.lowercase() in imageExtensions ||
+                file.extension.lowercase() in videoExtensions)) {
             "Prévia de mídia indisponível."
         }
         val key = UUID.nameUUIDFromBytes(
@@ -221,9 +232,56 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         "$ORIGIN/media/$key"
     } catch (_: Exception) { "" }
 
+    @JavascriptInterface
+    fun thumbnailUrl(pathJson: String): String = try {
+        val file = resolve(JSONArray(pathJson))
+        require(file.isFile && file.canRead() &&
+            (file.extension.lowercase() in imageExtensions ||
+                file.extension.lowercase() in videoExtensions)) { "Miniatura não disponível." }
+        val key = UUID.nameUUIDFromBytes(
+            (file.canonicalPath + ":" + file.lastModified() + ":" + file.length())
+                .toByteArray(Charsets.UTF_8)
+        ).toString()
+        mediaFiles[key] = file
+        "$ORIGIN/thumb/$key"
+    } catch (_: Exception) { "" }
+
+    private fun mediaAllowed(file: File): Boolean =
+        file.isFile && file.canRead() &&
+        rootFiles.values.any { root ->
+            runCatching {
+                PandoraPathPolicy.isChild(root.canonicalPath, file.canonicalPath)
+            }.getOrDefault(false)
+        }
+
+    internal fun thumbnailResponse(key: String): WebResourceResponse? {
+        val file = mediaFiles[key] ?: return null
+        if (!mediaAllowed(file)) return null
+        try {
+            val cached = synchronized(thumbnails) { thumbnails.get(key) }
+            if (cached != null)
+                return WebResourceResponse("image/jpeg", null, ByteArrayInputStream(cached))
+            val bitmap = when (file.extension.lowercase()) {
+                in videoExtensions -> ThumbnailUtils.createVideoThumbnail(file, Size(288, 288), null)
+                in imageExtensions -> ThumbnailUtils.createImageThumbnail(file, Size(288, 288), null)
+                else -> return null
+            }
+            val bytes = ByteArrayOutputStream().use { output ->
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 81, output)
+                output.toByteArray()
+            }
+            bitmap.recycle()
+            synchronized(thumbnails) { thumbnails.put(key, bytes) }
+            return WebResourceResponse("image/jpeg", null, ByteArrayInputStream(bytes))
+        } catch (_: Exception) {
+            return null
+        }
+    }
+
     internal fun mediaResponse(key: String): WebResourceResponse? {
         val file = mediaFiles[key] ?: return null
-        if (!file.isFile || !file.canRead() || file.extension.lowercase() !in imageExtensions) return null
+        if (!mediaAllowed(file) || (file.extension.lowercase() !in imageExtensions &&
+                file.extension.lowercase() !in videoExtensions)) return null
         return try {
             val mime = MimeTypeMap.getSingleton()
                 .getMimeTypeFromExtension(file.extension.lowercase()) ?: "image/jpeg"
@@ -235,6 +293,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     fun action(command: String, requestJson: String): String = try {
         val request = JSONObject(requestJson)
         when (command) {
+            "mediaIndex" -> PandoraMediaIndex.query(activity, rootFiles)
             "create" -> {
                 val folder = resolve(request.getJSONArray("folder"))
                 require(folder.isDirectory && folder.canWrite()) { "Pasta sem permissão para escrita." }
