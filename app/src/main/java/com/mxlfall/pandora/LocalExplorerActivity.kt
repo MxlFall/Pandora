@@ -359,8 +359,8 @@ class LocalExplorerActivity : ComponentActivity() {
                 },
                 text = {
                     if (action == "move") Text(
-                        "Os arquivos serão copiados e verificados antes de remover os originais. " +
-                            "Movimentar pastas inteiras ainda não está disponível."
+                        "O Pandora verificará a cópia antes de remover a origem, incluindo pastas. " +
+                            "Confirme o destino antes de continuar."
                     ) else OutlinedTextField(
                         value = inputName,
                         onValueChange = { inputName = it },
