@@ -47,6 +47,17 @@ class PandoraArchiveImageTest {
         }
     }
 
+    @Test fun unencryptedRpgResourceOpensWithoutPromptOrKey() {
+        val content = byteArrayOf(
+            0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+            0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52
+        )
+        val resource = temp.newFile("icon.rpgmvp")
+        resource.writeBytes(content)
+        assertTrue(PandoraRpgImage.isPlainPng(resource))
+        assertArrayEquals(content, PandoraRpgImage.open(resource))
+    }
+
     @Test fun svgDisallowsScriptsAndExternalResources() {
         val svg = temp.newFile("image.svg")
         svg.writeText("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 20 20\"><path d=\"M0 0L20 20\"/></svg>")
