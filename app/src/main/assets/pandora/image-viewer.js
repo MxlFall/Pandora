@@ -1,0 +1,185 @@
+/* Pandora — visualizador compartilhado de imagens, sem reamostragem do arquivo. */
+let imageViewerState=null,ivToastTimer=null;
+const imageViewerSampleOverrides=new Map();
+const ivPointers=new Map();
+let ivGesture=null,ivTap=null,ivTapTimer=null;
+const ivClamp=(v,min,max)=>Math.max(min,Math.min(max,v));
+function ivFile(f){return f.file||galleryLocalFiles.get(galleryFileKey(f))}
+function ivSrc(f){if(f.file&&!f.path.length){if(!f.url){const mime=Object.prototype.hasOwnProperty.call(localMime,PandoraFormats.extension(f.name))?localMime[PandoraFormats.extension(f.name)]:f.file.type;f.url=URL.createObjectURL(mime&&mime!==f.file.type?new Blob([f.file],{type:mime}):f.file)}return f.url}return galleryPreview(f)}
+function ivCurrent(){return imageViewerState?.queue[imageViewerState.index]}
+function ivImageQueue(name,path){
+ const t=current(),key=pathKey([...path,name]);let entries=[];
+ if(t.kind==='gallery'){
+  const q=searchKey(searchQuery(t)),p=galleryPrefs(t);
+  entries=gallerySort(galleryMedia(t).media.filter(f=>f.type==='image'&&(t.galleryFlat||q||pathKey(f.path)===pathKey(path))&&(!q||searchKey(f.name).includes(q)||searchKey(f.path.join('/')).includes(q))),p)
+ }else{
+  const p=prefs(t);
+  if(searchQuery(t)){entries=gallerySort(recursiveSearch(searchRoots(t),searchQuery(t),p.hidden).filter(f=>f.type==='image'),p)}
+  else entries=gallerySort(itemsAt(path).filter(([n,type])=>classifiedType(n,type)==='image'&&(p.hidden||!n.startsWith('.'))).map(([name,type])=>({name,type:'image',path:[...path],...meta(name,type,path)})),p);
+ }
+ if(!entries.some(f=>galleryFileKey(f)===key))entries.push({name,type:'image',path:[...path],...meta(name,'image',path)});
+ return {entries,index:entries.findIndex(f=>galleryFileKey(f)===key)}
+}
+function openImageViewer(name,path){const q=ivImageQueue(name,path);ivOpen(q.entries,q.index)}
+function openStandaloneImage(file){ivOpen([{name:file.name,type:'image',path:[],file,size:file.size,created:null,modified:file.lastModified}],0)}
+function ivOpen(queue,index){
+ if(!queue.length)return;ivClose();
+ imageViewerState={queue,index,controls:false,orientation:'default',scale:1,angle:0,baseAngle:0,x:0,y:0,fit:1,width:0,height:0};
+ $('imageViewer').classList.remove('hidden');ivSetControls(false);ivLoad();
+}
+function ivClose(){
+ if(!imageViewerState)return;
+ for(const f of imageViewerState.queue)if(f.url)URL.revokeObjectURL(f.url);
+ clearTimeout(ivTapTimer);ivTap=null;ivPointers.clear();ivGesture=null;
+ imageViewerState=null;$('imageViewerImage').removeAttribute('src');$('imageViewer').classList.add('hidden');$('ivMenu').classList.add('hidden');$('ivDialog').classList.add('hidden');$('ivToast').classList.add('hidden');
+ if(screen.orientation?.unlock)try{screen.orientation.unlock()}catch(e){}
+ if(document.fullscreenElement===$('imageViewer'))document.exitFullscreen?.().catch(()=>{});
+}
+function ivSetControls(show){
+ const s=imageViewerState;if(!s)return;s.controls=show;
+ $('imageViewerHeader').classList.toggle('hidden',!show);$('ivThumbs').classList.toggle('hidden',!show);
+ if(!show)$('ivMenu').classList.add('hidden');else ivScrollThumb()
+}
+function ivScrollThumb(){const b=$('ivThumbs').querySelector('.current');if(b){const el=$('ivThumbs');el.scrollLeft=b.offsetLeft-el.offsetLeft-(el.clientWidth-b.clientWidth)/2}}
+function ivThumbs(){
+ const s=imageViewerState;
+ $('ivThumbs').innerHTML=s.queue.map((f,i)=>{const src=ivSrc(f);return '<button class="iv-thumb '+(i===s.index?'current':'')+'" data-iv-thumb="'+i+'" aria-label="'+esc(f.name)+'" title="'+esc(f.name)+'">'+(src?'<img src="'+esc(src)+'" alt="" loading="lazy">':icon('image'))+'</button>'}).join('');
+ if(s.controls)ivScrollThumb()
+}
+function ivLoad(){
+ const s=imageViewerState,f=ivCurrent(),img=$('imageViewerImage');if(!f)return;
+ clearTimeout(ivTapTimer);ivTap=null;ivPointers.clear();ivGesture=null;
+ s.scale=1;s.angle=0;s.baseAngle=0;s.x=0;s.y=0;s.fit=1;s.width=0;s.height=0;
+ $('ivName').textContent=f.name;$('ivMenu').classList.add('hidden');$('ivDialog').classList.add('hidden');
+ img.classList.add('hidden');img.removeAttribute('src');$('imageViewerFallback').classList.add('hidden');
+ const src=ivSrc(f);
+ img.onload=()=>{if(ivCurrent()!==f)return;s.width=img.naturalWidth;s.height=img.naturalHeight;img.classList.remove('hidden');ivFit();ivApply()};
+ img.onerror=()=>{if(ivCurrent()===f)ivFallback(f)};
+ if(src){img.src=src;if(img.complete&&img.naturalWidth)img.onload()}else ivFallback(f);
+ ivThumbs();
+}
+function ivFallback(f){$('imageViewerImage').classList.add('hidden');const el=$('imageViewerFallback');el.innerHTML=icon('image')+'<span>'+esc(f.name)+'</span><span>Não foi possível visualizar esta imagem.</span>';el.classList.remove('hidden')}
+function ivFit(){
+ const s=imageViewerState;if(!s||!s.width||!s.height)return;
+ const el=$('imageViewerStage'),rad=s.angle*Math.PI/180,cos=Math.abs(Math.cos(rad)),sin=Math.abs(Math.sin(rad));
+ const bw=s.width*cos+s.height*sin,bh=s.width*sin+s.height*cos;
+ s.fit=Math.min(el.clientWidth/bw,el.clientHeight/bh);const img=$('imageViewerImage');img.style.width=s.width*s.fit+'px';img.style.height=s.height*s.fit+'px';
+}
+function ivApply(){const s=imageViewerState;if(!s)return;$('imageViewerImage').style.transform='translate('+s.x+'px,'+s.y+'px) rotate('+s.angle+'deg) scale('+s.scale+')'}
+function ivReset(angle=0){const s=imageViewerState;if(!s)return;clearTimeout(ivTapTimer);ivTap=null;ivPointers.clear();ivGesture=null;s.scale=1;s.baseAngle=((angle%360)+360)%360;s.angle=s.baseAngle;s.x=0;s.y=0;ivFit();ivApply()}
+function ivIsDefault(s){return Math.abs(s.scale-1)<.01&&Math.abs(s.x)<1&&Math.abs(s.y)<1&&Math.abs(((s.angle+180)%360+360)%360-180)<.01}
+function ivStep(delta){const s=imageViewerState;if(!s)return;const n=s.index+delta;if(n>=0&&n<s.queue.length){s.index=n;ivLoad()}}
+function ivRotate(degrees){const s=imageViewerState;if(!s)return;ivReset((s.baseAngle||0)+degrees);$('ivMenu').classList.add('hidden')}
+function ivToast(message){const el=$('ivToast');el.textContent=message;el.classList.remove('hidden');clearTimeout(ivToastTimer);ivToastTimer=setTimeout(()=>el.classList.add('hidden'),2200)}
+function ivMenu(type){
+ const el=$('ivMenu'),s=imageViewerState;
+ if(!el.classList.contains('hidden')&&el.dataset.kind===type){el.classList.add('hidden');return}
+ el.dataset.kind=type;
+ const rows=(items)=>items.map(([action,i,label])=>'<button data-iv-action="'+action+'">'+icon(i)+'<span>'+esc(label)+'</span></button>').join('');
+ if(type==='rotate')el.innerHTML=rows([['right','rotatecw','Girar direita'],['left','rotateccw','Girar esquerda'],['180','restore','Girar 180°']]);
+ else if(type==='wallpaper')el.innerHTML=rows([['wall-home','image','Tela inicial'],['wall-lock','lock','Tela de bloqueio'],['wall-both','image','Ambas as telas']]);
+ else if(type==='open')el.innerHTML=rows([['external','app','Outros aplicativos'],['inspect','file','Visualizar arquivo']]);
+ else el.innerHTML=rows([['rename','edit','Renomear'],['share','share','Compartilhar'],['print','printer','Imprimir'],['open','open','Abrir com'],['define','image','Definir como']])+'<button data-iv-action="orient">'+icon('originalratio')+'<span>Alterar orientação</span>'+icon('chevron')+'</button><div id="ivOrientChoices" class="hidden">'+[['portrait','Forçar modo retrato'],['landscape','Forçar modo paisagem'],['default','Usar orientação padrão']].map(([v,label])=>'<button class="iv-subitem '+(s.orientation===v?'current':'')+'" data-iv-action="orientation:'+v+'">'+icon(s.orientation===v?'check':'unchecked')+'<span>'+label+'</span></button>').join('')+'</div>';
+ el.classList.remove('hidden')
+}
+function ivDialog(title,body){$('ivMenu').classList.add('hidden');$('ivDialogTitle').innerHTML=iconLabel(title==='Propriedades'?'info':'edit',esc(title));$('ivDialogBody').innerHTML=body;$('ivDialog').classList.remove('hidden')}
+function ivDate(ms){if(ms===null||ms===undefined||!Number.isFinite(ms))return 'Indisponível';const d=new Date(ms),pad=n=>String(n).padStart(2,'0');return pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear()+' • '+pad(d.getHours())+':'+pad(d.getMinutes())}
+function ivProperties(){
+ const s=imageViewerState,f=ivCurrent(),file=ivFile(f),m=file?{size:file.size,created:null,modified:file.lastModified}:meta(f.name,f.type,f.path);
+ const row=(label,value)=>'<div class="iv-prop"><label>'+label+':</label><span>'+esc(value)+'</span></div>';
+ const resolution=s.width&&s.height?s.width+' x '+s.height+' ('+(s.width*s.height/1e6).toFixed(1)+' MP)':'Indisponível';
+ ivDialog('Propriedades','<div class="iv-prop"><label>Nome:</label><div class="iv-prop-name"><span>'+esc(f.name)+'</span><button class="icon-button" data-iv-action="copyname" aria-label="Copiar nome">'+icon('copy')+'</button></div></div>'+row('Caminho',f.path.length?displayPath(f.path):'Arquivo selecionado')+row('Tamanho',compactBytes(m.size))+row('Resolução',resolution)+row('Data de criação',ivDate(m.created))+row('Data de modificação',ivDate(m.modified))+'<button class="action" data-iv-action="closedialog">'+iconLabel('close','Fechar')+'</button>')
+}
+function ivRenameDialog(){const f=ivCurrent();ivDialog('Renomear','<input id="ivRenameInput" maxlength="255" value="'+esc(f.name)+'" aria-label="Nome da imagem"><div id="ivRenameError" class="iv-error hidden"></div><div class="dialog-actions"><button class="action secondary" data-iv-action="closedialog">'+iconLabel('close','Cancelar')+'</button><button class="action" data-iv-action="confirmrename">'+iconLabel('check','OK')+'</button></div>')}
+function ivRename(){
+ const f=ivCurrent(),name=$('ivRenameInput').value.trim(),err=$('ivRenameError');
+ const error=msg=>{err.textContent=msg;err.classList.remove('hidden')};
+ if(!validItemName(name))return error('Informe um nome válido.');
+ if(name===f.name){$('ivDialog').classList.add('hidden');return}
+ if(!f.path.length)return error('Não é possível renomear o arquivo original pelo navegador.');
+ const folder=mutableFolder({path:f.path});if(folder.some(x=>x[0]===name))return error('Já existe um item com esse nome.');
+ const entry=folder.find(x=>x[0]===f.name);if(!entry)return error('Arquivo não encontrado.');
+ const old=galleryFileKey(f),src=sampleImage(f.name)||imageViewerSampleOverrides.get(old),file=galleryLocalFiles.get(old),url=galleryObjectURLs.get(old),dimensions=galleryDimensions.get(old);
+ entry[0]=name;entry[1]=classifiedType(name,entry[1]);f.name=name;const key=galleryFileKey(f);
+ if(file){galleryLocalFiles.delete(old);galleryLocalFiles.set(key,file)}
+ if(url){galleryObjectURLs.delete(old);galleryObjectURLs.set(key,url)}
+ if(dimensions){galleryDimensions.delete(old);galleryDimensions.set(key,dimensions)}
+ if(src){imageViewerSampleOverrides.delete(old);imageViewerSampleOverrides.set(key,src)}
+ $('ivName').textContent=name;$('ivDialog').classList.add('hidden');ivThumbs();render()
+}
+async function ivShare(){
+ const f=ivCurrent(),file=ivFile(f);$('ivMenu').classList.add('hidden');
+ if(file&&navigator.share){try{const shared=file.name===f.name?file:new File([file],f.name,{type:file.type,lastModified:file.lastModified});if(!navigator.canShare||navigator.canShare({files:[shared]})){await navigator.share({files:[shared]});return}}catch(e){if(e.name==='AbortError')return}}
+ ivToast('Compartilhamento de arquivo indisponível neste dispositivo.')
+}
+async function ivOrientation(v){
+ const s=imageViewerState;if(!s)return;s.orientation=v;ivReset(s.baseAngle||0);$('ivMenu').classList.add('hidden');
+ try{
+  if(v==='default'){screen.orientation?.unlock?.();if(document.fullscreenElement===$('imageViewer'))await document.exitFullscreen();return}
+  if(!screen.orientation?.lock)throw Error('unsupported');
+  if(!document.fullscreenElement&&$('imageViewer').requestFullscreen)await $('imageViewer').requestFullscreen();
+  await screen.orientation.lock(v)
+ }catch(e){if(imageViewerState===s){s.orientation='default';ivToast('O navegador não permite forçar esta orientação.')}if(document.fullscreenElement===$('imageViewer'))document.exitFullscreen?.().catch(()=>{})}
+}
+function ivHandleAction(action){
+ const f=ivCurrent();if(!f)return;
+ if(action==='right')ivRotate(90);else if(action==='left')ivRotate(-90);else if(action==='180')ivRotate(180);
+ else if(action==='rename')ivRenameDialog();else if(action==='confirmrename')ivRename();
+ else if(action==='closedialog')$('ivDialog').classList.add('hidden');
+ else if(action==='copyname'){if(navigator.clipboard?.writeText)navigator.clipboard.writeText(f.name).then(()=>ivToast('Nome copiado.')).catch(()=>ivToast('Não foi possível copiar.'));else ivToast('Área de transferência indisponível.')}
+ else if(action==='share')ivShare();else if(action==='print'){$('ivMenu').classList.add('hidden');if(ivSrc(f))window.print();else ivToast('Imagem indisponível para impressão.')}
+ else if(action==='open')ivMenu('open');else if(action==='define')ivMenu('wallpaper');
+ else if(action==='external'){$('ivMenu').classList.add('hidden');ivToast('A abertura em outros aplicativos requer acesso do sistema.')}
+ else if(action==='inspect'){const file=ivFile(f);if(file){ivClose();renderLocalFile(file,'hex')}else{$('ivMenu').classList.add('hidden');ivProperties()}}
+ else if(action.startsWith('wall-')){$('ivMenu').classList.add('hidden');ivToast('O navegador não permite alterar o papel de parede.')}
+ else if(action==='orient')$('ivOrientChoices').classList.toggle('hidden');
+ else if(action.startsWith('orientation:'))ivOrientation(action.split(':')[1])
+}
+function ivCenter(){const r=$('imageViewerStage').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}}
+function ivPair(){const [a,b]=[...ivPointers.values()];return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(b.x-a.x,b.y-a.y)),angle:Math.atan2(b.y-a.y,b.x-a.x)}}
+function ivPinchStart(){const s=imageViewerState,p=ivPair(),center=ivCenter();ivGesture={kind:'pinch',p,scale:s.scale,angle:s.angle,x:s.x,y:s.y,cx:center.x,cy:center.y,moved:true}}
+function ivPointerDown(e){
+ if(!imageViewerState||e.button>0)return;const stage=$('imageViewerStage');stage.setPointerCapture?.(e.pointerId);
+ ivPointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(ivPointers.size===2){clearTimeout(ivTapTimer);ivTap=null;ivPinchStart();return}
+ if(ivPointers.size===1){const s=imageViewerState;ivGesture={kind:'pan',x:e.clientX,y:e.clientY,ox:s.x,oy:s.y,time:performance.now(),moved:false}}
+}
+function ivPointerMove(e){
+ const s=imageViewerState,g=ivGesture;if(!s||!g||!ivPointers.has(e.pointerId))return;
+ ivPointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(g.kind==='pinch'&&ivPointers.size>=2){
+  const p=ivPair(),delta=p.angle-g.p.angle,scale=ivClamp(g.scale*p.d/g.p.d,.05,48),ratio=scale/g.scale,dx=g.p.x-g.cx-g.x,dy=g.p.y-g.cy-g.y;
+  s.scale=scale;s.angle=g.angle+delta*180/Math.PI;s.x=p.x-g.cx-ratio*(dx*Math.cos(delta)-dy*Math.sin(delta));s.y=p.y-g.cy-ratio*(dx*Math.sin(delta)+dy*Math.cos(delta));ivApply();return
+ }
+ if(g.kind==='pan'){const dx=e.clientX-g.x,dy=e.clientY-g.y;if(Math.hypot(dx,dy)>6)g.moved=true;if(g.moved){s.x=g.ox+dx;s.y=g.oy+dy;ivApply()}}
+}
+function ivTapAt(x,y){
+ const s=imageViewerState;if(!s)return;const now=performance.now();
+ if(ivTap&&now-ivTap.time<310&&Math.hypot(x-ivTap.x,y-ivTap.y)<36){
+  clearTimeout(ivTapTimer);ivTap=null;if(!ivIsDefault(s)){ivReset()}else{const c=ivCenter();s.scale=3;s.x=-2*(x-c.x);s.y=-2*(y-c.y);ivApply()}return
+ }
+ ivTap={x,y,time:now};clearTimeout(ivTapTimer);ivTapTimer=setTimeout(()=>{ivTap=null;if(imageViewerState===s){if(!$('ivMenu').classList.contains('hidden'))$('ivMenu').classList.add('hidden');else ivSetControls(!s.controls)}},310)
+}
+function ivPointerUp(e){
+ const s=imageViewerState,g=ivGesture;if(!s||!g||!ivPointers.has(e.pointerId))return;ivPointers.delete(e.pointerId);
+ if(ivPointers.size===1){const p=[...ivPointers.values()][0];ivGesture={kind:'pan',x:p.x,y:p.y,ox:s.x,oy:s.y,time:performance.now(),moved:true,afterPinch:true};return}
+ if(ivPointers.size)return;
+ ivGesture=null;
+ if(e.type==='pointercancel')return;
+ if(g.kind==='pan'&&!g.moved)ivTapAt(e.clientX,e.clientY);
+ else if(g.kind==='pan'&&!g.afterPinch&&Math.abs(s.scale-1)<.01&&Math.abs(s.angle%360)<.01&&Math.abs(e.clientX-g.x)>75&&Math.abs(e.clientX-g.x)>Math.abs(e.clientY-g.y)*1.5&&performance.now()-g.time<500){
+  s.x=g.ox;s.y=g.oy;ivApply();ivStep(e.clientX<g.x?1:-1)
+ }
+}
+function imageViewerKey(e){
+ if(e.key==='Escape'){if(!$('ivDialog').classList.contains('hidden'))$('ivDialog').classList.add('hidden');else if(!$('ivMenu').classList.contains('hidden'))$('ivMenu').classList.add('hidden');else ivClose();return}
+ if(!$('ivDialog').classList.contains('hidden'))return;
+ if(e.key==='ArrowRight')ivStep(1);else if(e.key==='ArrowLeft')ivStep(-1)
+}
+for(const [id,key] of [['ivBack','back'],['ivRotate','rotatecw'],['ivInfo','info'],['ivMore','more']])$(id).innerHTML=icon(key);
+$('ivBack').addEventListener('click',ivClose);$('ivRotate').addEventListener('click',()=>{if(!imageViewerState)return;ivReset(imageViewerState.baseAngle||0);ivMenu('rotate')});$('ivInfo').addEventListener('click',ivProperties);$('ivMore').addEventListener('click',()=>ivMenu('more'));
+$('ivThumbs').addEventListener('click',e=>{const b=e.target.closest('[data-iv-thumb]');if(b){imageViewerState.index=Number(b.dataset.ivThumb);ivLoad()}});
+$('imageViewer').addEventListener('click',e=>{const b=e.target.closest('[data-iv-action]');if(b)ivHandleAction(b.dataset.ivAction)});
+$('imageViewerStage').addEventListener('pointerdown',ivPointerDown);$('imageViewerStage').addEventListener('pointermove',ivPointerMove);for(const event of ['pointerup','pointercancel'])$('imageViewerStage').addEventListener(event,ivPointerUp);
+$('imageViewerStage').addEventListener('wheel',e=>{if(!imageViewerState)return;e.preventDefault();const s=imageViewerState,c=ivCenter(),old=s.scale;s.scale=ivClamp(old*Math.exp(-e.deltaY*.002),.05,48);const ratio=s.scale/old;s.x=e.clientX-c.x-(e.clientX-c.x-s.x)*ratio;s.y=e.clientY-c.y-(e.clientY-c.y-s.y)*ratio;ivApply()},{passive:false});
+window.addEventListener('resize',()=>{if(imageViewerState){ivFit();ivApply()}});
