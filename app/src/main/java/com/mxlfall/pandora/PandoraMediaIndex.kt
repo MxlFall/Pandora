@@ -57,17 +57,28 @@ internal object PandoraMediaIndex {
                 thumbnailUrl: (File, Long, Long) -> String): String {
         val stored = cached(context)
         if (stored != null) {
-            val fresh = System.currentTimeMillis() - stored.optLong("savedAt") < MAX_AGE_MS
-            stored.put("cached", true).put("partial", !fresh)
-            return registerAll(stored, roots, thumbnailUrl).toString()
+            val previewRows = JSONArray()
+            val all = stored.getJSONArray("items")
+            for (i in 0 until minOf(all.length(), PREVIEW_RESULTS)) {
+                previewRows.put(all.getJSONArray(i))
+            }
+            val preview = JSONObject()
+                .put("items", previewRows).put("partial", true)
+                .put("cached", true).put("truncated", stored.optBoolean("truncated"))
+            return registerAll(preview, roots, thumbnailUrl).toString()
         }
         return scan(context, roots, thumbnailUrl, PREVIEW_RESULTS, save = false)
     }
 
     fun full(context: Context, roots: Map<String, File>,
              thumbnailUrl: (File, Long, Long) -> String): String {
-        val json = scan(context, roots, thumbnailUrl, MAX_RESULTS, save = true)
-        return json
+        val stored = cached(context)
+        if (stored != null &&
+            System.currentTimeMillis() - stored.optLong("savedAt") < MAX_AGE_MS) {
+            stored.put("partial", false).put("cached", true)
+            return registerAll(stored, roots, thumbnailUrl).toString()
+        }
+        return scan(context, roots, thumbnailUrl, MAX_RESULTS, save = true)
     }
 
     private fun scan(context: Context, roots: Map<String, File>,
@@ -97,7 +108,21 @@ internal object PandoraMediaIndex {
             putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
         }
         var truncated = false
-        context.contentResolver.query(mediaUri, columns, args, null)?.use { cursor ->
+        // Some OEM MediaProviders reject the structured query arguments.
+        // Fall back to an ordinary sorted query without losing the Gallery.
+        val cursorResult = try {
+            context.contentResolver.query(mediaUri, columns, args, null)
+        } catch (_: Exception) {
+            context.contentResolver.query(
+                mediaUri, columns, "$typeColumn=? OR $typeColumn=?",
+                arrayOf(
+                    MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
+                    MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
+                ),
+                MediaStore.MediaColumns.DATE_MODIFIED + " DESC"
+            )
+        }
+        cursorResult?.use { cursor ->
             val pi = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATA)
             val si = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
             val di = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
