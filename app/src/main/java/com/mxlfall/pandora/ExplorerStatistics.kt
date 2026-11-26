@@ -56,7 +56,7 @@ internal object FileStatistics {
         }
         val roots = sources.count { it.isDirectory }
         return ExplorerStatistics(
-            sources.size, files, folders - roots, bytes, inaccessible,
+            sources.size, files, (folders - roots).coerceAtLeast(0), bytes, inaccessible,
             pending.isNotEmpty()
         )
     }
