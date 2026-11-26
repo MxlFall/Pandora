@@ -11,41 +11,45 @@ internal data class ExplorerOptions(
     val layout: ExplorerLayout = ExplorerLayout.GRID,
     val previewSize: PreviewSize = PreviewSize.MEDIUM,
     val sort: ExplorerSort = ExplorerSort.NAME,
-    val showHidden: Boolean = true
+    val showHidden: Boolean = true,
+    val ascending: Boolean = true
 ) {
     fun visibleAndSorted(files: List<File>): List<File> {
-        val comparator = when (sort) {
+        val byValue: Comparator<File> = when (sort) {
             ExplorerSort.NAME -> compareBy<File> { it.name.lowercase() }
             ExplorerSort.TYPE -> compareBy<File> { it.extension.lowercase() }.thenBy { it.name.lowercase() }
             ExplorerSort.SIZE -> compareBy<File> { it.length() }.thenBy { it.name.lowercase() }
-            ExplorerSort.DATE -> compareByDescending<File> { it.lastModified() }.thenBy { it.name.lowercase() }
+            ExplorerSort.DATE -> compareBy<File> { it.lastModified() }.thenBy { it.name.lowercase() }
         }
+        val ordering = compareByDescending<File> { it.isDirectory }
+            .then(if (ascending) byValue else byValue.reversed())
         return files.asSequence()
             .filter { showHidden || !it.isHidden }
-            .sortedWith(compareByDescending<File> { it.isDirectory }.then(comparator))
+            .sortedWith(ordering)
             .toList()
     }
 
-    fun serialize(): String =
-        listOf(layout.name, previewSize.name, sort.name, showHidden.toString()).joinToString("|")
+    fun serialize(): String = listOf(
+        layout.name, previewSize.name, sort.name, showHidden.toString(), ascending.toString()
+    ).joinToString("|")
 
     companion object {
         fun parse(value: String?): ExplorerOptions {
             val parts = value?.split('|') ?: return ExplorerOptions()
-            if (parts.size != 4) return ExplorerOptions()
+            if (parts.size !in 4..5) return ExplorerOptions()
             return try {
                 ExplorerOptions(
                     ExplorerLayout.valueOf(parts[0]),
                     PreviewSize.valueOf(parts[1]),
                     ExplorerSort.valueOf(parts[2]),
-                    parts[3].toBooleanStrict()
+                    parts[3].toBooleanStrict(),
+                    parts.getOrNull(4)?.toBooleanStrict() ?: true
                 )
             } catch (_: IllegalArgumentException) { ExplorerOptions() }
         }
     }
 }
 
-/** Options are per-folder by default; "apply to all" stores one global preference. */
 internal class ExplorerSettings(context: Context) {
     private val prefs = context.getSharedPreferences("pandora.explorer.settings", Context.MODE_PRIVATE)
 
@@ -53,19 +57,17 @@ internal class ExplorerSettings(context: Context) {
         get() = prefs.getBoolean("applyToAll", false)
         set(value) { prefs.edit().putBoolean("applyToAll", value).apply() }
 
-    fun load(folder: File): ExplorerOptions {
-        val key = if (applyToAll) "global" else "folder:\${folder.absolutePath}"
-        return ExplorerOptions.parse(prefs.getString(key, null))
-    }
+    fun load(folder: File): ExplorerOptions =
+        ExplorerOptions.parse(prefs.getString(
+            if (applyToAll) "global" else "folder:" + folder.absolutePath, null
+        ))
 
     fun save(folder: File, options: ExplorerOptions) {
-        val key = if (applyToAll) "global" else "folder:\${folder.absolutePath}"
-        prefs.edit().putString(key, options.serialize()).apply()
+        prefs.edit().putString(if (applyToAll) "global" else "folder:" + folder.absolutePath, options.serialize()).apply()
     }
 
     fun enableForAll(folder: File, current: ExplorerOptions, enabled: Boolean) {
         applyToAll = enabled
-        // Keep current folder's appearance as the chosen global baseline.
         save(folder, current)
     }
 }
