@@ -399,3 +399,15 @@
 .gallery-load-more:active{background:#665744}
 .slide-entry .slide-placeholder{max-width:100%;max-height:100%;object-fit:contain;image-rendering:auto}
 .image-viewer .iv-stage{touch-action:none;overscroll-behavior:contain}
+/* v0.12 — accessible hidden entries, touch-safe selection and neutral image canvas */
+.app-version{position:absolute;top:0;left:2px;font:10px/1.2 Arial,sans-serif;color:var(--muted);letter-spacing:.2px;pointer-events:none;z-index:1}
+.file-grid,.file-grid *,.gallery-grid,.gallery-grid *,.tabs,.tabs *,.shortcuts,.shortcuts *,.gallery-breadcrumb,.gallery-breadcrumb *{
+  -webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important
+}
+.file-item.is-hidden .file-icon,.file-item.is-hidden .file-media-thumb,
+.gallery-tile.is-hidden .gallery-cover{opacity:.49;filter:saturate(.62)}
+.file-item.is-hidden .file-label,.gallery-tile.is-hidden .gallery-name,
+.gallery-tile.is-hidden .gallery-count{opacity:.67}
+.file-item.is-hidden.selected .file-icon,.file-item.is-hidden.selected .file-media-thumb{opacity:.82}
+.image-viewer,.iv-stage{background:#929597}
+.slide-entry:has(img){background:#929597}
