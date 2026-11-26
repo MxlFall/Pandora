@@ -503,49 +503,6 @@ class LocalExplorerActivity : ComponentActivity() {
                     if (message != null) {
                         Text(message ?: "", modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.primary)
                     }
-                    if (selectionMode) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(selected.size.toString() + " selecionados", modifier = Modifier.weight(1f))
-                            TextButton(onClick = {
-                                pending = LocalPending(entries.filter { it.absolutePath in selected }, false)
-                                selected = emptySet()
-                                selectionMode = false
-                            }, enabled = selected.isNotEmpty()) { Text("Copiar") }
-                            TextButton(onClick = {
-                                pending = LocalPending(entries.filter { it.absolutePath in selected }, true)
-                                selected = emptySet()
-                                selectionMode = false
-                            }, enabled = selected.isNotEmpty()) { Text("Cortar") }
-                            TextButton(onClick = { actionMenu = true }) { Text("Mais") }
-                            DropdownMenu(expanded = actionMenu, onDismissRequest = { actionMenu = false }) {
-                                DropdownMenuItem(text = { Text("Renomear") }, onClick = {
-                                    if (selected.size == 1) {
-                                        targetItem = entries.firstOrNull { it.absolutePath in selected }
-                                        nameInput = targetItem?.name ?: ""
-                                        prompt = "rename"
-                                        selectionMode = false
-                                        selected = emptySet()
-                                    } else message = "Selecione somente um arquivo para renomear."
-                                    actionMenu = false
-                                })
-                                DropdownMenuItem(text = { Text("Propriedades") }, onClick = {
-                                    if (selected.size == 1) {
-                                        targetItem = entries.firstOrNull { it.absolutePath in selected }
-                                        nameInput = "__details__"
-                                        selectionMode = false
-                                        selected = emptySet()
-                                    } else message = "Selecione somente um arquivo para ver as propriedades."
-                                    actionMenu = false
-                                })
-                            }
-                            TextButton(onClick = { selectionMode = false; selected = emptySet() }) {
-                                Text("Sair")
-                            }
-                        }
-                    }
                     if (pending != null) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 10.dp),
@@ -707,5 +664,29 @@ private fun LocalFileRow(
                 style = MaterialTheme.typography.labelSmall
             )
         }
+    }
+}
+
+@Composable
+private fun SelectionAction(
+    label: String,
+    image: ImageVector,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier.clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 7.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        val color = if (enabled) MaterialTheme.colorScheme.onSurface
+        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        Icon(image, contentDescription = label, tint = color)
+        Text(
+            label, style = MaterialTheme.typography.labelSmall, color = color,
+            maxLines = 1, textAlign = TextAlign.Center
+        )
     }
 }
