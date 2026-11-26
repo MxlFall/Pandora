@@ -186,6 +186,13 @@ class PandoraWebActivity : ComponentActivity() {
                     if (uri.scheme != "https" || uri.host != "appassets.androidplatform.net") {
                         return forbidden()
                     }
+                    if (uri.path?.startsWith("/media/") == true) {
+                        val key = uri.lastPathSegment.orEmpty()
+                        return if (key.matches(Regex("[a-f0-9-]{36}")))
+                            bridge.mediaResponse(key, request?.requestHeaders?.get("Range"))
+                                ?: forbidden()
+                        else forbidden()
+                    }
                     return assetLoader.shouldInterceptRequest(uri) ?: forbidden()
                 }
             }
