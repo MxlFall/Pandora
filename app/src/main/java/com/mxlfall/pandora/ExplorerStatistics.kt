@@ -34,7 +34,7 @@ internal object FileStatistics {
                 inaccessible++
                 continue
             }
-            val canonical = runCatching { node.canonicalPath }.getOrElse {
+            val canonical = try { node.canonicalPath } catch (_: Exception) {
                 inaccessible++
                 continue
             }
