@@ -34,6 +34,15 @@ import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -71,24 +80,33 @@ private data class Section(val name: String, val description: String, val icon: 
 private data class PendingTransfer(val files: List<DocumentFile>, val move: Boolean)
 
 private val sections = listOf(
-    Section("Arquivos", "Explorador local", Icons.Outlined.Folder),
-    Section("Galeria", "Em desenvolvimento", Icons.Outlined.Image),
-    Section("Biblioteca", "Em desenvolvimento", Icons.Outlined.LibraryBooks),
-    Section("Músicas", "Em desenvolvimento", Icons.Outlined.MusicNote),
-    Section("Vídeos", "Em desenvolvimento", Icons.Outlined.PlayCircle),
-    Section("Conversor", "Em desenvolvimento", Icons.Outlined.SwapHoriz)
+    Section("Arquivos", "Disponível", Icons.Outlined.Folder),
+    Section("Galeria", "Em breve", Icons.Outlined.Image),
+    Section("Biblioteca", "Em breve", Icons.Outlined.LibraryBooks),
+    Section("Músicas", "Em breve", Icons.Outlined.MusicNote),
+    Section("Vídeos", "Em breve", Icons.Outlined.PlayCircle),
+    Section("Conversor", "Em breve", Icons.Outlined.SwapHoriz),
+    Section("Compactador", "Em breve", Icons.Outlined.Archive),
+    Section("Editores", "Em breve", Icons.Outlined.Code),
+    Section("Visualizadores", "Em breve", Icons.Outlined.Visibility),
+    Section("Aplicativos", "Em breve", Icons.Outlined.Apps),
+    Section("Armazenamento", "Disponível", Icons.Outlined.Storage),
+    Section("Redes", "Em breve", Icons.Outlined.Wifi),
+    Section("Cofre", "Em breve", Icons.Outlined.Lock),
+    Section("Lixeira", "Em breve", Icons.Outlined.DeleteOutline),
+    Section("Configurações", "Em breve", Icons.Outlined.Settings)
 )
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { PandoraApp() } }
+        setContent { PandoraTheme { PandoraApp() } }
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun PandoraApp() {
-        var screen by remember { mutableStateOf("home") }
+        var screen by remember { mutableStateOf(if (intent?.getBooleanExtra("openSafExplorer", false) == true) "explorer" else "home") }
         var rootUri by remember { mutableStateOf<Uri?>(null) }
         var folderStack by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
         var message by remember { mutableStateOf<String?>(null) }
@@ -283,26 +301,26 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.padding(horizontal = 20.dp)
                     )
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 148.dp),
-                        contentPadding = PaddingValues(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        columns = GridCells.Fixed(3),
+                        contentPadding = PaddingValues(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         gridItems(sections) { section ->
                             Card(
-                                shape = RoundedCornerShape(20.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth().clickable {
-                                    if (section.name == "Arquivos") screen = "explorer"
+                                    if (section.name == "Arquivos" || section.name == "Armazenamento") startActivity(Intent(this@MainActivity, LocalExplorerActivity::class.java))
                                 }
                             ) {
                                 Column(
-                                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Icon(section.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    Text(section.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                    Text(section.description, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                                    Text(section.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text(section.description, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
                                 }
                             }
                         }
