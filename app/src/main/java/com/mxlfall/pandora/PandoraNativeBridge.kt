@@ -74,8 +74,18 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         }
     }
     private val trash by lazy { PandoraTrash(activity) }
-    private val rootFiles: Map<String, File> by lazy {
-        val found = linkedMapOf<String, File>()
+    @Volatile private var cachedRoots: Map<String, File>? = null
+
+    internal fun invalidateStorageRoots() {
+        cachedRoots = null
+        mediaFiles.clear()
+        synchronized(thumbnails) { thumbnails.evictAll() }
+    }
+
+    private val rootFiles: Map<String, File>
+        get() {
+            cachedRoots?.let { return it }
+            val found = linkedMapOf<String, File>()
         val internal = Environment.getExternalStorageDirectory()
         if (internal.isDirectory && internal.canRead()) found["Armazenamento interno"] = internal
         val others = activity.getExternalFilesDirs(null).drop(1)
@@ -84,8 +94,9 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             .filter { it.isDirectory && it.canRead() }
         if (others.isNotEmpty()) found["Cartão SD"] = others.first()
         if (others.size > 1) found["Pendrive USB"] = others[1]
-        found
-    }
+            cachedRoots = found
+            return found
+        }
     // Full file recognition is shared with Hatchable formats.js via Gradle.
     private val formats by lazy { PandoraFileCatalog(activity) }
     // Only a subset of recognized formats can be decoded by Android's image
