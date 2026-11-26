@@ -56,9 +56,23 @@ function favoriteHTML(){return favorites.length?'<div class="favorite-list">'+fa
 
 const defaultPrefs={view:'grade',size:'medium',sort:'Nome',ascending:true,hidden:false};
 let globalPrefs={...defaultPrefs},applyAll=false,folderPrefs={},clipboard=null;
+// Persist file-view choices, including hidden files, across app restarts.
+try{
+ const saved=JSON.parse(localStorage.getItem('pandora.explorer.preferences.v2')||'null');
+ if(saved&&typeof saved==='object'){
+  if(saved.global&&typeof saved.global==='object')globalPrefs={...defaultPrefs,...saved.global};
+  if(saved.folders&&typeof saved.folders==='object'&&!Array.isArray(saved.folders))
+   folderPrefs=Object.fromEntries(Object.entries(saved.folders).slice(0,300).map(([p,v])=>[p,{...defaultPrefs,...v}]));
+  applyAll=saved.applyAll===true;
+ }
+}catch(e){}
+function saveExplorerPrefs(){
+ try{localStorage.setItem('pandora.explorer.preferences.v2',
+  JSON.stringify({global:globalPrefs,applyAll,folders:folderPrefs}))}catch(e){}
+}
 const key=t=>t.path.join('/');
 function prefs(t){return t.kind==='gallery'?galleryPrefs(t):applyAll?globalPrefs:(folderPrefs[key(t)]||globalPrefs)}
-function setPref(k,v){const t=current();if(t.kind==='gallery'){setGalleryPref(t,k,v);render();visualMenu();return}if(applyAll)globalPrefs[k]=v;else folderPrefs[key(t)]={...prefs(t),[k]:v};render();visualMenu()}
+function setPref(k,v){const t=current();if(t.kind==='gallery'){setGalleryPref(t,k,v);render();visualMenu();return}if(applyAll)globalPrefs[k]=v;else folderPrefs[key(t)]={...prefs(t),[k]:v};saveExplorerPrefs();render();visualMenu()}
 function exitSelection(){current().selected.clear();selectionMode=false;render()}
 function meta(name,type,path){let hash=[...name].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,0);const local=path?galleryLocalFiles.get(pathKey([...path,name])):null;const date=local?.lastModified||Date.UTC(2025,0,1)+hash%31536000000;return {size:type==='folder'?0:local?.size??1000+hash%18000000,date,created:local?null:date-86400000*(1+hash%7),modified:date}}
 const folderOverrides=new Map();
@@ -164,12 +178,26 @@ const DEMO_STORAGE=[
 /* Galeria — álbuns e mídias utilizam a mesma árvore do gerenciador. */
 const galleryDefaults={...defaultPrefs,columns:5,showNames:true,originalRatio:false},galleryFolderPrefs=new Map(),galleryEmptyAlbums=new Map();
 let galleryGlobalPrefs={...galleryDefaults},galleryApplyAll=false,galleryGrouping='folders';
+try{
+ const saved=JSON.parse(localStorage.getItem('pandora.gallery.preferences.v2')||'null');
+ if(saved&&typeof saved==='object'){
+  if(saved.global&&typeof saved.global==='object')galleryGlobalPrefs={...galleryDefaults,...saved.global};
+  galleryApplyAll=saved.applyAll===true;
+  if(Array.isArray(saved.folders))for(const entry of saved.folders.slice(0,300))
+   if(Array.isArray(entry)&&typeof entry[0]==='string'&&entry[1]&&typeof entry[1]==='object')
+    galleryFolderPrefs.set(entry[0],{...galleryDefaults,...entry[1]});
+ }
+}catch(e){}
+function saveGalleryPrefs(){
+ try{localStorage.setItem('pandora.gallery.preferences.v2',
+  JSON.stringify({global:galleryGlobalPrefs,applyAll:galleryApplyAll,folders:[...galleryFolderPrefs].slice(-300)}))}catch(e){}
+}
 try{if(localStorage.getItem('pandora.gallery.grouping')==='subfolders')galleryGrouping='subfolders'}catch(e){}
 const galleryLocalFiles=new Map(),galleryObjectURLs=new Map(),galleryDimensions=new Map();
 const GALLERY_FILTERS=[['image','Imagens','image'],['video','Vídeos','video'],['gif','GIFs','image'],['raw','Imagens RAW','camera'],['svg','SVGs','image'],['portrait','Retratos','image']];
 const allGalleryFilters=()=>GALLERY_FILTERS.map(x=>x[0]);
 function galleryPrefs(t){return galleryApplyAll?galleryGlobalPrefs:galleryFolderPrefs.get(pathKey(t.path))||galleryGlobalPrefs}
-function setGalleryPref(t,k,v){if(k==='grouping'){galleryGrouping=v==='subfolders'?'subfolders':'folders';try{localStorage.setItem('pandora.gallery.grouping',galleryGrouping)}catch(e){}return}if(galleryApplyAll)galleryGlobalPrefs[k]=v;else galleryFolderPrefs.set(pathKey(t.path),{...galleryPrefs(t),[k]:v})}
+function setGalleryPref(t,k,v){if(k==='grouping'){galleryGrouping=v==='subfolders'?'subfolders':'folders';try{localStorage.setItem('pandora.gallery.grouping',galleryGrouping)}catch(e){}saveGalleryPrefs();return}if(galleryApplyAll)galleryGlobalPrefs[k]=v;else galleryFolderPrefs.set(pathKey(t.path),{...galleryPrefs(t),[k]:v});saveGalleryPrefs()}
 function galleryRoots(t){return t.path.length?[t.path]:DEMO_STORAGE.map(d=>[d.name])}
 function galleryCategory(name,type,path=[]){
  if(type==='video')return 'video';
@@ -254,7 +282,7 @@ function galleryHTML(t,query=''){
  const media=(flat||q||inAlbum)?gallerySort(data.media.filter(f=>matches(f)&&(flat||q||inAlbum&&pathKey(f.path)===pathKey(t.path))),p):[];
  const showNames=!inAlbum||p.showNames!==false,original=inAlbum&&p.originalRatio===true;
  const visibleLimit=Math.max(90,Math.min(15000,Number(t.galleryPageLimit)||120));
- const cards=(flat||q?[]:albums.slice(0,visibleLimit).map(a=>'<button class="gallery-tile album-tile" data-gallery-album="'+esc(pathKey(a.path))+'"><span class="gallery-cover">'+galleryCover(a.cover)+'</span><span class="gallery-name">'+esc(a.name)+'</span><small class="gallery-count">'+a.count+'</small></button>')).concat(media.slice(0,visibleLimit).map(f=>'<button class="gallery-tile media-tile" data-gallery-media="'+esc(galleryFileKey(f))+'"><span class="gallery-cover">'+galleryCover(f)+'</span>'+(showNames?'<span class="gallery-name">'+esc(f.name)+'</span>':'')+'</button>'));
+ const cards=(flat||q?[]:albums.slice(0,visibleLimit).map(a=>'<button class="gallery-tile album-tile '+(a.name.startsWith('.')?'is-hidden':'')+'" data-gallery-album="'+esc(pathKey(a.path))+'"><span class="gallery-cover">'+galleryCover(a.cover)+'</span><span class="gallery-name">'+esc(a.name)+'</span><small class="gallery-count">'+a.count+'</small></button>')).concat(media.slice(0,visibleLimit).map(f=>'<button class="gallery-tile media-tile '+(f.name.startsWith('.')?'is-hidden':'')+'" data-gallery-media="'+esc(galleryFileKey(f))+'"><span class="gallery-cover">'+galleryCover(f)+'</span>'+(showNames?'<span class="gallery-name">'+esc(f.name)+'</span>':'')+'</button>'));
  const crumb=inAlbum?'<div class="gallery-breadcrumb"><button data-gallery-root>'+icon('image')+'<span>Galeria</span></button>'+icon('chevron')+'<span>'+esc(t.path.slice(1).join(' / ')||t.path[0])+'</span></div>':'';
  const heading=q?'<div class="search-result-heading"><strong>'+media.length+' '+(media.length===1?'resultado':'resultados')+'</strong></div>':'';
  const remaining=Math.max(0,albums.length-visibleLimit)+Math.max(0,media.length-visibleLimit);
@@ -479,7 +507,7 @@ function browserHTML(t){
  if(t.kind==='tool'&&t.title==='Utilidades')return utilitiesHTML();
  if(t.kind==='tool'&&t.title==='Compactar / Descompactar')return '<div class="tool-page utilities-page"><h2>'+iconLabel('archive','Compactar / Descompactar')+'</h2><p>Selecione arquivos ou pastas no Explorador e escolha Compactar. Para extrair, selecione um arquivo ZIP e escolha Extrair, ou toque no ZIP para ver o conteúdo.</p><div class="utility-actions"><button data-archive-browse>'+iconLabel('folder','Abrir armazenamento')+'</button></div></div>';
  if(t.kind==='tool')return '<div class="tool-page"><h2>'+iconLabel(labelIcon(t.title),esc(t.title))+'</h2><p>'+esc(toolDescriptions[t.title]||'')+'</p></div>';
- return (all.length?'<div class="file-grid size-'+p.size+' '+(p.view==='lista'?'list-view':p.view==='compactar'?'compact-view':'')+' '+(selecting?'selecting':'')+'">'+all.map(f=>'<button class="file-item '+(t.selected.has(f.name)&&selecting?'selected':'')+'" data-file="'+esc(f.name)+'" data-type="'+esc(f.type)+'" aria-pressed="'+(selecting&&t.selected.has(f.name))+'">'+(selecting?'<span class="selection-check">'+icon(t.selected.has(f.name)?'check':'unchecked')+'</span>':'')+(typeof window.PandoraFilePreview==='function'?window.PandoraFilePreview(f,t):iconFor(f.type))+'<span class="file-label">'+esc(f.name)+(p.view==='lista'&&f.type!=='folder'?'<span class="folder-meta" style="display:block">'+(f.size/1024/1024).toFixed(2)+' MB</span>':'')+'</span></button>').join('')+'</div>':'<p class="empty-message">'+(nameEmpty(t)?'Pasta vazia.':'Nenhum resultado encontrado.')+'</p>')
+ return (all.length?'<div class="file-grid size-'+p.size+' '+(p.view==='lista'?'list-view':p.view==='compactar'?'compact-view':'')+' '+(selecting?'selecting':'')+'">'+all.map(f=>'<button class="file-item '+(f.name.startsWith('.')?'is-hidden ':'')+(t.selected.has(f.name)&&selecting?'selected':'')+'" data-file="'+esc(f.name)+'" data-type="'+esc(f.type)+'" aria-pressed="'+(selecting&&t.selected.has(f.name))+'">'+(selecting?'<span class="selection-check">'+icon(t.selected.has(f.name)?'check':'unchecked')+'</span>':'')+(typeof window.PandoraFilePreview==='function'?window.PandoraFilePreview(f,t):iconFor(f.type))+'<span class="file-label">'+esc(f.name)+(p.view==='lista'&&f.type!=='folder'?'<span class="folder-meta" style="display:block">'+(f.size/1024/1024).toFixed(2)+' MB</span>':'')+'</span></button>').join('')+'</div>':'<p class="empty-message">'+(nameEmpty(t)?'Pasta vazia.':'Nenhum resultado encontrado.')+'</p>')
 }
 function nameEmpty(t){return !folderItems(t).length}
 function isTrash(t=current()){return t.path[0]==='Lixeira'}
@@ -517,7 +545,7 @@ function render(){
  $('galleryMode').setAttribute('aria-label',modeLabel);$('galleryMode').title=modeLabel;
  document.querySelector('.top').classList.toggle('browsing',!home);document.querySelector('.top').classList.toggle('selecting',sel);
  const searching=searchOpen&&!sel&&canSearch(t);document.querySelector('.top').classList.toggle('searching',searching);$('searchBox').classList.toggle('hidden',!searching);$('searchClose').classList.remove('hidden');$('searchFieldIcon').innerHTML=searchIcon;
- $('navLabel').classList.toggle('hidden',home);$('navLabel').innerHTML=sel?esc(t.selected.size+' / '+itemList(t).length):esc(t.title)+(t.path.length>1?'<small>'+esc(t.path.slice(0,-1).join(' / '))+'</small>':'');
+ $('navLabel').classList.toggle('hidden',home);$('appVersion').classList.toggle('hidden',!home);$('navLabel').innerHTML=sel?esc(t.selected.size+' / '+itemList(t).length):esc(t.title)+(t.path.length>1?'<small>'+esc(t.path.slice(0,-1).join(' / '))+'</small>':'');
  $('backBtn').style.opacity=1;$('backBtn').innerHTML=icon(sel?'close':'back');$('backBtn').setAttribute('aria-label',sel?'Cancelar seleção':'Voltar');
  const all=itemList(t),checked=all.length>0&&all.every(x=>t.selected.has(x.name));
  $('searchBtn').innerHTML=sel?icon(checked?'check':'unchecked'):searchIcon;$('searchBtn').setAttribute('aria-label',sel?'Marcar todos / Desmarcar todos':'Pesquisar');
@@ -963,6 +991,14 @@ $('pages').addEventListener('click',e=>{
  const file=e.target.closest('[data-file]');if(file){if(longStarted){longStarted=false;return}const t=current(),n=file.dataset.file;if(selectionMode){t.selected.has(n)?t.selected.delete(n):t.selected.add(n);render();return}if(file.dataset.type==='folder'){t.path.push(n);t.title=n;t.selected.clear();render()}else openInternalFile(n,file.dataset.type,t.path)}}
 );
 let longTimer=null,longStarted=false;
+// Prevent WebView's native text-selection toolbar from intercepting selection
+// mode. Real inputs/textareas and document readers remain selectable.
+$('pages').addEventListener('contextmenu',e=>{
+ if(e.target.closest('.file-item,.gallery-tile'))e.preventDefault();
+},true);
+$('pages').addEventListener('selectstart',e=>{
+ if(e.target.closest('.file-item,.gallery-tile'))e.preventDefault();
+},true);
 $('pages').addEventListener('pointerdown',e=>{const target=e.target.closest('[data-file]');if(!target)return;longStarted=false;const n=target.dataset.file;longTimer=setTimeout(()=>{longStarted=true;clearSearch();selectionMode=true;current().selected.add(n);render();setTimeout(()=>{longStarted=false},300)},550)});
 ['pointerup','pointercancel','pointermove'].forEach(ev=>$('pages').addEventListener(ev,()=>clearTimeout(longTimer)));
 $('galleryMode').addEventListener('click',galleryToggle);$('galleryCamera').addEventListener('click',galleryCameraAction);$('galleryCameraInput').addEventListener('change',e=>{const f=e.target.files?.[0];e.target.value='';if(f)galleryCapture(f)});
@@ -970,7 +1006,7 @@ $('moreBtn').addEventListener('click',()=>mainMenu());$('backBtn').addEventListe
 $('searchBtn').addEventListener('click',()=>{if(selectionMode){command('selectall');return}openSearch()});$('searchClose').addEventListener('click',closeSearch);
 $('searchInput').addEventListener('input',()=>{render()});$('searchInput').addEventListener('keydown',e=>{if(e.key==='Enter')$('searchInput').blur()});
 $('overlay').addEventListener('click',hideMenu);$('menu').addEventListener('click',e=>{const b=e.target.closest('[data-menu]');if(b){command(b.dataset.menu);return}const p=e.target.closest('[data-pref]');if(p)setPref(p.dataset.pref,p.dataset.pref==='ascending'?p.dataset.value==='true':p.dataset.pref==='columns'?Number(p.dataset.value):p.dataset.value)});
-$('menu').addEventListener('change',e=>{if(e.target.id==='applyAll'){if(current().kind==='gallery'){if(e.target.checked){galleryGlobalPrefs={...galleryPrefs(current())};galleryFolderPrefs.clear()}galleryApplyAll=e.target.checked;render();visualMenu();return}if(e.target.checked){globalPrefs={...prefs(current())};folderPrefs={};applyAll=true}else applyAll=false;render();visualMenu()}if(e.target.id==='showHidden')setPref('hidden',e.target.checked)});
+$('menu').addEventListener('change',e=>{if(e.target.id==='applyAll'){if(current().kind==='gallery'){if(e.target.checked){galleryGlobalPrefs={...galleryPrefs(current())};galleryFolderPrefs.clear()}galleryApplyAll=e.target.checked;saveGalleryPrefs();render();visualMenu();return}if(e.target.checked){globalPrefs={...prefs(current())};folderPrefs={};applyAll=true}else applyAll=false;saveExplorerPrefs();render();visualMenu()}if(e.target.id==='showHidden')setPref('hidden',e.target.checked)});
 document.querySelectorAll('[data-operation]').forEach(b=>b.addEventListener('click',()=>operation(b.dataset.operation)));
 $('modalBody').addEventListener('change',e=>{if(e.target.hasAttribute('data-extension-index'))updateExtensionCount();if(e.target.name==='conflictChoice'){const ok=$('modalBody').querySelector('[data-confirm-conflict]');if(ok)ok.disabled=false}});
 $('modalClose').addEventListener('click',closeModal);$('modal').addEventListener('click',e=>{
