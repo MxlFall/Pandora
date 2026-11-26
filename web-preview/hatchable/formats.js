@@ -87,6 +87,14 @@ const PandoraFormats=(()=>{
     "description": "Photoshop Large Document"
    },
    {
+    "ext": "rpgmvp",
+    "description": "RPG Maker MV — imagem protegida (requer chave do projeto)"
+   },
+   {
+    "ext": "png_",
+    "description": "RPG Maker MZ — imagem protegida (requer chave do projeto)"
+   },
+   {
     "ext": "xcf",
     "description": "GIMP"
    },
