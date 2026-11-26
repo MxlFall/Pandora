@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,6 +73,7 @@ class MainActivity : ComponentActivity() {
         setContent { MaterialTheme { PandoraApp() } }
     }
 
+    @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun PandoraApp() {
         var screen by remember { mutableStateOf("home") }
