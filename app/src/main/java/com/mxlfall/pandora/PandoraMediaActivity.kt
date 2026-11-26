@@ -302,7 +302,7 @@ class PandoraMediaActivity:ComponentActivity(){
         animationButton.visibility=View.GONE
         controls.addView(animationButton,LinearLayout.LayoutParams(-1,dp(44)))
         thumbScroll=HorizontalScrollView(this).apply{
-            isHorizontalScrollBarEnabled=false;fillViewport=true;clipToPadding=false
+            isHorizontalScrollBarEnabled=false;setFillViewport(true);clipToPadding=false
         }
         thumbnails=row(true).apply{gravity=Gravity.CENTER;setPadding(dp(4),dp(2),dp(4),dp(2))}
         thumbScroll.addView(thumbnails,android.widget.FrameLayout.LayoutParams(-2,-1))
