@@ -90,6 +90,20 @@ tasks.register("syncPandoraVisual") {
                 "<script src=\"/pandora/android-adapter.js\" defer></script></body></html>")
         require(html.contains("android-adapter.js")) { "Cannot install native UI adapter." }
         target.resolve("index.html").writeText(html)
+        // One source of truth for 20 format families: extract the JSON literal
+        // from formats.js, also read by the Android native classifier.
+        val formatsSource = source.resolve("formats.js").readText()
+        val marker = "const categories="
+        val start = formatsSource.indexOf(marker)
+        require(start >= 0) { "Pandora format catalogue marker not found." }
+        val end = formatsSource.indexOf("\n const index=", start)
+        require(end > start) { "Pandora format catalogue end marker not found." }
+        val catalogue = formatsSource.substring(start + marker.length, end)
+            .trim().removeSuffix(";")
+        require(catalogue.startsWith("[") && catalogue.endsWith("]")) {
+            "Pandora format catalogue is malformed."
+        }
+        target.resolve("formats.json").writeText(catalogue)
     }
 }
 tasks.named("preBuild") { dependsOn("syncPandoraVisual") }
