@@ -522,22 +522,22 @@ class LocalExplorerActivity : ComponentActivity() {
             topBar = {
                 Column {
                     Row(
-                        modifier = Modifier.fillMaxWidth().height(54.dp)
+                        modifier = Modifier.fillMaxWidth().height(52.dp)
                             .background(MaterialTheme.colorScheme.surface)
-                            .padding(horizontal = 6.dp),
+                            .padding(horizontal = 3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(onClick = { goBack() }) {
                             Icon(
                                 if (selectionMode) Icons.Outlined.Close else Icons.Outlined.ArrowBack,
-                                contentDescription = if (selectionMode) "Sair da seleção" else "Voltar"
+                                contentDescription = if (selectionMode) "Cancelar seleção" else "Voltar"
                             )
                         }
                         if (searchMode && !selectionMode) {
                             TextField(
                                 value = searchTerm,
                                 onValueChange = { searchTerm = it },
-                                placeholder = { Text("Pesquisar nesta pasta") },
+                                placeholder = { Text("Pesquisar") },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                                 colors = TextFieldDefaults.colors(
@@ -548,92 +548,160 @@ class LocalExplorerActivity : ComponentActivity() {
                             IconButton(onClick = { searchMode = false; searchTerm = "" }) {
                                 Icon(Icons.Outlined.Close, contentDescription = "Fechar pesquisa")
                             }
-                        } else {
+                        } else if (selectionMode) {
                             Text(
-                                if (selectionMode) selected.size.toString() + "/" + visible.size
-                                else current.name.ifBlank { "Armazenamento" },
-                                modifier = Modifier.weight(1f).padding(start = 4.dp),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                selected.size.toString() + "/" + visible.size,
+                                modifier = Modifier.weight(1f).padding(start = 5.dp),
                                 style = MaterialTheme.typography.titleLarge
                             )
-                            if (selectionMode) {
-                                IconButton(onClick = { selected = visible.map { it.absolutePath }.toSet() }) {
-                                    Icon(Icons.Outlined.SelectAll, contentDescription = "Selecionar tudo")
+                            val allSelected = visible.isNotEmpty() &&
+                                selected.size == visible.size
+                            IconButton(onClick = {
+                                selected = if (allSelected) emptySet()
+                                    else visible.map { it.absolutePath }.toSet()
+                            }) {
+                                Icon(
+                                    Icons.Outlined.SelectAll,
+                                    contentDescription = if (allSelected) "Desmarcar todos" else "Selecionar todos"
+                                )
+                            }
+                        } else {
+                            WindowTabs(
+                                tabs = tabs,
+                                active = activeTabId,
+                                onSwitch = { switchTab(it) },
+                                onClose = { closeTab(it) },
+                                onAdd = { openTab() },
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = { searchMode = true }) {
+                                Icon(Icons.Outlined.Search, contentDescription = "Pesquisar")
+                            }
+                        }
+                        Box {
+                            IconButton(onClick = { topMenu = true }) {
+                                Icon(Icons.Outlined.MoreVert, contentDescription = "Opções")
+                            }
+                            DropdownMenu(
+                                expanded = topMenu,
+                                onDismissRequest = { topMenu = false }
+                            ) {
+                                if (!selectionMode) {
+                                    DropdownMenuItem(
+                                        text = { Text("Novo") },
+                                        leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                                        onClick = { topMenu = false; newMenu = true }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Visualizar") },
+                                        leadingIcon = { Icon(Icons.Outlined.List, contentDescription = null) },
+                                        onClick = { topMenu = false; viewMenu = true }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Selecionar") },
+                                        leadingIcon = { Icon(Icons.Outlined.CheckBox, contentDescription = null) },
+                                        onClick = { topMenu = false; selectionMode = true }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Nova janela") },
+                                        leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                                        onClick = { topMenu = false; openTab() }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Armazenamento interno em janela") },
+                                        leadingIcon = { Icon(Icons.Outlined.Folder, contentDescription = null) },
+                                        onClick = {
+                                            topMenu = false
+                                            val root = Environment.getExternalStorageDirectory()
+                                            openTab(root, root)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Cartão SD em janela") },
+                                        leadingIcon = { Icon(Icons.Outlined.Folder, contentDescription = null) },
+                                        onClick = {
+                                            topMenu = false
+                                            val removable = getExternalFilesDirs(null).drop(1)
+                                                .firstNotNullOfOrNull { appDir ->
+                                                    appDir?.absolutePath
+                                                        ?.substringBefore("/Android/")
+                                                        ?.let(::File)
+                                                }
+                                            if (removable != null && removable.isDirectory && removable.canRead()) {
+                                                openTab(removable, removable)
+                                            } else notice = "Cartão SD indisponível."
+                                        }
+                                    )
+                                } else {
+                                    DropdownMenuItem(
+                                        text = { Text("Propriedades") },
+                                        leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
+                                        enabled = selected.isNotEmpty(),
+                                        onClick = {
+                                            infoTargets = visible.filter { it.absolutePath in selected }
+                                            topMenu = false
+                                            selectionMode = false
+                                            selected = emptySet()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Compartilhar") },
+                                        leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                                        enabled = selected.isNotEmpty(),
+                                        onClick = { topMenu = false; shareSelected() }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Renomear em lote") },
+                                        leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, contentDescription = null) },
+                                        enabled = selected.size > 1,
+                                        onClick = {
+                                            batchFiles = visible.filter { it.absolutePath in selected }
+                                            topMenu = false
+                                        }
+                                    )
                                 }
-                                IconButton(onClick = {
-                                    selected = visible.map { it.absolutePath }.toSet() - selected
-                                }) {
-                                    Icon(Icons.Outlined.InvertColors, contentDescription = "Inverter seleção")
-                                }
-                            } else {
-                                IconButton(onClick = { searchMode = true }) {
-                                    Icon(Icons.Outlined.Search, contentDescription = "Pesquisar")
-                                }
-                                Box {
-                                    IconButton(onClick = { topMenu = true }) {
-                                        Icon(Icons.Outlined.MoreVert, contentDescription = "Opções")
+                                DropdownMenuItem(
+                                    text = { Text("Compactar (em desenvolvimento)") },
+                                    leadingIcon = { Icon(Icons.Outlined.FolderCopy, contentDescription = null) },
+                                    onClick = {
+                                        topMenu = false
+                                        notice = "Compactação estará disponível no módulo Compactador."
                                     }
-                                    DropdownMenu(
-                                        expanded = topMenu,
-                                        onDismissRequest = { topMenu = false }
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text("Novo") },
-                                            leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
-                                            onClick = { topMenu = false; newMenu = true }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Atualizar") },
-                                            leadingIcon = { Icon(Icons.Outlined.Refresh, contentDescription = null) },
-                                            onClick = { topMenu = false; refresh++ }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Visualizar") },
-                                            leadingIcon = { Icon(Icons.Outlined.List, contentDescription = null) },
-                                            onClick = { topMenu = false; viewMenu = true }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Selecionar") },
-                                            leadingIcon = { Icon(Icons.Outlined.CheckBox, contentDescription = null) },
-                                            onClick = { topMenu = false; selectionMode = true }
-                                        )
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = newMenu,
+                                onDismissRequest = { newMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Pasta") },
+                                    leadingIcon = { Icon(Icons.Outlined.Folder, contentDescription = null) },
+                                    onClick = { newMenu = false; dialog = "newFolder"; inputName = "" }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Arquivo de texto") },
+                                    leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) },
+                                    onClick = { newMenu = false; dialog = "newText"; inputName = "" }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Arquivo") },
+                                    leadingIcon = { Icon(Icons.Outlined.FilePresent, contentDescription = null) },
+                                    onClick = { newMenu = false; dialog = "newFile"; inputName = "" }
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = viewMenu,
+                                onDismissRequest = { viewMenu = false }
+                            ) {
+                                ExplorerViewMenu(
+                                    options = options,
+                                    applyToAll = applyAll,
+                                    onOptions = { saveOptions(it) },
+                                    onApplyAll = {
+                                        settings.enableForAll(current, options, it)
+                                        applyAll = it
                                     }
-                                    DropdownMenu(
-                                        expanded = newMenu,
-                                        onDismissRequest = { newMenu = false }
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text("Pasta") },
-                                            leadingIcon = { Icon(Icons.Outlined.Folder, contentDescription = null) },
-                                            onClick = { newMenu = false; dialog = "newFolder"; inputName = "" }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Arquivo de texto") },
-                                            leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) },
-                                            onClick = { newMenu = false; dialog = "newText"; inputName = "" }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Arquivo") },
-                                            leadingIcon = { Icon(Icons.Outlined.FilePresent, contentDescription = null) },
-                                            onClick = { newMenu = false; dialog = "newFile"; inputName = "" }
-                                        )
-                                    }
-                                    DropdownMenu(
-                                        expanded = viewMenu,
-                                        onDismissRequest = { viewMenu = false }
-                                    ) {
-                                        ExplorerViewMenu(
-                                            options = options,
-                                            applyToAll = applyAll,
-                                            onOptions = { saveOptions(it) },
-                                            onApplyAll = {
-                                                settings.enableForAll(current, options, it)
-                                                applyAll = it
-                                            }
-                                        )
-                                    }
-                                }
+                                )
                             }
                         }
                     }
