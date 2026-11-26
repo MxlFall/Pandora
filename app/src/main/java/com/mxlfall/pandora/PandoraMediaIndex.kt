@@ -192,14 +192,18 @@ internal object PandoraMediaIndex {
         val cursorResult = try {
             context.contentResolver.query(mediaUri, columns, args, null)
         } catch (_: Exception) {
-            context.contentResolver.query(
-                mediaUri, columns, "$typeColumn=? OR $typeColumn=?",
-                arrayOf(
-                    MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
-                    MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
-                ),
-                MediaStore.MediaColumns.DATE_MODIFIED + " DESC"
-            )
+            try {
+                context.contentResolver.query(
+                    mediaUri, columns, "$typeColumn=? OR $typeColumn=?",
+                    arrayOf(
+                        MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
+                        MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
+                    ),
+                    MediaStore.MediaColumns.DATE_MODIFIED + " DESC"
+                )
+            } catch (_: Exception) {
+                null // Retry by inspecting readable folders below.
+            }
         }
         cursorResult?.use { cursor ->
             val pi = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATA)
