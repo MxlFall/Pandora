@@ -499,6 +499,56 @@ function handleSearchResult(button,locate){
  }
  $('searchInput').blur();openInternalFile(name,type,path)
 }
+// Shared offline video viewer. Media decoding is supplied by Android/WebView;
+// unsupported codecs fall back to the system app chooser, never to a fake preview.
+let videoViewerState=null,videoViewerBlob=null;
+function closeVideoViewer(){
+ const video=$('videoMedia');video.pause();video.removeAttribute('src');video.load();
+ if(videoViewerBlob){URL.revokeObjectURL(videoViewerBlob);videoViewerBlob=null}
+ videoViewerState=null;$('videoViewer').classList.add('hidden');
+}
+function loadVideoViewer(){
+ const state=videoViewerState;if(!state)return;
+ const video=$('videoMedia');video.pause();video.removeAttribute('src');video.load();
+ if(videoViewerBlob){URL.revokeObjectURL(videoViewerBlob);videoViewerBlob=null}
+ const file=state.queue[state.index];
+ $('videoViewerName').textContent=file.name;
+ $('videoViewerCount').textContent=(state.index+1)+' / '+state.queue.length;
+ $('videoPrevious').disabled=state.index===0;
+ $('videoNext').disabled=state.index===state.queue.length-1;
+ $('videoOpenExternal').classList.toggle('hidden',typeof window.PandoraOpenVideoExternal!=='function');
+ const status=$('videoViewerStatus');status.textContent='Carregando vídeo...';
+ const nativeSource=typeof window.PandoraVideoSource==='function'
+   ?window.PandoraVideoSource(file):'';
+ const imported=galleryLocalFiles.get(pathKey([...file.path,file.name]));
+ if(!nativeSource&&imported)videoViewerBlob=URL.createObjectURL(imported);
+ const src=nativeSource||videoViewerBlob;
+ if(!src){status.textContent='Este vídeo não está disponível na prévia do navegador.';return}
+ video.src=src;video.load();
+ video.play().catch(()=>{});
+}
+function openVideoViewer(name,path){
+ if(videoViewerState)closeVideoViewer();
+ const entries=itemsAt(path).filter(([n,t])=>classifiedType(n,t)==='video')
+   .map(([n])=>({name:n,path:[...path]}));
+ let index=entries.findIndex(f=>f.name===name);
+ if(index<0){index=entries.length;entries.push({name,path:[...path]})}
+ videoViewerState={queue:entries,index};
+ $('videoViewer').classList.remove('hidden');loadVideoViewer();
+}
+$('videoBack').addEventListener('click',closeVideoViewer);
+$('videoPrevious').addEventListener('click',()=>{if(videoViewerState&&videoViewerState.index>0){videoViewerState.index--;loadVideoViewer()}});
+$('videoNext').addEventListener('click',()=>{if(videoViewerState&&videoViewerState.index+1<videoViewerState.queue.length){videoViewerState.index++;loadVideoViewer()}});
+$('videoOpenExternal').addEventListener('click',()=>{
+ if(!videoViewerState||typeof window.PandoraOpenVideoExternal!=='function')return;
+ const item=videoViewerState.queue[videoViewerState.index];
+ window.PandoraOpenVideoExternal(item.name,item.path);
+});
+$('videoMedia').addEventListener('loadeddata',()=>{$('videoViewerStatus').textContent=''});
+$('videoMedia').addEventListener('error',()=>{
+ if(videoViewerState)$('videoViewerStatus').textContent=
+  'Não foi possível reproduzir este formato ou codec neste aparelho. Use "Abrir com" se disponível.';
+});
 function homeHTML(){const tiles=['música','vídeos','galeria','biblioteca','biblioteca','favoritos', 'Conversor','aplicativo','Compactar<br>Descompactar','','','','nuvens','','','','','lixeira','',''];
 return '<div class="home-storage">'+DEMO_STORAGE.slice(0,2).map(storageCard).join('')+'</div><div class="shortcuts">'+tiles.map((name,i)=>name?'<button class="shortcut '+(name.includes('Compactar')?'long':'')+'" data-shortcut="'+esc(name.replace(/<br>/g,' '))+'">'+iconLabel(labelIcon(name.replace(/<br>/g,' ')),name)+'</button>':'<div class="shortcut empty"></div>').join('')+'</div>'}
 function browserHTML(t){
@@ -1037,7 +1087,7 @@ $('modalClose').addEventListener('click',closeModal);$('modal').addEventListener
 document.querySelectorAll('[data-footer]').forEach(b=>b.addEventListener('click',()=>{const a=b.dataset.footer;if(a==='Lixeira')makeTab('Lixeira',['Lixeira']);else {const title=a==='Config.'?'Configurações':a;makeTab(title,[title],'tool')}}));
 $('workspace').addEventListener('touchstart',e=>{if(e.touches.length===1)swStart={x:e.touches[0].clientX,y:e.touches[0].clientY}},{passive:true});
 $('workspace').addEventListener('touchend',e=>{if(!swStart)return;let dx=e.changedTouches[0].clientX-swStart.x,dy=e.changedTouches[0].clientY-swStart.y;swStart=null;if(Math.abs(dx)>75&&Math.abs(dx)>Math.abs(dy)*1.4){const i=tabs.findIndex(t=>t.id===active),target=tabs[i+(dx<0?1:-1)];if(target)activate(target.id)}},{passive:true});
-document.addEventListener('keydown',e=>{if(typeof imageViewerState!=='undefined'&&imageViewerState){imageViewerKey(e);return}if(gallerySlideState){if(e.key==='Escape')stopGallerySlide();else if(e.key==='ArrowRight')stepGallerySlide(1);else if(e.key==='ArrowLeft')stepGallerySlide(-1);else if(e.code==='Space'&&!['BUTTON','VIDEO'].includes(e.target.tagName)){e.preventDefault();toggleGallerySlide()}return}if(e.key==='Escape'){if(!$('modal').classList.contains('hidden'))closeModal();else if(!$('menu').classList.contains('hidden'))hideMenu();else if(selectionMode)exitSelection();else if(searchOpen)closeSearch()}else if(e.key==='ArrowRight'&&e.altKey){let i=tabs.findIndex(t=>t.id===active);if(tabs[i+1])activate(tabs[i+1].id)}else if(e.key==='ArrowLeft'&&e.altKey){let i=tabs.findIndex(t=>t.id===active);if(tabs[i-1])activate(tabs[i-1].id)}});
+document.addEventListener('keydown',e=>{if(videoViewerState){if(e.key==='Escape')closeVideoViewer();else if(e.key==='ArrowRight')$('videoNext').click();else if(e.key==='ArrowLeft')$('videoPrevious').click();return}if(typeof imageViewerState!=='undefined'&&imageViewerState){imageViewerKey(e);return}if(gallerySlideState){if(e.key==='Escape')stopGallerySlide();else if(e.key==='ArrowRight')stepGallerySlide(1);else if(e.key==='ArrowLeft')stepGallerySlide(-1);else if(e.code==='Space'&&!['BUTTON','VIDEO'].includes(e.target.tagName)){e.preventDefault();toggleGallerySlide()}return}if(e.key==='Escape'){if(!$('modal').classList.contains('hidden'))closeModal();else if(!$('menu').classList.contains('hidden'))hideMenu();else if(selectionMode)exitSelection();else if(searchOpen)closeSearch()}else if(e.key==='ArrowRight'&&e.altKey){let i=tabs.findIndex(t=>t.id===active);if(tabs[i+1])activate(tabs[i+1].id)}else if(e.key==='ArrowLeft'&&e.altKey){let i=tabs.findIndex(t=>t.id===active);if(tabs[i-1])activate(tabs[i-1].id)}});
 $('modal').addEventListener('input',e=>{if(e.target.closest('.rename-form'))updateRenamePreview()});
 $('modal').addEventListener('change',e=>{
  if(e.target.name==='renameMode')updateRenamePreview();
