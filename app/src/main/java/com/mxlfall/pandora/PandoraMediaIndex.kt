@@ -7,6 +7,7 @@ import android.provider.MediaStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.ArrayDeque
 
 /**
  * A fast, two-stage MediaStore index.
@@ -55,7 +56,9 @@ internal object PandoraMediaIndex {
 
     fun preview(context: Context, roots: Map<String, File>,
                 thumbnailUrl: (File, Long, Long) -> String): String {
-        val stored = cached(context)
+        val stored = cached(context)?.takeIf {
+            it.getJSONArray("items").length() > 0
+        }
         if (stored != null) {
             val previewRows = JSONArray()
             val all = stored.getJSONArray("items")
@@ -73,13 +76,88 @@ internal object PandoraMediaIndex {
     fun full(context: Context, roots: Map<String, File>,
              thumbnailUrl: (File, Long, Long) -> String,
              forceRefresh: Boolean = false): String {
-        val stored = if (forceRefresh) null else cached(context)
+        val stored = if (forceRefresh) null else cached(context)?.takeIf {
+            it.getJSONArray("items").length() > 0
+        }
         if (stored != null &&
             System.currentTimeMillis() - stored.optLong("savedAt") < MAX_AGE_MS) {
             stored.put("partial", false).put("cached", true)
             return registerAll(stored, roots, thumbnailUrl).toString()
         }
         return scan(context, roots, thumbnailUrl, MAX_RESULTS, save = true)
+    }
+
+    /**
+     * The MediaProvider can be empty on some devices although real media is
+     * readable by the file manager. Search accessible folders as a bounded
+     * fallback, keeping the gallery usable without waiting for re-indexing.
+     */
+    private fun filesystemFallback(
+        context: Context,
+        roots: Map<String, File>,
+        thumbnailUrl: (File, Long, Long) -> String,
+        limit: Int,
+        output: JSONArray
+    ): Boolean {
+        val catalogue = PandoraFileCatalog(context)
+        val visited = hashSetOf<String>()
+        val queue = ArrayDeque<Pair<File, Int>>()
+        val prominent = listOf(
+            "DCIM", "Pictures", "Movies", "Download", "Documents", "Screenshots"
+        )
+        for (root in roots.values) {
+            prominent.forEach { queue.addLast(File(root, it) to 1) }
+            queue.addLast(root to 0)
+        }
+        var directoriesVisited = 0
+        val maxDirectories = if (limit <= PREVIEW_RESULTS) 350 else 2200
+        while (queue.isNotEmpty() && output.length() < limit &&
+            directoriesVisited < maxDirectories
+        ) {
+            val (directory, depth) = queue.removeFirst()
+            if (depth > 12 || !directory.isDirectory || !directory.canRead()) continue
+            val canonical = try { directory.canonicalPath } catch (_: Exception) { continue }
+            if (!visited.add(canonical)) continue
+            if (!roots.values.any { root ->
+                    val base = runCatching { root.canonicalPath }.getOrNull()
+                    base != null && PandoraPathPolicy.isInside(base, canonical)
+                }) continue
+            directoriesVisited++
+            val children = directory.listFiles() ?: continue
+            for (child in children) {
+                if (output.length() >= limit) break
+                if (child.isDirectory) {
+                    if (child.name in setOf("data", "obb") &&
+                        directory.name == "Android") continue
+                    if (child.name in setOf(".thumbnails", "cache", ".cache")) continue
+                    queue.addLast(child to depth + 1)
+                } else if (child.isFile && child.canRead()) {
+                    val type = catalogue.type(child)
+                    if (type != "image" && type != "video") continue
+                    val filePath = runCatching { child.canonicalPath }.getOrNull()
+                        ?: continue
+                    val volume = roots.entries.firstOrNull { (_, root) ->
+                        runCatching {
+                            PandoraPathPolicy.isChild(root.canonicalPath, filePath)
+                        }.getOrDefault(false)
+                    } ?: continue
+                    val relative = filePath.removePrefix(
+                        volume.value.canonicalPath + File.separator
+                    ).split(File.separatorChar)
+                    if (relative.isEmpty() || relative.any {
+                        it.isEmpty() || it == "." || it == ".." || '/' in it || '\\' in it
+                    }) continue
+                    val path = JSONArray().put(volume.key)
+                    relative.forEach { path.put(it) }
+                    val size = child.length().coerceAtLeast(0L)
+                    val modified = child.lastModified().coerceAtLeast(0L)
+                    output.put(JSONArray()
+                        .put(path).put(type).put(size).put(modified)
+                        .put(thumbnailUrl(child, modified, size)))
+                }
+            }
+        }
+        return queue.isNotEmpty()
     }
 
     private fun scan(context: Context, roots: Map<String, File>,
@@ -152,10 +230,18 @@ internal object PandoraMediaIndex {
                     .put(thumbnailUrl(file, modified, size)))
             }
         }
+        // No MediaStore matches is not proof of an empty Gallery. It may be
+        // an OEM index issue or an unindexed user folder.
+        val fallbackUsed = entries.length() == 0 && roots.isNotEmpty()
+        if (fallbackUsed) {
+            truncated = filesystemFallback(context, roots, thumbnailUrl, limit, entries) ||
+                truncated
+        }
         val response = JSONObject().put("ok", true)
             .put("items", entries)
             .put("partial", !save)
             .put("cached", false)
+            .put("source", if (fallbackUsed) "filesystem" else "mediastore")
             .put("truncated", truncated)
         if (save) {
             try {
