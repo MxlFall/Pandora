@@ -73,10 +73,8 @@ private fun drawableToBitmap(drawable: Drawable): Bitmap {
 }
 
 private fun loadBitmap(ctx: Context, file: File): Bitmap? {
-    val target = if (file.isDirectory) {
-        file.listFiles()?.firstOrNull { it.isFile && it.extension.lowercase() in photoTypes }
-            ?: return null
-    } else file
+    if (file.isDirectory) return null
+    val target = file
     val ext = target.extension.lowercase()
     return try {
         when {
