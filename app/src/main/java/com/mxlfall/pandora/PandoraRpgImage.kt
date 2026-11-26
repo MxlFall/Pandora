@@ -24,7 +24,7 @@ internal object PandoraRpgImage {
         require(hexKey.matches(Regex("[a-fA-F0-9]{32}"))) {
             "Informe a chave de 32 dígitos hexadecimais do seu projeto."
         }
-        require(file.isFile && file.canRead() && file.length() in 25..MAX_RESOURCE_BYTES) {
+        require(file.isFile && file.canRead() && file.length() in 25L..MAX_RESOURCE_BYTES) {
             "Imagem RPG Maker indisponível ou muito grande."
         }
         val key = ByteArray(16) { i ->
