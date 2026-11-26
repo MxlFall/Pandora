@@ -360,3 +360,37 @@
 #menu.visual-menu .choice-group[data-group="sort"] button{gap:3px;white-space:nowrap;min-width:0;padding:4px 1px}
 #menu.visual-menu .choice-group[data-group="sort"] button>.p-icon{flex:0 0 11px;width:11px;height:11px}
 #menu.visual-menu .gallery-grouping button>span{min-width:0}
+
+/* Pandora v33 — thumbnails, shared top navigation and immersive presentation */
+.file-grid .file-media-thumb{width:min(100%,80px);aspect-ratio:1;display:grid;place-items:center;overflow:hidden;border-radius:7px;background:#443b31;flex:none}
+.file-grid .file-media-thumb>img{height:100%;width:100%;object-fit:cover;display:block}
+.file-grid .file-media-thumb>.p-icon{width:34px;height:34px;color:var(--muted)}
+.file-grid .file-media-thumb .gallery-video-badge{bottom:3px;right:3px}
+.file-grid.size-large .file-media-thumb{width:min(100%,98px)}
+.file-grid.size-small .file-media-thumb{width:min(100%,58px)}
+.file-grid.compact-view .file-media-thumb,.file-grid.list-view .file-media-thumb{width:40px;height:40px}
+.file-grid.list-view.size-large .file-media-thumb{width:54px;height:54px}
+
+/* File Explorer and Gallery use the same two-row toolbar geometry. */
+.top.gallery-top .title-row{height:auto;min-height:47px;gap:5px}
+.top.gallery-top .title-row .icon-button{width:36px;height:36px;flex:0 0 36px}
+.top.gallery-top .title-row .icon-button .p-icon{width:20px;height:20px}
+.top.gallery-top .nav-label{font-size:15px;line-height:1.15}
+.top.gallery-top .nav-label small{font-size:10px}
+.top.gallery-top .tabs,.top.browsing .tabs{min-height:40px;overflow-x:auto;overflow-y:hidden;white-space:nowrap;overscroll-behavior-x:contain}
+.top .tabs .tab{flex:0 0 auto;min-width:76px;max-width:180px;white-space:nowrap}
+.top .tabs .tab .tab-title{min-width:0;max-width:138px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top .tabs .new-tab{flex:0 0 32px}
+.gallery-breadcrumb{font-size:12px;margin:3px 0 10px;white-space:nowrap;overflow-x:auto;overflow-y:hidden}
+.gallery-breadcrumb>span{overflow:hidden;text-overflow:ellipsis;min-width:0}
+
+/* Fullscreen slides are clean, with controls revealed by touching the stage. */
+.gallery-slideshow{background:#000;position:absolute;inset:0;overflow:hidden}
+.gallery-slideshow .slide-stage{flex:1;height:100%;min-height:0;background:#000}
+.gallery-slideshow .slide-entry{width:100%;height:100%;background:#000}
+.gallery-slideshow .slide-entry img,.gallery-slideshow .slide-entry video{width:auto;height:auto;max-height:100%;max-width:100%;object-fit:contain}
+.gallery-slideshow .slide-header{position:absolute;z-index:3;top:0;left:0;right:0;background:#302a25e8;transition:opacity .2s}
+.gallery-slideshow .slide-controls{position:absolute;z-index:3;bottom:0;left:0;right:0;background:#302a25e8;transition:opacity .2s}
+.gallery-slideshow:not(.show-controls) .slide-header,.gallery-slideshow:not(.show-controls) .slide-controls{opacity:0;pointer-events:none}
+.gallery-slideshow .slide-entry.slide-slide{animation:gallerySlideIn .35s ease-out}
+.gallery-slideshow .slide-entry.slide-fade{animation:galleryFadeIn .45s ease-out}
