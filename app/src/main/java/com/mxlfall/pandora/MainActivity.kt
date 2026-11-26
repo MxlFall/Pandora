@@ -291,12 +291,12 @@ class MainActivity : ComponentActivity() {
             if (screen == "home") {
                 Column(Modifier.fillMaxSize().padding(padding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        "Seus arquivos, em um só lugar.",
+                        "Tudo em seu lugar.",
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.padding(horizontal = 20.dp)
                     )
                     Text(
-                        "Versão inicial: explorador de pastas disponível",
+                        "Explorador completo: armazenamento direto",
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(horizontal = 20.dp)
                     )
