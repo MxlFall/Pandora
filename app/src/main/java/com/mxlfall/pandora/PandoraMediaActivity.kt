@@ -72,6 +72,14 @@ class PandoraMediaActivity:ComponentActivity(){
     private lateinit var duration:TextView
     private lateinit var fullscreen:Button
     private lateinit var feedback:TextView
+    private lateinit var orientationButton:Button
+    private lateinit var animationButton:Button
+    private var videoZoom=1f
+    private var videoX=0f
+    private var videoY=0f
+    private var videoPinching=false
+    private var animationPaused=false
+    private var videoFit=androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
     private val ui=Handler(Looper.getMainLooper())
     private var draggingSeek=false
     private var startSeek=0L
@@ -131,20 +139,43 @@ class PandoraMediaActivity:ComponentActivity(){
         stage=FrameLayout(this).apply{setBackgroundColor(Color.BLACK)}
         image=MediaZoomView(this).apply{visibility=View.GONE;onTap={setChrome(!chrome)}}
         stage.addView(image,FrameLayout.LayoutParams(-1,-1))
-        video=PlayerView(this).apply{
+        video=layoutInflater.inflate(R.layout.pandora_video_surface,stage,false) as PlayerView
+        video.apply{
             visibility=View.GONE;useController=false
             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
             setShutterBackgroundColor(Color.BLACK)
         }
         stage.addView(video,FrameLayout.LayoutParams(-1,-1))
         val videoTouch=View(this).apply{
-            contentDescription="Vídeo; toque para controles, toque duplo para avançar ou voltar"
+            contentDescription="Vídeo; pinça para ampliar, toque para controles, toque duplo lateral para buscar"
             isClickable=true
         }
+        val videoScale=ScaleGestureDetector(this,object:ScaleGestureDetector.SimpleOnScaleGestureListener(){
+            override fun onScaleBegin(d:ScaleGestureDetector):Boolean{
+                videoPinching=true;swipe=false;return true
+            }
+            override fun onScale(d:ScaleGestureDetector):Boolean{
+                val old=videoZoom
+                videoZoom=(old*d.scaleFactor).coerceIn(1f,5f)
+                val ratio=videoZoom/old
+                val fx=d.focusX-stage.width/2f;val fy=d.focusY-stage.height/2f
+                videoX=(videoX-fx)*ratio+fx;videoY=(videoY-fy)*ratio+fy
+                applyVideoZoom();return true
+            }
+        })
+        videoScale.isQuickScaleEnabled=false
         val videoGestures=GestureDetector(this,object:GestureDetector.SimpleOnGestureListener(){
             override fun onDown(e:MotionEvent)=true
-            override fun onSingleTapConfirmed(e:MotionEvent):Boolean{setChrome(!chrome);return true}
+            override fun onSingleTapConfirmed(e:MotionEvent):Boolean{if(!videoPinching)setChrome(!chrome);return true}
+            override fun onScroll(e1:MotionEvent?,e2:MotionEvent,distanceX:Float,distanceY:Float):Boolean{
+                if(videoZoom>1.01f&&!videoPinching&&!videoScale.isInProgress){
+                    swipe=false;videoX-=distanceX;videoY-=distanceY;applyVideoZoom();return true
+                }
+                return false
+            }
             override fun onDoubleTap(e:MotionEvent):Boolean{
+                if(videoPinching)return true
+                if(videoZoom>1.01f){resetVideoZoom();return true}
                 when{
                     e.x<videoTouch.width*.33f->seekBy(-10000)
                     e.x>videoTouch.width*.67f->seekBy(10000)
@@ -153,11 +184,26 @@ class PandoraMediaActivity:ComponentActivity(){
                 return true
             }
         })
-        videoTouch.setOnTouchListener{_,event->if(isVideo){videoGestures.onTouchEvent(event);true}else false}
+        videoTouch.setOnTouchListener{_,event->
+            if(!isVideo)false else{
+                if(event.actionMasked==MotionEvent.ACTION_DOWN)videoPinching=false
+                if(event.pointerCount>1&&!videoPinching){
+                    videoPinching=true;swipe=false
+                    val cancel=MotionEvent.obtain(event);cancel.action=MotionEvent.ACTION_CANCEL
+                    videoGestures.onTouchEvent(cancel);cancel.recycle()
+                }
+                videoScale.onTouchEvent(event)
+                if(!videoPinching)videoGestures.onTouchEvent(event)
+                true
+            }
+        }
         stage.addView(videoTouch,FrameLayout.LayoutParams(-1,-1))
         // Transparent layer is not allowed to consume image gestures.
         videoTouch.visibility=View.GONE
-        video.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->videoTouch.visibility=if(video.visibility==View.VISIBLE)View.VISIBLE else View.GONE}
+        video.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->
+            videoTouch.visibility=if(video.visibility==View.VISIBLE)View.VISIBLE else View.GONE
+            applyVideoZoom()
+        }
         videoTouch.tag="videoTouch"
         status=row(false).apply{gravity=Gravity.CENTER;setPadding(dp(24),dp(16),dp(24),dp(16))}
         message=label("",14f).apply{gravity=Gravity.CENTER}
@@ -175,6 +221,8 @@ class PandoraMediaActivity:ComponentActivity(){
         titles.addView(titleText);titles.addView(count)
         header.addView(titles,LinearLayout.LayoutParams(0,dp(48),1f))
         fullscreen=button("⛶","Tela inteira"){setChrome(false)};header.addView(fullscreen,LinearLayout.LayoutParams(dp(44),dp(48)))
+        orientationButton=button("↻","Alternar retrato e paisagem"){rotateScreen()}
+        header.addView(orientationButton,LinearLayout.LayoutParams(dp(44),dp(48)))
         info=button("ⓘ","Propriedades"){showInfo()};header.addView(info,LinearLayout.LayoutParams(dp(44),dp(48)))
         menu=button("⋮","Mais opções"){showMenu()};header.addView(menu,LinearLayout.LayoutParams(dp(44),dp(48)))
         stage.addView(header,FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
@@ -220,6 +268,9 @@ class PandoraMediaActivity:ComponentActivity(){
         footer.addView(queue,LinearLayout.LayoutParams(0,dp(46),1f))
         footer.addView(trash,LinearLayout.LayoutParams(0,dp(46),1f))
         footer.addView(next,LinearLayout.LayoutParams(dp(48),dp(46)))
+        animationButton=button("Pausar animação","Pausar ou reproduzir imagem animada"){toggleAnimation()}
+        animationButton.visibility=View.GONE
+        controls.addView(animationButton,LinearLayout.LayoutParams(-1,dp(44)))
         controls.addView(footer)
         stage.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
         setContentView(stage)
@@ -252,7 +303,7 @@ class PandoraMediaActivity:ComponentActivity(){
     }
     private fun releasePlayer(){
         ui.removeCallbacks(autoHide);pendingSeek=null;draggingSeek=false
-        video.player=null;player?.release();player=null
+        video.player=null;player?.release();player=null;resetVideoZoom()
     }
     private fun clearImage(){
         (image.drawable as? Animatable)?.stop();image.setImageDrawable(null);image.reset()
@@ -263,6 +314,7 @@ class PandoraMediaActivity:ComponentActivity(){
         releasePlayer();clearImage();image.visibility=View.GONE;video.visibility=View.GONE
         stage.findViewWithTag<View>("videoTouch")?.visibility=View.GONE;transport.visibility=View.GONE
         feedback.visibility=View.GONE
+        animationButton.visibility=View.GONE;animationPaused=false
         file=null;isVideo=false;needsKey=false;busy=false
         setChrome(chrome);updateNav();setStatus("Carregando…")
         val path=paths[index]
@@ -287,7 +339,10 @@ class PandoraMediaActivity:ComponentActivity(){
                 }else if(movie&&f!=null)openVideo(f!!)
                 else if(drawable!=null){
                     image.setImageDrawable(drawable);image.visibility=View.VISIBLE;image.reset()
-                    (drawable as? Animatable)?.start();image.alpha=.65f;image.animate().alpha(1f).setDuration(130).start();setStatus("")
+                    (drawable as? Animatable)?.start()
+                    animationButton.visibility=if(drawable is AnimatedImageDrawable)View.VISIBLE else View.GONE
+                    animationButton.text="Pausar animação"
+                    image.alpha=.65f;image.animate().alpha(1f).setDuration(130).start();setStatus("")
                 }else setStatus("Não foi possível decodificar a imagem.",true)
             }
         }
@@ -319,7 +374,8 @@ class PandoraMediaActivity:ComponentActivity(){
         }
     }
     private fun openVideo(f:File){
-        video.visibility=View.VISIBLE;stage.findViewWithTag<View>("videoTouch")?.visibility=View.VISIBLE;transport.visibility=View.VISIBLE;setStatus("")
+        video.visibility=View.VISIBLE;video.resizeMode=videoFit
+        stage.findViewWithTag<View>("videoTouch")?.visibility=View.VISIBLE;transport.visibility=View.VISIBLE;setStatus("")
         try{
             val p=ExoPlayer.Builder(this).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build()
             player=p;video.player=p
@@ -336,6 +392,7 @@ class PandoraMediaActivity:ComponentActivity(){
                     updateTransport()
                 }
                 override fun onIsPlayingChanged(isPlaying:Boolean){if(player===p){updateTransport();scheduleHide()}}
+                override fun onVideoSizeChanged(videoSize:androidx.media3.common.VideoSize){if(player===p)applyVideoZoom()}
                 override fun onPositionDiscontinuity(oldPosition:Player.PositionInfo,newPosition:Player.PositionInfo,reason:Int){
                     if(player===p){pendingSeek=null;updateTransport()}
                 }
@@ -350,6 +407,42 @@ class PandoraMediaActivity:ComponentActivity(){
             .setNegativeButton("Cancelar",null).setPositiveButton("Abrir"){_,_->load(input.text.toString().trim())}.show()
     }
     private fun move(delta:Int){if(!busy&&(index+delta) in paths.indices){index+=delta;load()}}
+    private fun toggleAnimation(){
+        val anim=image.drawable as? AnimatedImageDrawable?:return
+        animationPaused=!animationPaused
+        if(animationPaused)anim.stop()else anim.start()
+        animationButton.text=if(animationPaused)"Reproduzir animação" else "Pausar animação"
+    }
+    private fun resetVideoZoom(){
+        videoZoom=1f;videoX=0f;videoY=0f;videoPinching=false;applyVideoZoom()
+    }
+    private fun applyVideoZoom(){
+        if(!::video.isInitialized||!::stage.isInitialized)return
+        val w=stage.width.toFloat();val h=stage.height.toFloat()
+        if(w<=0||h<=0)return
+        val size=player?.videoSize
+        var rw=w;var rh=h
+        if(size!=null&&size.width>0&&size.height>0&&videoFit==androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT){
+            val aspect=size.width*size.pixelWidthHeightRatio/size.height
+            if(aspect.isFinite()&&aspect>0){
+                if(w/h>aspect)rw=h*aspect else rh=w/aspect
+            }
+        }
+        val mx=max(0f,(rw*videoZoom-w)/2f);val my=max(0f,(rh*videoZoom-h)/2f)
+        videoX=videoX.coerceIn(-mx,mx);videoY=videoY.coerceIn(-my,my)
+        video.scaleX=videoZoom;video.scaleY=videoZoom
+        video.translationX=videoX;video.translationY=videoY
+    }
+    private fun showVideoFit(){
+        val names=arrayOf("Ajustar à tela","Preencher (cortar bordas)","Esticar")
+        val modes=intArrayOf(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,
+            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL)
+        AlertDialog.Builder(this).setTitle("Enquadramento do vídeo")
+            .setSingleChoiceItems(names,modes.indexOfFirst{it==videoFit}){d,i->
+                videoFit=modes[i];video.resizeMode=videoFit;resetVideoZoom();d.dismiss()
+            }.setNegativeButton("Cancelar",null).show()
+    }
     private fun time(ms:Long):String{
         val total=(ms.coerceAtLeast(0)/1000)
         return if(total>=3600)String.format(java.util.Locale.ROOT,"%d:%02d:%02d",total/3600,total/60%60,total%60)
@@ -464,7 +557,10 @@ class PandoraMediaActivity:ComponentActivity(){
         if(busy)return
         val popup=PopupMenu(this,menu)
         val actions=linkedMapOf<String,()->Unit>("Tela inteira" to {setChrome(false)},"Girar tela" to {rotateScreen()},"Compartilhar" to {external(true)},"Abrir com" to {external(false)})
+        actions["Rotação automática"]={requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED}
         if(isVideo){
+            actions["Enquadramento"]={showVideoFit()}
+            actions["Restaurar zoom"]={resetVideoZoom()}
             actions["Velocidade"]={showSpeed()}
             actions["Repetir vídeo"]={player?.let{p->p.repeatMode=if(p.repeatMode==Player.REPEAT_MODE_ONE)Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE;Toast.makeText(this,if(p.repeatMode==Player.REPEAT_MODE_ONE)"Repetição ativada" else "Repetição desativada",Toast.LENGTH_SHORT).show()}}
             actions["Janela pequena"]={enterPip()}
@@ -488,6 +584,7 @@ class PandoraMediaActivity:ComponentActivity(){
     }
     private fun enterPip(){
         val p=player?:return
+        resetVideoZoom()
         if(!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)){
             Toast.makeText(this,"Janela pequena indisponível.",Toast.LENGTH_SHORT).show();return
         }
@@ -499,6 +596,7 @@ class PandoraMediaActivity:ComponentActivity(){
         super.onPictureInPictureModeChanged(active,config);pip=active
         if(!::header.isInitialized)return
         video.useController=false
+        if(pip)resetVideoZoom()
         setChrome(!pip)
     }
     private fun contains(v:View,x:Float,y:Float):Boolean{
@@ -513,7 +611,7 @@ class PandoraMediaActivity:ComponentActivity(){
                     // Only a touch that begins on the actual media can turn pages.
                     // Controls, sliders, error actions and pinch gestures never do.
                     swipe=!contains(header,startX,startY)&&!contains(controls,startX,startY)&&!contains(status,startX,startY)&&
-                        ((!isVideo&&image.visibility==View.VISIBLE&&!image.zoomed)||(isVideo&&video.visibility==View.VISIBLE))
+                        ((!isVideo&&image.visibility==View.VISIBLE&&!image.zoomed)||(isVideo&&video.visibility==View.VISIBLE&&videoZoom<=1.01f))
                 }
                 MotionEvent.ACTION_POINTER_DOWN,MotionEvent.ACTION_CANCEL->swipe=false
                 MotionEvent.ACTION_UP->{
@@ -531,6 +629,12 @@ class PandoraMediaActivity:ComponentActivity(){
         }
         return super.dispatchTouchEvent(e)
     }
+    override fun onConfigurationChanged(newConfig:Configuration){
+        super.onConfigurationChanged(newConfig)
+        if(::stage.isInitialized){
+            stage.post { if(!dead){applyVideoZoom();stage.requestApplyInsets()} }
+        }
+    }
     override fun onStop(){
         if(!isInPictureInPictureMode){resumeVideo=player?.playWhenReady==true;player?.pause();if(::image.isInitialized)(image.drawable as? Animatable)?.stop()}
         super.onStop()
@@ -538,7 +642,7 @@ class PandoraMediaActivity:ComponentActivity(){
     override fun onStart(){
         super.onStart()
         if(resumeVideo){player?.play();resumeVideo=false}
-        if(::image.isInitialized)(image.drawable as? Animatable)?.start()
+        if(::image.isInitialized&&!animationPaused)(image.drawable as? Animatable)?.start()
     }
     override fun onDestroy(){
         dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow()

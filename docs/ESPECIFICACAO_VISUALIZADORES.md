@@ -1,0 +1,30 @@
+# Pandora — especificação dos visualizadores (v0.14.3)
+
+## Regras comuns
+- Uma tela nativa para imagens, imagens animadas e vídeos reais da Galeria e do Explorador. Ordenação da origem, lista mista, swipe, controles sobrepostos, tela inteira, retrato/paisagem/automático, propriedades, compartilhar, abrir com, lixeira recuperável. Não confundir reconhecimento de extensão com decodificação.
+- Ações futuras: favoritos, renomear, localizar, carrossel de miniaturas, seleção múltipla, pré-carregamento limitado, transição contínua acompanhando dedo, persistência de posição, acessibilidade e tratamento de arquivo removido.
+- Documentos e áudio não entram na Galeria; no Explorador, visualizador específico por categoria. Segurança: leitura local, não executar scripts/macros; limites de memória; erros claros.
+
+## Imagem
+- Disponível em código: ImageDecoder, pinça 1–6×, duplo toque 2,5×, pan, girar 90°, ajustar ao espaço, reset de zoom, dimensões da prévia. JPEG/PNG/WebP/BMP; HEIF/HEIC/AVIF conforme Android; SVG/SVGZ sanitizado; PSD/PSB RGB/cinza composto 8-bit RAW/RLE; RPGMVP/PNG_ simples ou chave legítima. Sem edição de camadas.
+- Pendente: renderização por tiles para imagens gigantes, TIFF/RAW/ICO/TGA/DDS/JXL conforme decodificadores específicos, EXIF completo, exportar cópia rotacionada, fundo quadriculado de transparência, comparação.
+
+## Animação
+- Novo: GIF e WebP animado quando ImageDecoder retorna AnimatedImageDrawable; pausar/retomar sem trocar de arquivo, zoom/pan/rotação, manter pausa ao retornar de segundo plano.
+- Pendente: APNG real, velocidade, avançar quadro, linha de tempo, exportar quadros. Não declarar APNG animado se o decodificador só mostrar o primeiro quadro.
+
+## Vídeo
+- Disponível em código: Media3 local, play/pause/replay, seek, ±10s, velocidade 0,5–2×, repetir, PiP, fullscreen, swipe, retrato/paisagem. Novo: TextureView, zoom 1–5× com pinça e deslocamento, reset por duplo toque quando ampliado, ajustar/preencher/esticar. Ao mudar arquivo reseta zoom, orientação permanece. Em PiP reseta zoom. Codecs dependem do Android.
+- Pendente: áudio/legendas, seleção de faixa, brilho/volume, salvar posição, fila automática configurável, bloqueio dos controles, prévia de seek, capturar quadro, reprodução de fundo apropriada, avaliar LibVLC para codecs/contêineres adicionais.
+
+## Outros
+- Já existente: listar/extrair ZIP e abrir externamente outros tipos. Ainda não há visualizadores internos completos de PDF, texto/código, áudio, Office, quadrinhos, 3D e binários.
+- Ordem proposta: texto/código (UTF-8, busca, números de linha e somente leitura), PDF (PdfRenderer, paginação, zoom, miniaturas, depois busca), áudio (Media3, filas, tags), quadrinhos CBZ/CBR com limites, documentos de escritório (conversão segura, compatibilidade parcial), binários/hex (leitura paginada), 3D (OBJ/glTF com limites). Nunca executar HTML/SVG ativo, macros ou scripts.
+
+## Aceitação antes de promover para main
+1. Gradle compila, testes unitários, assinatura válida.
+2. Mesma sequência JPG/GIF/MP4/PSD/SVG/MKV/RPGMVP pela Galeria e Explorador. Excluir e restaurar, abrir formato inválido sem travar.
+3. Pinça, pan, duplo toque e reset em imagem/vídeo; rotação e modo paisagem preservam reprodução e enquadramento. Verificar TextureView e PiP no Android 10 e 15.
+4. GIF animado pausa/retoma e não reinicia involuntariamente ao voltar do segundo plano; WebP animado quando suportado.
+5. Seek por botão e barra com mídia curta/longa e no fim; replay, velocidade, ausência de codec; controle e barras ocultam sem deslocar conteúdo.
+6. Nenhuma versão é considerada estável apenas com compilação. Testes físicos ainda necessários.
