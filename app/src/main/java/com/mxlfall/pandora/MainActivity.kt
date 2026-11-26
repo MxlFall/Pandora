@@ -1,105 +1,228 @@
 package com.mxlfall.pandora
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.DocumentsContract
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.documentfile.provider.DocumentFile
 
 private data class Section(val name: String, val description: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 
 private val sections = listOf(
-    Section("Arquivos", "Explorador", Icons.Outlined.Folder),
-    Section("Galeria", "Fotos e imagens", Icons.Outlined.Image),
-    Section("Biblioteca", "Livros e documentos", Icons.Outlined.LibraryBooks),
-    Section("Músicas", "Reprodutor local", Icons.Outlined.MusicNote),
-    Section("Vídeos", "Reprodutor local", Icons.Outlined.PlayCircle),
-    Section("Conversor", "Cópias em outros formatos", Icons.Outlined.SwapHoriz)
+    Section("Arquivos", "Explorador local", Icons.Outlined.Folder),
+    Section("Galeria", "Em desenvolvimento", Icons.Outlined.Image),
+    Section("Biblioteca", "Em desenvolvimento", Icons.Outlined.LibraryBooks),
+    Section("Músicas", "Em desenvolvimento", Icons.Outlined.MusicNote),
+    Section("Vídeos", "Em desenvolvimento", Icons.Outlined.PlayCircle),
+    Section("Conversor", "Em desenvolvimento", Icons.Outlined.SwapHoriz)
 )
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme {
-                PandoraHome()
+        setContent { MaterialTheme { PandoraApp() } }
+    }
+
+    @Composable
+    private fun PandoraApp() {
+        var screen by remember { mutableStateOf("home") }
+        var rootUri by remember { mutableStateOf<Uri?>(null) }
+        var folderStack by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
+        var message by remember { mutableStateOf<String?>(null) }
+
+        val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                try {
+                    contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    )
+                    val root = DocumentFile.fromTreeUri(this, uri)
+                    if (root != null) {
+                        rootUri = uri
+                        folderStack = listOf(root)
+                        message = null
+                    } else message = "Não foi possível acessar essa pasta."
+                } catch (e: SecurityException) {
+                    message = "O Android não autorizou acesso a essa pasta."
+                }
             }
         }
-    }
-}
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PandoraHome() {
-    Scaffold(topBar = { TopAppBar(title = { Text("Pandora", fontWeight = FontWeight.Bold) }) }) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                "Seus arquivos, em um só lugar.",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 20.dp)
-            )
-            Text(
-                "Fundação v0.1 · Módulos em desenvolvimento",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 20.dp)
-            )
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 148.dp),
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(sections) { section -> ModuleCard(section) }
+        fun goBack() {
+            if (screen == "explorer" && folderStack.size > 1) {
+                folderStack = folderStack.dropLast(1)
+            } else {
+                screen = "home"
             }
         }
-    }
-}
+        BackHandler(screen != "home") { goBack() }
 
-@Composable
-private fun ModuleCard(section: Section) {
-    Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(section.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Text(section.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(section.description, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(if (screen == "home") "Pandora" else "Arquivos", fontWeight = FontWeight.Bold) },
+                    navigationIcon = {
+                        if (screen != "home") {
+                            IconButton(onClick = { goBack() }) {
+                                Icon(Icons.Outlined.ArrowBack, contentDescription = "Voltar")
+                            }
+                        }
+                    }
+                )
+            }
+        ) { padding ->
+            if (screen == "home") {
+                Column(Modifier.fillMaxSize().padding(padding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Seus arquivos, em um só lugar.",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                    Text(
+                        "Versão inicial: explorador de pastas disponível",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 148.dp),
+                        contentPadding = PaddingValues(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        gridItems(sections) { section ->
+                            Card(
+                                shape = RoundedCornerShape(20.dp),
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    if (section.name == "Arquivos") screen = "explorer"
+                                }
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(section.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Text(section.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(section.description, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Column(Modifier.fillMaxSize().padding(padding)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(folderStack.lastOrNull()?.name ?: "Nenhuma pasta selecionada", Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
+                        Button(onClick = { folderPicker.launch(rootUri) }) {
+                            Text("Escolher pasta")
+                        }
+                    }
+                    if (message != null) {
+                        Text(message ?: "", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
+                    }
+                    val current = folderStack.lastOrNull()
+                    if (current == null) {
+                        Text(
+                            "Escolha uma pasta para navegar pelos arquivos. O acesso é concedido pelo próprio Android.",
+                            Modifier.padding(20.dp)
+                        )
+                    } else {
+                        val entries = remember(current.uri) {
+                            try {
+                                current.listFiles().sortedWith(
+                                    compareByDescending<DocumentFile> { it.isDirectory }
+                                        .thenBy { it.name?.lowercase() ?: "" }
+                                )
+                            } catch (e: Exception) {
+                                emptyList()
+                            }
+                        }
+                        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                            items(entries, key = { it.uri.toString() }) { entry ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        if (entry.isDirectory) {
+                                            folderStack = folderStack + entry
+                                        } else {
+                                            try {
+                                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                                    setDataAndType(entry.uri, entry.type ?: "*/*")
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
+                                                startActivity(Intent.createChooser(intent, "Abrir com"))
+                                            } catch (e: Exception) {
+                                                message = "Nenhum aplicativo disponível para abrir esse arquivo."
+                                            }
+                                        }
+                                    }.padding(horizontal = 20.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        if (entry.isDirectory) Icons.Outlined.Folder else Icons.Outlined.InsertDriveFile,
+                                        contentDescription = null
+                                    )
+                                    Spacer(Modifier.width(16.dp))
+                                    Text(entry.name ?: "Arquivo sem nome", maxLines = 2)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
