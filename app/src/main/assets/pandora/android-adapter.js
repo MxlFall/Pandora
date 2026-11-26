@@ -352,6 +352,7 @@
   // Open directly from the indexed location (without re-reading the folder).
   galleryOpenMedia=function(full) {
     const file=indexedMedia.find(f=>pathKey([...f.path,f.name])===pathKey(full));
+    if(file?.type==='video'){const queue=indexedMedia.filter(f=>f.type==='video'&&pathKey(f.path)===pathKey(file.path));openVideoQueue(queue,queue.indexOf(file));return;}
     if(file) openInternalFile(file.name,file.type,file.path);
   };
   // Index once on opening the application, then reuse the result for all albums.
@@ -607,9 +608,11 @@
       openInternalFile(name,classifiedType(name),t.path);
       hideMenu();return;
     }
-    if (['playsequence','playlist'].includes(action)) {
-      hideMenu();toast('Essa função ainda não está disponível no Android.');return;
+    if(action==='playsequence'){
+      const t=current(),queue=itemList(t).filter(f=>t.selected.has(f.name)&&f.type==='video').map(f=>({name:f.name,path:[...t.path]}));
+      hideMenu();exitSelection();openVideoQueue(queue);return;
     }
+    if(action==='playlist'){hideMenu();toast('Essa função ainda não está disponível no Android.');return;}
     return originalCommand(action);
   };
   galleryCapture = function(file) {
@@ -652,7 +655,7 @@
     });
   window.pandoraAndroidBack = function() {
     if(typeof videoViewerState!=='undefined'&&videoViewerState){
-      closeVideoViewer();return true;
+      vpBack();return true;
     }
     if (typeof imageViewerState!=='undefined'&&imageViewerState) {
       ivClose();return true;
