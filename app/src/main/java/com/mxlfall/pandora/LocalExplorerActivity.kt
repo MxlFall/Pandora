@@ -43,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.Close
@@ -908,15 +909,18 @@ class LocalExplorerActivity : ComponentActivity() {
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
                                         FilePreview(file, size)
                                         if (selectionMode) {
-                                            Checkbox(
+                                            FileSelectionMark(
                                                 checked = file.absolutePath in selected,
-                                                onCheckedChange = {
-                                                    selected = if (file.absolutePath in selected) {
+                                                modifier = Modifier.clickable {
+                                                    selected = if (file.absolutePath in selected)
                                                         selected - file.absolutePath
-                                                    } else selected + file.absolutePath
+                                                    else selected + file.absolutePath
                                                 }
                                             )
                                         }
@@ -951,13 +955,6 @@ class LocalExplorerActivity : ComponentActivity() {
                                         vertical = if (compact) 5.dp else 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (selectionMode) Checkbox(
-                                        checked = file.absolutePath in selected,
-                                        onCheckedChange = {
-                                            selected = if (file.absolutePath in selected) selected -
-                                                file.absolutePath else selected + file.absolutePath
-                                        }
-                                    )
                                     FilePreview(file, if (compact) 30.dp else 48.dp)
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
@@ -965,6 +962,16 @@ class LocalExplorerActivity : ComponentActivity() {
                                         if (!compact && file.isFile) Text(
                                             Formatter.formatShortFileSize(this@LocalExplorerActivity, file.length()),
                                             style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                    if (selectionMode) {
+                                        FileSelectionMark(
+                                            checked = file.absolutePath in selected,
+                                            modifier = Modifier.clickable {
+                                                selected = if (file.absolutePath in selected)
+                                                    selected - file.absolutePath
+                                                else selected + file.absolutePath
+                                            }
                                         )
                                     }
                                 }
@@ -1069,6 +1076,17 @@ private fun ExplorerViewMenu(
             }
             Choice("Data", Icons.Outlined.CalendarToday, options.sort == ExplorerSort.DATE) {
                 onOptions(options.copy(sort = ExplorerSort.DATE))
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            Choice("Crescente", Icons.Outlined.ArrowUpward, options.ascending) {
+                onOptions(options.copy(ascending = true))
+            }
+            Choice("Decrescente", Icons.Outlined.ArrowDownward, !options.ascending) {
+                onOptions(options.copy(ascending = false))
             }
         }
         Divider()
