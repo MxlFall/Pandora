@@ -105,7 +105,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     // and video pipelines. Unsupported ones retain their category icon.
     private val imageExtensions = setOf(
         "jpg", "jpeg", "jpe", "png", "webp", "gif", "bmp",
-        "heic", "heif", "avif", "apng"
+        "heic", "heif", "avif", "apng", "svg", "svgz", "psd", "psb"
     )
     private val videoExtensions = setOf(
         "mp4", "mkv", "mov", "webm", "avi", "3gp", "m4v"
@@ -287,6 +287,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val file = mediaFiles[key] ?: return null
         if (!mediaAllowed(file)) return null
         try {
+            val ext = file.extension.lowercase()
+            if (ext == "svg" || ext == "svgz") return PandoraSvgPreview.response(file)
+            if (ext == "psd" || ext == "psb") {
+                val bytes = PandoraPsdPreview.png(file, 288)
+                return WebResourceResponse(
+                    "image/png", null, ByteArrayInputStream(bytes)
+                )
+            }
             val cached = synchronized(thumbnails) { thumbnails.get(key) }
             if (cached != null)
                 return WebResourceResponse("image/jpeg", null, ByteArrayInputStream(cached))
@@ -312,6 +320,12 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         if (!mediaAllowed(file) || (file.extension.lowercase() !in imageExtensions &&
                 file.extension.lowercase() !in videoExtensions)) return null
         return try {
+            val ext = file.extension.lowercase()
+            if (ext == "svg" || ext == "svgz") return PandoraSvgPreview.response(file)
+            if (ext == "psd" || ext == "psb") return WebResourceResponse(
+                "image/png", null,
+                ByteArrayInputStream(PandoraPsdPreview.png(file, 3000))
+            )
             val mime = MimeTypeMap.getSingleton()
                 .getMimeTypeFromExtension(file.extension.lowercase())
                 ?: if (file.extension.lowercase() in videoExtensions) "video/mp4" else "image/jpeg"
