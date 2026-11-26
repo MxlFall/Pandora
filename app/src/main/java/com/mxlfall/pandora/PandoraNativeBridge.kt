@@ -86,14 +86,16 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         get() {
             cachedRoots?.let { return it }
             val found = linkedMapOf<String, File>()
-        val internal = Environment.getExternalStorageDirectory()
-        if (internal.isDirectory && internal.canRead()) found["Armazenamento interno"] = internal
-        val others = activity.getExternalFilesDirs(null).drop(1)
-            .mapNotNull { it?.absolutePath?.substringBefore("/Android/")?.let(::File) }
-            .distinctBy { it.absolutePath }
-            .filter { it.isDirectory && it.canRead() }
-        if (others.isNotEmpty()) found["Cartão SD"] = others.first()
-        if (others.size > 1) found["Pendrive USB"] = others[1]
+            val internal = Environment.getExternalStorageDirectory()
+            if (internal.isDirectory && internal.canRead()) {
+                found["Armazenamento interno"] = internal
+            }
+            val others = activity.getExternalFilesDirs(null).drop(1)
+                .mapNotNull { it?.absolutePath?.substringBefore("/Android/")?.let(::File) }
+                .distinctBy { it.absolutePath }
+                .filter { it.isDirectory && it.canRead() }
+            if (others.isNotEmpty()) found["Cartão SD"] = others.first()
+            if (others.size > 1) found["Pendrive USB"] = others[1]
             cachedRoots = found
             return found
         }
