@@ -2,6 +2,34 @@
 let imageViewerState=null,ivToastTimer=null;
 const imageViewerSampleOverrides=new Map();
 const ivPointers=new Map();
+// Decode the current image before swapping it into the viewport and keep
+// previous/next frames warm. At most three originals are retained.
+const ivDecoded=new Map();
+function ivReady(f){
+ const key=galleryFileKey(f);
+ if(ivDecoded.has(key))return ivDecoded.get(key);
+ const src=ivSrc(f);
+ if(!src)return null;
+ const image=new Image();image.decoding='async';image.src=src;
+ const promise=typeof image.decode==='function'?image.decode():
+   new Promise((resolve,reject)=>{
+     if(image.complete&&image.naturalWidth){resolve();return}
+     image.onload=resolve;image.onerror=reject;
+   });
+ const value={src,promise};
+ ivDecoded.set(key,value);
+ while(ivDecoded.size>3)ivDecoded.delete(ivDecoded.keys().next().value);
+ return value;
+}
+function ivPreloadNeighbors(){
+ const s=imageViewerState;if(!s)return;
+ for(const i of [s.index-1,s.index+1]){
+  if(i>=0&&i<s.queue.length){
+    const future=ivReady(s.queue[i]);
+    future?.promise.catch(()=>{});
+  }
+ }
+}
 let ivGesture=null,ivTap=null,ivTapTimer=null;
 const ivClamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 function ivFile(f){return f.file||galleryLocalFiles.get(galleryFileKey(f))}
@@ -52,10 +80,19 @@ function ivLoad(){
  s.scale=1;s.angle=0;s.baseAngle=0;s.x=0;s.y=0;s.fit=1;s.width=0;s.height=0;
  $('ivName').textContent=f.name;$('ivMenu').classList.add('hidden');$('ivDialog').classList.add('hidden');
  img.classList.add('hidden');img.removeAttribute('src');$('imageViewerFallback').classList.add('hidden');
- const src=ivSrc(f);
+ const full=ivReady(f);
+ const thumbnail=galleryPreview(f);
  img.onload=()=>{if(ivCurrent()!==f)return;s.width=img.naturalWidth;s.height=img.naturalHeight;img.classList.remove('hidden');ivFit();ivApply()};
- img.onerror=()=>{if(ivCurrent()===f)ivFallback(f)};
- if(src){img.src=src;if(img.complete&&img.naturalWidth)img.onload()}else ivFallback(f);
+ img.onerror=()=>{if(ivCurrent()===f&&!full)ivFallback(f)};
+ if(thumbnail&&full&&thumbnail!==full.src){img.src=thumbnail;if(img.complete&&img.naturalWidth)img.onload()}
+ if(!full){if(!thumbnail)ivFallback(f)}
+ else full.promise.then(()=>{
+  if(ivCurrent()!==f)return;
+  img.onerror=()=>{if(ivCurrent()===f)ivFallback(f)};
+  img.src=full.src;
+  if(img.complete&&img.naturalWidth)img.onload();
+  ivPreloadNeighbors();
+ }).catch(()=>{if(ivCurrent()===f&&(!thumbnail||img.classList.contains('hidden')))ivFallback(f)});
  ivThumbs();
 }
 function ivFallback(f){$('imageViewerImage').classList.add('hidden');const el=$('imageViewerFallback');el.innerHTML=icon('image')+'<span>'+esc(f.name)+'</span><span>Não foi possível visualizar esta imagem.</span>';el.classList.remove('hidden')}
