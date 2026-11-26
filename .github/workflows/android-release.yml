@@ -1,0 +1,61 @@
+name: Pandora Signed Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  assemble-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Load signing secrets securely
+        env:
+          KEYSTORE_B64: ${{ secrets.PANDORA_KEYSTORE_BASE64 }}
+          PANDORA_KEY_ALIAS: ${{ secrets.PANDORA_KEY_ALIAS }}
+          PANDORA_KEY_PASSWORD: ${{ secrets.PANDORA_KEY_PASSWORD }}
+          PANDORA_STORE_PASSWORD: ${{ secrets.PANDORA_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_B64" || -z "$PANDORA_KEY_ALIAS" || -z "$PANDORA_KEY_PASSWORD" || -z "$PANDORA_STORE_PASSWORD" ]]; then
+            echo "::error::Configure the four PANDORA_* repository secrets before building a signed APK."
+            exit 1
+          fi
+          KEY_FILE="$RUNNER_TEMP/pandora-signing.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+          {
+            echo "PANDORA_KEYSTORE_FILE=$KEY_FILE"
+            echo "PANDORA_KEY_ALIAS=$PANDORA_KEY_ALIAS"
+            echo "PANDORA_KEY_PASSWORD=$PANDORA_KEY_PASSWORD"
+            echo "PANDORA_STORE_PASSWORD=$PANDORA_STORE_PASSWORD"
+          } >> "$GITHUB_ENV"
+      - name: Build and test signed release
+        run: gradle :app:testDebugUnitTest :app:assembleRelease --no-daemon --stacktrace
+      - name: Verify APK signature
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/release/app-release.apk
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pandora-signed-release
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
