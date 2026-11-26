@@ -578,25 +578,27 @@ class LocalExplorerActivity : ComponentActivity() {
 
 private data class LocalPending(val items: List<File>, val move: Boolean)
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LocalFileRow(
     file: File,
     checked: Boolean,
+    selectionMode: Boolean,
     onSelect: () -> Unit,
     onOpen: () -> Unit,
+    onLongClick: () -> Unit,
     onRename: () -> Unit,
     onDetails: () -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable { onOpen() }
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+        modifier = Modifier.fillMaxWidth().combinedClickable(
+            onClick = onOpen,
+            onLongClick = onLongClick
+        ).padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Checkbox(checked = checked, onCheckedChange = { onSelect() })
-        Icon(
-            if (file.isDirectory) Icons.Outlined.Folder else Icons.Outlined.InsertDriveFile,
-            contentDescription = null
-        )
+        if (selectionMode) Checkbox(checked = checked, onCheckedChange = { onSelect() })
+        FilePreview(file, 44.dp)
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -605,7 +607,5 @@ private fun LocalFileRow(
                 style = MaterialTheme.typography.labelSmall
             )
         }
-        TextButton(onClick = { onRename() }) { Text("✎") }
-        TextButton(onClick = { onDetails() }) { Text("⋮") }
     }
 }
