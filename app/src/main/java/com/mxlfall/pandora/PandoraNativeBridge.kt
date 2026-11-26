@@ -14,6 +14,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 /**
  * Backend of the offline Hatchable layout. Only root-relative paths are accepted.
@@ -25,6 +26,27 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
 
     private val mediaFiles = ConcurrentHashMap<String, File>()
+    private val workers = Executors.newSingleThreadExecutor()
+    @Volatile private var responder: ((String, String) -> Unit)? = null
+
+    internal fun setResponder(callback: (String, String) -> Unit) {
+        responder = callback
+    }
+
+    internal fun close() {
+        responder = null
+        workers.shutdownNow()
+        mediaFiles.clear()
+    }
+
+    @JavascriptInterface
+    fun submit(id: String, command: String, requestJson: String) {
+        if (!id.matches(Regex("[a-zA-Z0-9_-]{1,40}"))) return
+        workers.execute {
+            val answer = action(command, requestJson)
+            activity.runOnUiThread { responder?.invoke(id, answer) }
+        }
+    }
     private val trash by lazy { PandoraTrash(activity) }
     private val rootFiles: Map<String, File> by lazy {
         val found = linkedMapOf<String, File>()
@@ -143,7 +165,10 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val children = path.listFiles() ?: error("Não foi possível ler esta pasta.")
         val items = JSONArray()
         children.take(3000).forEach { file ->
-            items.put(JSONArray().put(file.name).put(fileType(file)))
+            items.put(JSONArray()
+                .put(file.name).put(fileType(file))
+                .put(if(file.isFile) file.length() else 0L)
+                .put(file.lastModified()))
         }
         JSONObject().put("ok", true)
             .put("items", items).put("truncated", children.size > 3000).toString()
