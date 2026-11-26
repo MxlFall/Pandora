@@ -48,7 +48,7 @@
       metadataCache.clear();
       if (onDone) onDone(response);
       else { toast(response.message || 'Operação concluída.'); render(); }
-      if (response.ok && current()?.kind==='gallery') requestMediaIndex();
+      if (response.ok && current()?.kind==='gallery') requestMediaIndex(true);
     });
     try {
       android.submit(id, command, JSON.stringify(payload));
@@ -199,34 +199,64 @@
   let mediaStatus='loading';
   let indexedMedia=[];
   let galleryRevision=0;
-  const originalGalleryMedia=galleryMedia;
+  let lastMediaScan=0;
+  let indexRequestPending=false;
+  let fullRefreshPending=false;
+  const MEDIA_REFRESH_AGE=3*60*1000;
   const originalGalleryHTML=galleryHTML;
-  function requestMediaIndex() {
-    if (mediaStatus==='loading' && galleryRevision>0) return;
-    mediaStatus='loading';
-    const id='gallery'+(++counter);
+  const normalizeMedia=(rows)=>rows.map(row=>{
+    const full=row[0];
+    if(!Array.isArray(full) || full.length<2) return null;
+    return {name:full.at(-1),type:row[1],path:full.slice(0,-1),
+      size:Number(row[2])||0,date:Number(row[3])||0,
+      thumbUrl:row[4]||'',created:null,modified:Number(row[3])||0};
+  }).filter(Boolean);
+  const galleryCache=new Map();
+  function applyMediaResponse(response){
+    if(!response.ok) {
+      if(!indexedMedia.length)mediaStatus='failed';
+      return;
+    }
+    indexedMedia=normalizeMedia(response.items||[]);
     galleryRevision++;
+    lastMediaScan=Date.now();
+    mediaStatus=response.partial?'partial':'ready';
+    galleryCache.clear();
+    if(current()?.kind==='gallery')render();
+  }
+  function requestFullMediaIndex(){
+    if(fullRefreshPending)return;
+    fullRefreshPending=true;
+    const id='galleryFull'+(++counter);
     callbacks.set(id,response=>{
-      if (!response.ok) {
-        mediaStatus='failed';
-        indexedMedia=[];
-      } else {
-        indexedMedia=response.items.map(row=>{
-          const full=row[0];
-          return {name:full.at(-1),type:row[1],path:full.slice(0,-1),
-            size:Number(row[2])||0,date:Number(row[3])||0,
-            thumbUrl:row[4]||'',created:null,modified:Number(row[3])||0};
-        });
-        mediaStatus='ready';
-      }
-      if(current()?.kind==='gallery') render();
+      fullRefreshPending=false;
+      applyMediaResponse(response);
+    });
+    try { android.submit(id,'mediaIndexFull','{}'); }
+    catch(e) { callbacks.delete(id);fullRefreshPending=false; }
+  }
+  function requestMediaIndex(force=false) {
+    // Never interrupt an album with a loading screen if older data exists.
+    if(indexRequestPending || fullRefreshPending)return;
+    if(force && indexedMedia.length) {
+      requestFullMediaIndex();
+      return;
+    }
+    if(!force && indexedMedia.length && Date.now()-lastMediaScan<MEDIA_REFRESH_AGE)return;
+    indexRequestPending=true;
+    if(!indexedMedia.length)mediaStatus='loading';
+    const id='gallery'+(++counter);
+    callbacks.set(id,response=>{
+      indexRequestPending=false;
+      applyMediaResponse(response);
+      if(response.ok&&response.partial)requestFullMediaIndex();
     });
     try { android.submit(id,'mediaIndex','{}'); }
-    catch(e) { callbacks.delete(id); mediaStatus='failed'; }
+    catch(e) { callbacks.delete(id);indexRequestPending=false;mediaStatus='failed'; }
   }
-  const galleryCache=new Map();
   galleryMedia=function(tab) {
-    if (mediaStatus!=='ready') return {media:[],albums:[],hierarchy:[]};
+    if (mediaStatus==='loading' || mediaStatus==='failed')
+      return {media:[],albums:[],hierarchy:[]};
     const filter=Array.isArray(tab.galleryFilter)?tab.galleryFilter:allGalleryFilters();
     const p=galleryPrefs(tab);
     const key=JSON.stringify([filter,p.hidden,galleryRevision]);
@@ -458,7 +488,7 @@
   window.pandoraAndroidRefresh = function() {
     dirCache.clear();
     metadataCache.clear();
-    if (current()?.kind==='gallery') requestMediaIndex();
+    if (current()?.kind==='gallery') requestMediaIndex(false);
     else render();
   };
   window.pandoraAndroidBack = function() {
