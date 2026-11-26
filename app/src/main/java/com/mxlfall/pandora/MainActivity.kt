@@ -41,6 +41,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,14 +55,20 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class Section(val name: String, val description: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+
+private data class PendingTransfer(val files: List<DocumentFile>, val move: Boolean)
 
 private val sections = listOf(
     Section("Arquivos", "Explorador local", Icons.Outlined.Folder),
@@ -90,7 +97,42 @@ class MainActivity : ComponentActivity() {
         var newFolderName by remember { mutableStateOf("") }
         var renameTarget by remember { mutableStateOf<DocumentFile?>(null) }
         var renameText by remember { mutableStateOf("") }
+
         var detailsTarget by remember { mutableStateOf<DocumentFile?>(null) }
+        var selectedUris by remember { mutableStateOf<Set<Uri>>(emptySet()) }
+        var pending by remember { mutableStateOf<PendingTransfer?>(null) }
+        var transferBusy by remember { mutableStateOf(false) }
+        var confirmMove by remember { mutableStateOf(false) }
+        val transferScope = rememberCoroutineScope()
+
+        fun toggle(uri: Uri) {
+            selectedUris = if (uri in selectedUris) selectedUris - uri else selectedUris + uri
+        }
+
+        fun paste() {
+            val clipboard = pending ?: return
+            val targetFolder = folderStack.lastOrNull() ?: return
+            if (transferBusy) return
+            transferBusy = true
+            val ancestry = folderStack.map { it.uri }.toSet()
+            transferScope.launch {
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        FileTransferEngine.execute(
+                            contentResolver, clipboard.files, targetFolder, clipboard.move, ancestry
+                        )
+                    }
+                    message = result.summary()
+                } catch (e: Exception) {
+                    message = e.message ?: "Falha inesperada ao transferir."
+                } finally {
+                    pending = null
+                    transferBusy = false
+                    revision++
+                }
+            }
+        }
+
 
         val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) {
@@ -103,6 +145,8 @@ class MainActivity : ComponentActivity() {
                     if (root != null) {
                         rootUri = uri
                         folderStack = listOf(root)
+                        selectedUris = emptySet()
+                        pending = null
                         message = null
                     } else message = "Não foi possível acessar essa pasta."
                 } catch (e: SecurityException) {
@@ -114,8 +158,11 @@ class MainActivity : ComponentActivity() {
         fun goBack() {
             if (screen == "explorer" && folderStack.size > 1) {
                 folderStack = folderStack.dropLast(1)
+                selectedUris = emptySet()
             } else {
                 screen = "home"
+                selectedUris = emptySet()
+                pending = null
             }
         }
         BackHandler(screen != "home") { goBack() }
@@ -193,6 +240,20 @@ class MainActivity : ComponentActivity() {
                     Text("Pode escrever: " + (if (target.canWrite()) "Sim" else "Não"))
                 } },
                 confirmButton = { TextButton(onClick = { detailsTarget = null }) { Text("Fechar") } }
+            )
+        }
+
+        if (confirmMove) {
+            AlertDialog(
+                onDismissRequest = { confirmMove = false },
+                title = { Text("Confirmar movimentação") },
+                text = { Text("O Pandora copia e verifica os arquivos antes de remover a origem. Faça o primeiro teste com arquivos descartáveis.") },
+                confirmButton = {
+                    TextButton(onClick = { confirmMove = false; paste() }) { Text("Mover") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmMove = false }) { Text("Cancelar") }
+                }
             )
         }
         Scaffold(
