@@ -116,7 +116,10 @@ class MainActivity : ComponentActivity() {
                         openInternal = {
                             openStorage(Environment.getExternalStorageDirectory())
                         },
-                        openSd = { openSdStorage() }
+                        openSd = { openSdStorage() },
+                        openTrash = {
+                            startActivity(Intent(this@MainActivity, TrashActivity::class.java))
+                        }
                     )
                 }
             }
@@ -196,7 +199,11 @@ private val homeModules = listOf(
 )
 
 @Composable
-private fun PandoraDashboard(openInternal: () -> Unit, openSd: () -> Unit) {
+private fun PandoraDashboard(
+    openInternal: () -> Unit,
+    openSd: () -> Unit,
+    openTrash: () -> Unit
+) {
     var notice by remember { mutableStateOf<String?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     if (notice != null) {
@@ -221,7 +228,9 @@ private fun PandoraDashboard(openInternal: () -> Unit, openSd: () -> Unit) {
                 ).forEach { (label, icon) ->
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.clickable { notice = label }.padding(4.dp)
+                        modifier = Modifier.clickable {
+                            if (label == "Lixeira") openTrash() else notice = label
+                        }.padding(4.dp)
                     ) {
                         Icon(icon, contentDescription = null)
                         Text(label, style = MaterialTheme.typography.labelSmall)
@@ -268,7 +277,11 @@ private fun PandoraDashboard(openInternal: () -> Unit, openSd: () -> Unit) {
                 items(homeModules) { item ->
                     Card(
                         modifier = Modifier.fillMaxWidth().aspectRatio(0.84f).clickable {
-                            if (item.available) openInternal() else notice = item.label
+                            when {
+                                item.available -> openInternal()
+                                item.label == "Lixeira" -> openTrash()
+                                else -> notice = item.label
+                            }
                         },
                         shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
