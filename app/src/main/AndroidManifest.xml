@@ -20,6 +20,7 @@
                 android:resource="@xml/file_paths" />
         </provider>
         <activity android:name=".LocalExplorerActivity" android:exported="false" />
+        <activity android:name=".PandoraWebActivity" android:exported="false" />
         <activity android:name=".TrashActivity" android:exported="false" />
         <activity
             android:name=".MainActivity"
