@@ -34,6 +34,15 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     private val mediaFiles = ConcurrentHashMap<String, File>()
     private val rpgSessionKeys = ConcurrentHashMap<String, String>()
+    private fun rpgKeyScope(file: File): String {
+        var parent = file.parentFile
+        while (parent != null) {
+            if (parent.name.equals("img", ignoreCase = true) && parent.parentFile != null)
+                return parent.parentFile.canonicalPath
+            parent = parent.parentFile
+        }
+        return file.parentFile?.canonicalPath ?: file.canonicalPath
+    }
     private fun registerThumbnail(
         file: File, modified: Long = file.lastModified(), size: Long = file.length()
     ): String {
@@ -296,7 +305,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         try {
             val ext = file.extension.lowercase()
             if (ext == "rpgmvp" || ext == "png_") {
-                val keyValue = rpgSessionKeys[file.canonicalPath] ?: return null
+                val keyValue = rpgSessionKeys[rpgKeyScope(file)]
                 return WebResourceResponse("image/png", null,
                     ByteArrayInputStream(PandoraRpgImage.thumbnail(file, keyValue)))
             }
@@ -339,9 +348,9 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 ByteArrayInputStream(PandoraPsdPreview.png(file, 3000))
             )
             if (ext == "rpgmvp" || ext == "png_") {
-                val keyValue = rpgSessionKeys[file.canonicalPath] ?: return null
+                val keyValue = rpgSessionKeys[rpgKeyScope(file)]
                 return WebResourceResponse("image/png", null,
-                    ByteArrayInputStream(PandoraRpgImage.decode(file, keyValue)))
+                    ByteArrayInputStream(PandoraRpgImage.open(file, keyValue)))
             }
             val mime = MimeTypeMap.getSingleton()
                 .getMimeTypeFromExtension(file.extension.lowercase())
@@ -434,13 +443,33 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     .put("completed", report.completed)
                     .put("message", report.summary()).toString()
             }
+            "rpgImagePrepare" -> {
+                val file = resolve(request.getJSONArray("path"))
+                require(file.extension.lowercase() in setOf("rpgmvp", "png_")) {
+                    "Formato inválido."
+                }
+                if (PandoraRpgImage.isPlainPng(file)) {
+                    success("Recurso PNG pronto para abrir.")
+                } else {
+                    val key = rpgSessionKeys[rpgKeyScope(file)]
+                    if (key != null && runCatching {
+                        PandoraRpgImage.decode(file, key)
+                    }.isSuccess) {
+                        success("Recurso autorizado pronto para abrir.")
+                    } else {
+                        JSONObject().put("ok", false).put("needsKey", true)
+                            .put("message", "Informe a chave do projeto uma vez para abrir estas imagens.")
+                            .toString()
+                    }
+                }
+            }
             "rpgImageKey" -> {
                 val file = resolve(request.getJSONArray("path"))
                 val keyValue = request.getString("key")
                 // Validate the actual resource before accepting the key.
                 PandoraRpgImage.decode(file, keyValue)
-                rpgSessionKeys[file.canonicalPath] = keyValue
-                success("Imagem RPG Maker autorizada para esta sessão.")
+                rpgSessionKeys[rpgKeyScope(file)] = keyValue
+                success("Chave autorizada para as imagens deste projeto durante a sessão.")
             }
             "archiveCreate" -> {
                 val inputs = selected(request)
