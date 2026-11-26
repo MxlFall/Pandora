@@ -36,6 +36,8 @@ import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
@@ -86,6 +88,9 @@ class MainActivity : ComponentActivity() {
         var revision by remember { mutableIntStateOf(0) }
         var createDialog by remember { mutableStateOf(false) }
         var newFolderName by remember { mutableStateOf("") }
+        var renameTarget by remember { mutableStateOf<DocumentFile?>(null) }
+        var renameText by remember { mutableStateOf("") }
+        var detailsTarget by remember { mutableStateOf<DocumentFile?>(null) }
 
         val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) {
@@ -153,6 +158,43 @@ class MainActivity : ComponentActivity() {
             )
         }
 
+        if (renameTarget != null) {
+            AlertDialog(
+                onDismissRequest = { renameTarget = null },
+                title = { Text("Renomear") },
+                text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it }, label = { Text("Novo nome") }, singleLine = true) },
+                confirmButton = { TextButton(onClick = {
+                    val target = renameTarget
+                    val parent = folderStack.lastOrNull()
+                    val name = renameText.trim()
+                    try {
+                        require(name.isNotEmpty() && '/' !in name && name != "." && name != "..") { "Nome inválido." }
+                        require(target != null && parent != null) { "Arquivo indisponível." }
+                        require(name == target.name || parent.findFile(name) == null) { "Esse nome já existe." }
+                        require(name == target.name || target.renameTo(name)) { "Falha ao renomear." }
+                        message = "Nome atualizado."
+                        revision++
+                    } catch (e: Exception) { message = e.message ?: "Falha ao renomear." }
+                    renameTarget = null
+                }) { Text("Salvar") } },
+                dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancelar") } }
+            )
+        }
+        if (detailsTarget != null) {
+            val target = detailsTarget!!
+            AlertDialog(
+                onDismissRequest = { detailsTarget = null },
+                title = { Text("Propriedades") },
+                text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Nome: " + (target.name ?: "Desconhecido"))
+                    Text("Tipo: " + (if (target.isDirectory) "Pasta" else (target.type ?: "Desconhecido")))
+                    if (target.isFile) Text("Tamanho: " + target.length() + " bytes")
+                    Text("Modificado: " + (if (target.lastModified() > 0L) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(target.lastModified())) else "Indisponível"))
+                    Text("Pode escrever: " + (if (target.canWrite()) "Sim" else "Não"))
+                } },
+                confirmButton = { TextButton(onClick = { detailsTarget = null }) { Text("Fechar") } }
+            )
+        }
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -267,7 +309,20 @@ class MainActivity : ComponentActivity() {
                                         contentDescription = null
                                     )
                                     Spacer(Modifier.width(16.dp))
-                                    Text(entry.name ?: "Arquivo sem nome", maxLines = 2)
+                                    Text(entry.name ?: "Arquivo sem nome", maxLines = 2, modifier = Modifier.weight(1f))
+                                    var menuExpanded by remember { mutableStateOf(false) }
+                                    TextButton(onClick = { menuExpanded = true }) { Text("⋮") }
+                                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                        DropdownMenuItem(text = { Text("Renomear") }, onClick = {
+                                            menuExpanded = false
+                                            renameTarget = entry
+                                            renameText = entry.name ?: ""
+                                        })
+                                        DropdownMenuItem(text = { Text("Propriedades") }, onClick = {
+                                            menuExpanded = false
+                                            detailsTarget = entry
+                                        })
+                                    }
                                 }
                             }
                         }
