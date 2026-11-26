@@ -20,7 +20,10 @@
                 android:resource="@xml/file_paths" />
         </provider>
         <activity android:name=".LocalExplorerActivity" android:exported="false" />
-        <activity android:name=".PandoraWebActivity" android:exported="true">
+        <activity android:name=".PandoraWebActivity" android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

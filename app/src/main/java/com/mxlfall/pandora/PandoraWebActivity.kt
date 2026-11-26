@@ -1,5 +1,9 @@
 package com.mxlfall.pandora
 
+import android.app.PictureInPictureParams
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.util.Rational
 import android.content.pm.ApplicationInfo
 import android.content.Intent
 import android.Manifest
@@ -232,12 +236,41 @@ class PandoraWebActivity : ComponentActivity() {
         })
     }
 
+    internal fun rotateVideoScreen() {
+        requestedOrientation = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+
+    internal fun resetVideoScreen() {
+        if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+
+    internal fun enterVideoPip(width: Int, height: Int) {
+        val success = runCatching {
+            if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) false
+            else {
+                val ratio = if (width > 0 && height > 0) (width.toDouble() / height).coerceIn(1.0 / 2.39, 2.39) else 16.0 / 9.0
+                enterPictureInPictureMode(PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational((ratio * 10000).toInt(), 10000)).build())
+            }
+        }.getOrDefault(false)
+        if (!success && ::webView.isInitialized)
+            webView.evaluateJavascript("window.PandoraVideoPipFailed && window.PandoraVideoPipFailed()", null)
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (::webView.isInitialized) webView.evaluateJavascript(
+            "window.PandoraVideoPipChanged && window.PandoraVideoPipChanged(" + isInPictureInPictureMode + ")", null)
+    }
+
     override fun onResume() {
         super.onResume()
         if (::webView.isInitialized) {
             if (hasStorageAccess() != storageGranted) updateStoragePermission()
             else if (storageGranted) webView.evaluateJavascript(
-                "typeof pandoraAndroidRefresh === 'function' ? pandoraAndroidRefresh() : null",
+                "typeof pandoraAndroidRefresh === 'function' && !videoViewerState ? pandoraAndroidRefresh() : null",
                 null
             )
             if (!storageGranted && !permissionDialogOpen) updateStoragePermission()

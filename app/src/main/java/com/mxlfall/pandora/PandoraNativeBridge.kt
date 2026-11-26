@@ -75,6 +75,17 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
 
     @JavascriptInterface
+    fun rotateVideoScreen() { activity.runOnUiThread { (activity as? PandoraWebActivity)?.rotateVideoScreen() } }
+
+    @JavascriptInterface
+    fun resetVideoScreen() { activity.runOnUiThread { (activity as? PandoraWebActivity)?.resetVideoScreen() } }
+
+    @JavascriptInterface
+    fun enterVideoPip(width: Int, height: Int) {
+        activity.runOnUiThread { (activity as? PandoraWebActivity)?.enterVideoPip(width, height) }
+    }
+
+    @JavascriptInterface
     fun appVersion(): String = runCatching {
         activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: ""
     }.getOrDefault("")

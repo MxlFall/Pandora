@@ -171,6 +171,9 @@
   window.PandoraFullImageSource = (file) => isNativeFolder(file.path)
     ? (android.mediaUrl(JSON.stringify(filePath(file.path,file.name))) || '')
     : browserPreview(file);
+  window.PandoraVideoRotate = () => android.rotateVideoScreen();
+  window.PandoraVideoResetRotation = () => android.resetVideoScreen();
+  window.PandoraVideoPip = (width,height) => android.enterVideoPip(width,height);
   window.PandoraVideoSource = (file) => isNativeFolder(file.path)
     ? (android.mediaUrl(JSON.stringify(filePath(file.path,file.name))) || '') : '';
 

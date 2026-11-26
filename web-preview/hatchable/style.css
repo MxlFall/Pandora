@@ -458,3 +458,22 @@
 .gallery-selected .gallery-cover{outline:2px solid #dfbd85;outline-offset:-2px}
 .gallery-selected .gallery-select-mark{background:#6d5036}
 #gallerySelectionBottom button{font-size:12px}
+
+/* v0.13.2 — overlay only, identical video geometry with or without controls. */
+.video-stage{position:absolute;inset:0;flex:none}
+.video-header{position:absolute;inset:0 0 auto;z-index:2;background:transparent;border:0;min-height:42px;padding:3px 5px}
+.video-header #videoViewerName{color:#f0dfbf;text-shadow:0 1px 3px #000,0 0 4px #000;font-size:12px;max-height:38px}
+.video-header .icon-button,.vp-transport .icon-button{background:#241e19a8;border-radius:50%;color:#f0dfbf}
+.video-header .icon-button{flex:0 0 34px}
+.video-navigation{position:absolute;inset:auto 0 0;z-index:2;background:transparent;border:0;padding:4px 8px max(5px,env(safe-area-inset-bottom));gap:3px}
+.vp-timeline span,.vp-count{color:#f0dfbf;text-shadow:0 1px 3px #000,0 0 4px #000}
+.vp-timeline input{filter:drop-shadow(0 1px 2px #0008)}
+.vp-transport{gap:4px;justify-content:center}
+.vp-transport .icon-button{flex:0 1 40px;width:38px;min-width:0;aspect-ratio:1}
+.vp-transport #videoToggle{flex-basis:44px}
+.vp-menu-outside{position:absolute;inset:0;z-index:3;background:transparent;touch-action:none}
+.vp-panel{z-index:4;top:44px}
+.vp-retry{position:absolute;left:50%;top:calc(50% + 34px);transform:translateX(-50%);z-index:2;color:var(--ink);background:var(--card);border:1px solid var(--line);padding:7px 12px;border-radius:7px;font:12px Arial,sans-serif}
+.vp-pip .vp-chrome,.vp-pip .vp-panel,.vp-pip .vp-unlock,.vp-pip .vp-retry,.vp-pip .vp-menu-outside{display:none!important}
+#app:has(.video-viewer:not(.hidden)){min-height:0;max-width:none}
+@media(max-width:340px){.video-header .icon-button{flex-basis:29px;width:29px;height:32px}.video-header .icon-button .p-icon{width:18px;height:18px}}
