@@ -134,11 +134,13 @@ class MainActivity : ComponentActivity() {
         val removable = getExternalFilesDirs(null).drop(1).firstNotNullOfOrNull { dir ->
             dir?.absolutePath?.substringBefore("/Android/")?.let { File(it) }
         }
-        if (removable != null && removable.exists() && removable.canRead()) openStorage(removable)
-        else startActivity(
-            Intent(this, LocalExplorerActivity::class.java)
-                .putExtra(LocalExplorerActivity.EXTRA_SHOW_STORAGE_ROOTS, true)
-        )
+        if (removable != null && removable.exists() && removable.canRead()) {
+            openStorage(removable)
+        } else {
+            android.widget.Toast.makeText(
+                this, "Cartão SD não disponível ou sem permissão de leitura.", android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
     }
 }
 
