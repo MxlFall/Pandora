@@ -33,6 +33,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
 
     private val mediaFiles = ConcurrentHashMap<String, File>()
+    private fun registerThumbnail(file: File): String {
+        val key = UUID.nameUUIDFromBytes(
+            (file.absolutePath + ":" + file.lastModified() + ":" + file.length())
+                .toByteArray(Charsets.UTF_8)
+        ).toString()
+        mediaFiles[key] = file
+        return "$ORIGIN/thumb/$key"
+    }
     private val thumbnails = object : LruCache<String, ByteArray>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
@@ -174,7 +182,10 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             items.put(JSONArray()
                 .put(file.name).put(fileType(file))
                 .put(if(file.isFile) file.length() else 0L)
-                .put(file.lastModified()))
+                .put(file.lastModified())
+                .put(if (file.isFile && (file.extension.lowercase() in imageExtensions ||
+                        file.extension.lowercase() in videoExtensions))
+                    registerThumbnail(file) else JSONObject.NULL))
         }
         JSONObject().put("ok", true)
             .put("items", items).put("truncated", children.size > 3000).toString()
@@ -240,12 +251,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         require(file.isFile && file.canRead() &&
             (file.extension.lowercase() in imageExtensions ||
                 file.extension.lowercase() in videoExtensions)) { "Miniatura não disponível." }
-        val key = UUID.nameUUIDFromBytes(
-            (file.canonicalPath + ":" + file.lastModified() + ":" + file.length())
-                .toByteArray(Charsets.UTF_8)
-        ).toString()
-        mediaFiles[key] = file
-        "$ORIGIN/thumb/$key"
+        registerThumbnail(file)
     } catch (_: Exception) { "" }
 
     private fun mediaAllowed(file: File): Boolean =
@@ -329,7 +335,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     fun action(command: String, requestJson: String): String = try {
         val request = JSONObject(requestJson)
         when (command) {
-            "mediaIndex" -> PandoraMediaIndex.query(activity, rootFiles)
+            "mediaIndex" -> PandoraMediaIndex.query(activity, rootFiles, ::registerThumbnail)
             "create" -> {
                 val folder = resolve(request.getJSONArray("folder"))
                 require(folder.isDirectory && folder.canWrite()) { "Pasta sem permissão para escrita." }
