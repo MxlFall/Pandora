@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.FileObserver
 import android.os.Environment
 import android.provider.Settings
 import android.text.format.Formatter
@@ -20,6 +21,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,6 +83,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -88,6 +91,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.window.Popup
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -108,6 +113,11 @@ import java.util.Date
  * Nunca abre uma página intermediária de dispositivos: a Home escolhe a raiz.
  */
 class LocalExplorerActivity : ComponentActivity() {
+    private var foregroundRevision by mutableIntStateOf(0)
+    override fun onResume() {
+        super.onResume()
+        foregroundRevision++
+    }
     companion object {
         const val EXTRA_ROOT = "storageRoot"
     }
@@ -132,7 +142,11 @@ class LocalExplorerActivity : ComponentActivity() {
         }
         val settings = remember { ExplorerSettings(this@LocalExplorerActivity) }
         var allowed by remember { mutableStateOf(canManageFiles()) }
-        var current by remember { mutableStateOf(initialRoot) }
+        var tabs by remember { mutableStateOf(listOf(ExplorerWindowTab(0, initialRoot, initialRoot))) }
+        var activeTabId by remember { mutableIntStateOf(0) }
+        var nextTabId by remember { mutableIntStateOf(1) }
+        val activeWindow = tabs.first { it.id == activeTabId }
+        val current = activeWindow.folder
         var files by remember { mutableStateOf<List<File>>(emptyList()) }
         var refresh by remember { mutableIntStateOf(0) }
         var options by remember { mutableStateOf(settings.load(initialRoot)) }
@@ -150,7 +164,13 @@ class LocalExplorerActivity : ComponentActivity() {
         var dialog by remember { mutableStateOf<String?>(null) }
         var inputName by remember { mutableStateOf("") }
         var target by remember { mutableStateOf<File?>(null) }
-        var infoTarget by remember { mutableStateOf<File?>(null) }
+        var infoTargets by remember { mutableStateOf<List<File>>(emptyList()) }
+        var trashCandidates by remember { mutableStateOf<List<File>>(emptyList()) }
+        var batchFiles by remember { mutableStateOf<List<File>>(emptyList()) }
+        var batchMode by remember { mutableStateOf(RenameMode.NAME_NUMBER) }
+        var batchText by remember { mutableStateOf("Arquivo") }
+        var batchStart by remember { mutableStateOf("1") }
+        val trash = remember { PandoraTrash(this@LocalExplorerActivity) }
         var notice by remember { mutableStateOf<String?>(null) }
         val scope = rememberCoroutineScope()
 
@@ -178,6 +198,42 @@ class LocalExplorerActivity : ComponentActivity() {
             }
         }
 
+        fun navigateTo(folder: File) {
+            tabs = tabs.map { if (it.id == activeTabId) it.copy(folder = folder) else it }
+        }
+
+        fun openTab(folder: File = current, root: File = activeWindow.root) {
+            if (tabs.size >= 8) {
+                notice = "Limite de oito janelas abertas."
+                return
+            }
+            val id = nextTabId++
+            tabs = tabs + ExplorerWindowTab(id, root, folder)
+            activeTabId = id
+            selected = emptySet()
+            selectionMode = false
+        }
+
+        fun closeTab(id: Int) {
+            if (tabs.size == 1) {
+                finish()
+                return
+            }
+            val remaining = tabs.filterNot { it.id == id }
+            tabs = remaining
+            if (activeTabId == id) activeTabId = remaining.last().id
+            selected = emptySet()
+            selectionMode = false
+        }
+
+        fun switchTab(id: Int) {
+            if (tabs.any { it.id == id }) {
+                activeTabId = id
+                selected = emptySet()
+                selectionMode = false
+            }
+        }
+
         fun saveOptions(next: ExplorerOptions) {
             options = next
             settings.save(current, next)
@@ -189,25 +245,40 @@ class LocalExplorerActivity : ComponentActivity() {
                 dialog != null -> dialog = null
                 searchMode -> { searchMode = false; searchTerm = "" }
                 selectionMode -> { selectionMode = false; selected = emptySet() }
-                current.absolutePath == initialRoot.absolutePath -> finish()
-                else -> current = current.parentFile?.takeIf {
-                    it.absolutePath.startsWith(initialRoot.absolutePath)
-                } ?: initialRoot
+                current.absolutePath == activeWindow.root.absolutePath -> finish()
+                else -> navigateTo(current.parentFile?.takeIf {
+                    it.absolutePath.startsWith(activeWindow.root.absolutePath + File.separator)
+                        || it.absolutePath == activeWindow.root.absolutePath
+                } ?: activeWindow.root)
             }
         }
         BackHandler { goBack() }
 
-        LaunchedEffect(current.absolutePath) {
+        LaunchedEffect(activeTabId, current.absolutePath) {
             options = settings.load(current)
             selectionMode = false
             selected = emptySet()
             searchMode = false
             searchTerm = ""
         }
-        LaunchedEffect(current.absolutePath, refresh, allowed) {
+        LaunchedEffect(activeTabId, current.absolutePath, refresh, allowed, foregroundRevision) {
             files = if (allowed) withContext(Dispatchers.IO) {
                 current.listFiles()?.toList() ?: emptyList()
             } else emptyList()
+        }
+
+        DisposableEffect(activeTabId, current.absolutePath, allowed) {
+            val observer = if (allowed && current.isDirectory) {
+                object : FileObserver(
+                    current.absolutePath,
+                    CREATE or DELETE or MOVED_TO or MOVED_FROM or CLOSE_WRITE
+                ) {
+                    override fun onEvent(event: Int, path: String?) {
+                        runOnUiThread { refresh++ }
+                    }
+                }.also { it.startWatching() }
+            } else null
+            onDispose { observer?.stopWatching() }
         }
 
         val visible = remember(files, options, searchTerm) {
@@ -496,9 +567,9 @@ class LocalExplorerActivity : ComponentActivity() {
                                 part,
                                 modifier = Modifier.clickable {
                                     if (candidate.absolutePath.startsWith(initialRoot.absolutePath)) {
-                                        current = candidate
+                                        navigateTo(candidate)
                                     } else if (candidate.absolutePath == initialRoot.absolutePath) {
-                                        current = initialRoot
+                                        navigateTo(activeWindow.root)
                                     }
                                 },
                                 maxLines = 1,
@@ -636,7 +707,7 @@ class LocalExplorerActivity : ComponentActivity() {
                                                     selected - file.absolutePath
                                                 } else selected + file.absolutePath
                                             } else if (file.isDirectory) {
-                                                current = file
+                                                navigateTo(file)
                                             } else openFile(file) { notice = it }
                                         },
                                         onLongClick = {
@@ -679,7 +750,7 @@ class LocalExplorerActivity : ComponentActivity() {
                                                 selected = if (file.absolutePath in selected) {
                                                     selected - file.absolutePath
                                                 } else selected + file.absolutePath
-                                            } else if (file.isDirectory) current = file
+                                            } else if (file.isDirectory) navigateTo(file)
                                             else openFile(file) { notice = it }
                                         },
                                         onLongClick = {
