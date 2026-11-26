@@ -36,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.window.Popup
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -121,10 +123,6 @@ class TrashActivity : ComponentActivity() {
                     modifier = Modifier.padding(horizontal = 16.dp),
                     style = MaterialTheme.typography.bodySmall
                 )
-                if (status != null) {
-                    Text(status ?: "", modifier = Modifier.padding(12.dp))
-                    TextButton(onClick = { status = null }) { Text("Fechar") }
-                }
                 if (entries.isEmpty()) {
                     Text("A lixeira está vazia.", modifier = Modifier.padding(16.dp))
                 } else {
@@ -164,6 +162,11 @@ class TrashActivity : ComponentActivity() {
                         }
                     }
                 }
+            }
+        }
+        if (status != null) {
+            Popup(alignment = Alignment.Center) {
+                CenterNotice(status, onExpired = { status = null })
             }
         }
     }
