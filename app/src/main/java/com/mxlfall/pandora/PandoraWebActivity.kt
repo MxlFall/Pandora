@@ -14,6 +14,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.ComponentActivity
 import androidx.webkit.WebViewAssetLoader
 import java.io.ByteArrayInputStream
+import org.json.JSONObject
 
 /**
  * Hatchable's exact offline layout inside Android. The UI is local, and storage
@@ -94,6 +95,14 @@ class PandoraWebActivity : ComponentActivity() {
             addJavascriptInterface(bridge, "PandoraAndroid")
             loadUrl(PandoraNativeBridge.ORIGIN + "/pandora/index.html")
         }
+        bridge.setResponder { id, response ->
+            if (::webView.isInitialized) {
+                webView.evaluateJavascript(
+                    "window.PandoraNativeResult && window.PandoraNativeResult(" +
+                        JSONObject.quote(id) + "," + JSONObject.quote(response) + ")", null
+                )
+            }
+        }
         if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             WebView.setWebContentsDebuggingEnabled(true)
         }
@@ -126,6 +135,7 @@ class PandoraWebActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (::webView.isInitialized) {
+            bridge.close()
             webView.removeJavascriptInterface("PandoraAndroid")
             webView.stopLoading()
             webView.destroy()
