@@ -416,10 +416,6 @@
 
   const originalCommand = command;
   command = function(action) {
-    if (action==='nativeclassic') {
-      perform('classic',{path:current().path.length?current().path:[...roots.map(r=>r.name).slice(0,1)]},()=>{hideMenu()});
-      return;
-    }
     if (action==='openas' || action==='install' || action==='openarchive') {
       const t=current(),name=selectedNames(t)[0];
       if (!name) return;
@@ -431,16 +427,6 @@
     }
     return originalCommand(action);
   };
-  const originalMainMenu=mainMenu;
-  mainMenu = function() {
-    originalMainMenu();
-    if (rootNames.size) {
-      const menu=$('menu');
-      menu.insertAdjacentHTML('beforeend',
-        '<button class="submenu-row" data-menu="nativeclassic">'+iconLabel('folder','Explorador clássico')+'</button>');
-    }
-  };
-
   galleryCapture = function(file) {
     if (file) {
       openStandaloneImage(file);
