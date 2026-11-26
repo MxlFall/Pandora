@@ -13,7 +13,11 @@ import java.io.File
 internal object PandoraMediaIndex {
     private const val MAX_RESULTS = 12000
 
-    fun query(context: Context, roots: Map<String, File>): String {
+    fun query(
+        context: Context,
+        roots: Map<String, File>,
+        registerThumbnail: (File) -> String
+    ): String {
         val response = JSONObject()
         val items = JSONArray()
         val locations = roots.map { (name, directory) -> name to directory.canonicalPath }
@@ -61,7 +65,8 @@ internal object PandoraMediaIndex {
                     .put(path)
                     .put(kind)
                     .put(cursor.getLong(sizeIndex).coerceAtLeast(0L))
-                    .put(cursor.getLong(dateIndex).coerceAtLeast(0L) * 1000L))
+                    .put(cursor.getLong(dateIndex).coerceAtLeast(0L) * 1000L)
+                    .put(registerThumbnail(file)))
             }
         }
         return response.put("ok", true)
