@@ -241,6 +241,11 @@ function galleryPreview(f){
  if(file&&f.type==='image'){if(!galleryObjectURLs.has(key))galleryObjectURLs.set(key,URL.createObjectURL(file));return galleryObjectURLs.get(key)}
  return f.type==='image'?sampleImage(f.name):''
 }
+window.PandoraFilePreview = function(file, tab) {
+ if(!['image','video'].includes(file.type))return iconFor(file.type);
+ const src=galleryPreview({...file,path:[...tab.path]});
+ return src?'<span class="file-media-thumb"><img loading="lazy" src="'+esc(src)+'" alt="">'+(file.type==='video'?'<span class="gallery-video-badge">'+icon('play')+'</span>':'')+'</span>':iconFor(file.type)
+};
 function galleryCover(f){const src=galleryPreview(f);return (src?'<img src="'+esc(src)+'" alt="" loading="lazy">':icon(f?.type==='video'?'video':f?'image':'folder'))+(f?.type==='video'?'<span class="gallery-video-badge">'+icon('play')+'</span>':'')}
 function galleryHTML(t,query=''){
  const p=galleryPrefs(t),data=galleryMedia(t),flat=Boolean(t.galleryFlat),q=searchKey(query),inAlbum=t.path.length>0;
