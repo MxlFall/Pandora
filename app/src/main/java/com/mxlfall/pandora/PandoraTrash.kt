@@ -59,19 +59,19 @@ internal class PandoraTrash(context: Context) {
                 val stored = File(slot, source.name)
                 val original = source.absolutePath
                 try {
-                    if (!source.renameTo(stored)) {
+                    val moved = source.renameTo(stored)
+                    val sourceWasRemoved = if (moved) true else {
                         val copy = LocalFileOperations.transfer(listOf(source), slot, false)
                         require(copy.completed == 1) {
                             copy.errors.firstOrNull() ?: "Não foi possível copiar para a lixeira."
                         }
-                        // The verified copy is retained even if deleting the source partly fails.
-                        require(source.deleteRecursively()) {
-                            "A cópia está protegida na lixeira, mas parte da origem ainda permanece."
-                        }
+                        // Verified copy remains available even if deleting source fails.
+                        source.deleteRecursively()
                     }
                     val record = TrashEntry(id, source.name, original, stored.absolutePath, System.currentTimeMillis())
                     writeIndex(list() + record)
-                    done++
+                    if (sourceWasRemoved) done++
+                    else errors.add(source.name + ": cópia registrada na lixeira, mas a origem não pôde ser totalmente removida.")
                 } catch (e: Exception) {
                     // Never remove a completed copy if something failed after the source was removed.
                     if (source.exists() && stored.exists()) {
