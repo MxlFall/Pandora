@@ -1,0 +1,336 @@
+package com.mxlfall.pandora
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Environment
+import android.os.StatFs
+import android.webkit.JavascriptInterface
+import android.webkit.MimeTypeMap
+import android.webkit.WebResourceResponse
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Backend of the offline Hatchable layout. Only root-relative paths are accepted.
+ * It is deliberately NEVER available to arbitrary external web pages.
+ */
+internal class PandoraNativeBridge(private val activity: ComponentActivityWithWeb) {
+    companion object {
+        const val ORIGIN = "https://appassets.androidplatform.net"
+    }
+
+    private val mediaFiles = ConcurrentHashMap<String, File>()
+    private val trash by lazy { PandoraTrash(activity) }
+    private val rootFiles: Map<String, File> by lazy {
+        val found = linkedMapOf<String, File>()
+        val internal = Environment.getExternalStorageDirectory()
+        if (internal.isDirectory && internal.canRead()) found["Armazenamento interno"] = internal
+        val others = activity.getExternalFilesDirs(null).drop(1)
+            .mapNotNull { it?.absolutePath?.substringBefore("/Android/")?.let(::File) }
+            .distinctBy { it.absolutePath }
+            .filter { it.isDirectory && it.canRead() }
+        if (others.isNotEmpty()) found["Cartão SD"] = others.first()
+        if (others.size > 1) found["Pendrive USB"] = others[1]
+        found
+    }
+    private val imageExtensions = setOf(
+        "jpg", "jpeg", "jpe", "png", "webp", "gif", "bmp", "heic", "heif", "avif", "apng"
+    )
+    private val videoExtensions = setOf("mp4", "mkv", "mov", "webm", "avi", "3gp", "m4v")
+    private val audioExtensions = setOf("mp3", "m4a", "flac", "wav", "ogg", "opus", "aac", "wma")
+    private val archiveExtensions = setOf("zip", "rar", "7z", "tar", "gz", "cbr", "cbz", "cb7")
+    private val documentExtensions = setOf(
+        "pdf", "txt", "doc", "docx", "epub", "md", "csv", "xls", "xlsx", "ppt", "pptx",
+        "html", "json", "xml", "yaml", "yml", "js", "css", "kt", "java", "py", "log", "rtf"
+    )
+
+    private fun fileType(file: File): String {
+        if (file.isDirectory) return "folder"
+        return when (file.extension.lowercase()) {
+            in imageExtensions -> "image"
+            in videoExtensions -> "video"
+            in audioExtensions -> "audio"
+            in archiveExtensions -> "archive"
+            in documentExtensions -> "doc"
+            "apk" -> "app"
+            else -> "file"
+        }
+    }
+
+    private fun checkName(value: String): String {
+        require(value.isNotEmpty() && value != "." && value != ".." &&
+            value.length <= 255 && '/' !in value && '\\' !in value &&
+            '\u0000' !in value && '\n' !in value && '\r' !in value) { "Nome inválido." }
+        return value
+    }
+
+    internal fun resolve(parts: JSONArray): File {
+        require(parts.length() in 1..64) { "Localização inválida." }
+        val alias = parts.getString(0)
+        val root = rootFiles[alias] ?: error("Armazenamento não disponível: $alias")
+        val rootPath = root.canonicalPath
+        var path = root
+        for (i in 1 until parts.length()) {
+            path = File(path, checkName(parts.getString(i)))
+            val canonical = path.canonicalPath
+            require(canonical.startsWith(rootPath + File.separator)) {
+                "Tentativa de acesso fora do armazenamento autorizado."
+            }
+        }
+        return path
+    }
+
+    private fun selected(request: JSONObject): List<File> {
+        val folder = resolve(request.getJSONArray("folder"))
+        require(folder.isDirectory) { "Pasta de origem indisponível." }
+        val names = request.getJSONArray("names")
+        require(names.length() in 1..10000) { "Seleção inválida." }
+        val files = (0 until names.length()).map { index ->
+            val name = checkName(names.getString(index))
+            val file = File(folder, name)
+            require(file.canonicalPath.startsWith(folder.canonicalPath + File.separator)) {
+                "Caminho inválido."
+            }
+            require(file.exists()) { "Arquivo não encontrado: $name" }
+            file
+        }
+        require(files.distinctBy { it.canonicalPath }.size == files.size) {
+            "Seleção contém itens repetidos."
+        }
+        return files
+    }
+
+    private fun success(message: String): String =
+        JSONObject().put("ok", true).put("message", message).toString()
+
+    private fun error(t: Throwable): String =
+        JSONObject().put("ok", false).put("message", t.message ?: "Operação não permitida.").toString()
+
+    @JavascriptInterface
+    fun roots(): String = try {
+        val list = JSONArray()
+        rootFiles.forEach { (alias, folder) ->
+            val stat = StatFs(folder.absolutePath)
+            val bytes = stat.totalBytes.coerceAtLeast(0L)
+            val remaining = stat.availableBytes.coerceIn(0L, bytes)
+            list.put(JSONObject()
+                .put("name", alias)
+                .put("label", when(alias) {
+                    "Armazenamento interno" -> "Armazenamento Interno"
+                    "Cartão SD" -> "Cartão SD"
+                    else -> alias
+                })
+                .put("icon", when(alias) {
+                    "Cartão SD" -> "sd"
+                    "Pendrive USB" -> "usb"
+                    else -> "storage"
+                })
+                .put("total", bytes.toDouble() / 1e9)
+                .put("free", remaining.toDouble() / 1e9))
+        }
+        JSONObject().put("ok", true).put("roots", list).toString()
+    } catch (t: Exception) { error(t) }
+
+    @JavascriptInterface
+    fun listDirectory(pathJson: String): String = try {
+        val path = resolve(JSONArray(pathJson))
+        require(path.isDirectory && path.canRead()) { "Pasta inacessível." }
+        val children = path.listFiles() ?: error("Não foi possível ler esta pasta.")
+        val items = JSONArray()
+        children.take(3000).forEach { file ->
+            items.put(JSONArray().put(file.name).put(fileType(file)))
+        }
+        JSONObject().put("ok", true)
+            .put("items", items).put("truncated", children.size > 3000).toString()
+    } catch (t: Exception) { error(t) }
+
+    @JavascriptInterface
+    fun metadata(pathJson: String): String = try {
+        val file = resolve(JSONArray(pathJson))
+        require(file.exists() && file.canRead()) { "Arquivo inacessível." }
+        JSONObject().put("ok", true)
+            .put("name", file.name)
+            .put("type", fileType(file))
+            .put("size", if(file.isFile) file.length() else 0L)
+            .put("created", JSONObject.NULL)
+            .put("modified", file.lastModified())
+            .put("readable", file.canRead())
+            .put("writable", file.canWrite())
+            .toString()
+    } catch (t: Exception) { error(t) }
+
+    @JavascriptInterface
+    fun properties(pathsJson: String): String = try {
+        val json = JSONArray(pathsJson)
+        require(json.length() in 1..10000) { "Seleção inválida." }
+        val files = (0 until json.length()).map { resolve(json.getJSONArray(it)) }
+        val stats = FileStatistics.calculate(files)
+        JSONObject().put("ok", true)
+            .put("bytes", stats.bytes).put("folders", stats.folders)
+            .put("files", stats.files).put("inaccessible", stats.inaccessible)
+            .put("truncated", stats.truncated).toString()
+    } catch (t: Exception) { error(t) }
+
+    @JavascriptInterface
+    fun trashList(): String = try {
+        val entries = JSONArray()
+        trash.list().forEach { entry ->
+            entries.put(JSONObject()
+                .put("id", entry.id).put("name", entry.name)
+                .put("type", fileType(File(entry.storedPath)))
+                .put("date", entry.deletedAt))
+        }
+        JSONObject().put("ok", true).put("entries", entries).toString()
+    } catch (t: Exception) { error(t) }
+
+    @JavascriptInterface
+    fun mediaUrl(pathJson: String): String = try {
+        val file = resolve(JSONArray(pathJson))
+        require(file.isFile && file.canRead() && file.extension.lowercase() in imageExtensions) {
+            "Prévia de mídia indisponível."
+        }
+        val key = UUID.nameUUIDFromBytes(
+            (file.canonicalPath + ":" + file.lastModified()).toByteArray(Charsets.UTF_8)
+        ).toString()
+        mediaFiles[key] = file
+        "$ORIGIN/media/$key"
+    } catch (_: Exception) { "" }
+
+    internal fun mediaResponse(key: String): WebResourceResponse? {
+        val file = mediaFiles[key] ?: return null
+        if (!file.isFile || !file.canRead() || file.extension.lowercase() !in imageExtensions) return null
+        return try {
+            val mime = MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(file.extension.lowercase()) ?: "image/jpeg"
+            WebResourceResponse(mime, null, file.inputStream())
+        } catch (_: Exception) { null }
+    }
+
+    @JavascriptInterface
+    fun action(command: String, requestJson: String): String = try {
+        val request = JSONObject(requestJson)
+        when (command) {
+            "create" -> {
+                val folder = resolve(request.getJSONArray("folder"))
+                require(folder.isDirectory && folder.canWrite()) { "Pasta sem permissão para escrita." }
+                val name = checkName(request.getString("name"))
+                val file = File(folder, name)
+                require(!file.exists()) { "Já existe um item com esse nome." }
+                val kind = request.getString("kind")
+                val created = when(kind) {
+                    "folder" -> file.mkdir()
+                    "text", "file" -> file.createNewFile()
+                    else -> error("Tipo de criação não permitido.")
+                }
+                require(created) { "Não foi possível criar o item." }
+                if (kind == "text" && request.has("content")) {
+                    val content = request.getString("content")
+                    require(content.length <= 1024 * 1024) { "Texto muito grande." }
+                    file.writeText(content)
+                }
+                success("Criado: $name")
+            }
+            "rename" -> {
+                val folder = resolve(request.getJSONArray("folder"))
+                val changes = request.getJSONArray("changes")
+                require(changes.length() in 1..5000) { "Quantidade de alterações inválida." }
+                val plan = (0 until changes.length()).map { i ->
+                    val change = changes.getJSONObject(i)
+                    val original = File(folder, checkName(change.getString("old")))
+                    val target = File(folder, checkName(change.getString("name")))
+                    require(original.exists()) { "Arquivo original não encontrado." }
+                    RenamePlan(original, target)
+                }
+                success(BatchRename.apply(plan))
+            }
+            "transfer" -> {
+                val sources = selected(request)
+                val destination = resolve(request.getJSONArray("destination"))
+                val move = request.optBoolean("move", false)
+                val report = LocalFileOperations.transfer(sources, destination, move)
+                JSONObject().put("ok", report.errors.isEmpty())
+                    .put("completed", report.completed)
+                    .put("message", report.summary()).toString()
+            }
+            "trash" -> {
+                val report = trash.moveToTrash(selected(request))
+                JSONObject().put("ok", report.failures.isEmpty())
+                    .put("completed", report.succeeded)
+                    .put("message", report.summary("movido(s) para a lixeira")).toString()
+            }
+            "restore", "erase" -> {
+                val id = request.getString("id")
+                val entry = trash.list().firstOrNull { it.id == id }
+                    ?: error("Item não encontrado na lixeira.")
+                success(if (command == "restore") trash.restore(entry) else trash.eraseForever(entry))
+            }
+            "open" -> {
+                val file = resolve(request.getJSONArray("path"))
+                require(file.isFile && file.canRead()) { "Arquivo inacessível." }
+                activity.runOnUiThread {
+                    try {
+                        val uri = FileProvider.getUriForFile(
+                            activity, activity.packageName + ".files", file)
+                        val mime = MimeTypeMap.getSingleton()
+                            .getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, mime)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        activity.startActivity(Intent.createChooser(intent, "Abrir com"))
+                    } catch (e: Exception) {
+                        Toast.makeText(activity, e.message ?: "Não foi possível abrir.", Toast.LENGTH_LONG).show()
+                    }
+                }
+                success("Abrindo arquivo.")
+            }
+            "share" -> {
+                val chosen = selected(request)
+                require(chosen.all { it.isFile && it.canRead() }) {
+                    "O compartilhamento requer arquivos legíveis."
+                }
+                activity.runOnUiThread {
+                    try {
+                        val uris = ArrayList(chosen.map {
+                            FileProvider.getUriForFile(activity,
+                                activity.packageName + ".files", it)
+                        })
+                        val intent = if (uris.size == 1) Intent(Intent.ACTION_SEND).apply {
+                            type = "*/*"
+                            putExtra(Intent.EXTRA_STREAM, uris[0])
+                        } else Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                            type = "*/*"
+                            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                        }
+                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        activity.startActivity(Intent.createChooser(intent, "Compartilhar"))
+                    } catch (e: Exception) {
+                        Toast.makeText(activity, e.message ?: "Falha ao compartilhar.",
+                            Toast.LENGTH_LONG).show()
+                    }
+                }
+                success("Compartilhamento solicitado.")
+            }
+            "classic" -> {
+                val file = resolve(request.getJSONArray("path"))
+                val root = rootFiles[request.getJSONArray("path").getString(0)]!!
+                activity.runOnUiThread {
+                    activity.startActivity(
+                        Intent(activity, LocalExplorerActivity::class.java)
+                            .putExtra(LocalExplorerActivity.EXTRA_ROOT, root.absolutePath)
+                    )
+                }
+                success("Explorador clássico.")
+            }
+            else -> error("Ação desconhecida ou ainda não implementada.")
+        }
+    } catch (t: Exception) { error(t) }
+}
+
+/** Activity abstraction only so the native bridge stays testable without WebView. */
+internal typealias ComponentActivityWithWeb = androidx.activity.ComponentActivity
