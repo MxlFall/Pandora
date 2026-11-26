@@ -151,7 +151,19 @@ function ivPointerMove(e){
   const p=ivPair(),delta=p.angle-g.p.angle,scale=ivClamp(g.scale*p.d/g.p.d,.05,48),ratio=scale/g.scale,dx=g.p.x-g.cx-g.x,dy=g.p.y-g.cy-g.y;
   s.scale=scale;s.angle=g.angle+delta*180/Math.PI;s.x=p.x-g.cx-ratio*(dx*Math.cos(delta)-dy*Math.sin(delta));s.y=p.y-g.cy-ratio*(dx*Math.sin(delta)+dy*Math.cos(delta));ivApply();return
  }
- if(g.kind==='pan'){const dx=e.clientX-g.x,dy=e.clientY-g.y;if(Math.hypot(dx,dy)>6)g.moved=true;if(g.moved){s.x=g.ox+dx;s.y=g.oy+dy;ivApply()}}
+ if(g.kind==='pan'||g.kind==='swipe'){
+  const dx=e.clientX-g.x,dy=e.clientY-g.y;
+  if(Math.hypot(dx,dy)>6)g.moved=true;
+  const canSwipe=!g.afterPinch&&Math.abs(s.scale-1)<.055&&Math.abs(s.angle%360)<1;
+  if(canSwipe && (g.kind==='swipe'||Math.abs(dx)>9&&Math.abs(dx)>Math.abs(dy)*1.06)){
+   g.kind='swipe';s.x=ivClamp(dx*.22,-75,75);s.y=0;ivApply();return;
+  }
+  // One finger only pans while zoomed. Unzoomed movement is reserved for
+  // swipe navigation, avoiding the old conflict with the picture zoom.
+  if(!canSwipe&&g.moved){
+   s.x=g.ox+dx;s.y=g.oy+dy;ivApply();
+  }
+ }
 }
 function ivTapAt(x,y){
  const s=imageViewerState;if(!s)return;const now=performance.now();
@@ -167,8 +179,12 @@ function ivPointerUp(e){
  ivGesture=null;
  if(e.type==='pointercancel')return;
  if(g.kind==='pan'&&!g.moved)ivTapAt(e.clientX,e.clientY);
- else if(g.kind==='pan'&&!g.afterPinch&&Math.abs(s.scale-1)<.01&&Math.abs(s.angle%360)<.01&&Math.abs(e.clientX-g.x)>75&&Math.abs(e.clientX-g.x)>Math.abs(e.clientY-g.y)*1.5&&performance.now()-g.time<500){
-  s.x=g.ox;s.y=g.oy;ivApply();ivStep(e.clientX<g.x?1:-1)
+ else if(g.kind==='swipe'&&!g.afterPinch){
+  const dx=e.clientX-g.x,dy=e.clientY-g.y;
+  const threshold=ivClamp($('imageViewerStage').clientWidth*.09,30,44);
+  s.x=0;s.y=0;ivApply();
+  if(Math.abs(dx)>=threshold&&Math.abs(dx)>Math.abs(dy)*1.07)
+   ivStep(dx<0?1:-1);
  }
 }
 function imageViewerKey(e){
