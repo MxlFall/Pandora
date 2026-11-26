@@ -19,6 +19,18 @@ internal data class PandoraFileModel(
     val description: String
 )
 
+internal object PandoraFileExtensions {
+    /** Prefer multipart suffixes such as .fb2.zip over their last component. */
+    fun match(name: String, registered: Set<String>): String? {
+        val parts = name.lowercase(Locale.ROOT).split('.')
+        for (i in 1 until parts.size) {
+            val candidate = parts.subList(i, parts.size).joinToString(".")
+            if (candidate in registered) return candidate
+        }
+        return null
+    }
+}
+
 internal class PandoraFileCatalog(context: Context) {
     private val byExtension: Map<String, List<PandoraFileModel>> by lazy {
         val result = linkedMapOf<String, MutableList<PandoraFileModel>>()
@@ -43,12 +55,7 @@ internal class PandoraFileCatalog(context: Context) {
     }
 
     fun recognize(name: String): List<PandoraFileModel> {
-        val lower = name.lowercase(Locale.ROOT)
-        if (lower == ".nomedia") return byExtension["nomedia"].orEmpty()
-        // .fb2.zip and future multipart suffixes must outrank .zip.
-        val extension = byExtension.keys.asSequence()
-            .filter { lower.endsWith(".$it") && lower.length > it.length + 1 }
-            .maxByOrNull { it.length }
+        val extension = PandoraFileExtensions.match(name, byExtension.keys)
         return extension?.let { byExtension[it] }.orEmpty()
     }
 
@@ -59,6 +66,6 @@ internal class PandoraFileCatalog(context: Context) {
     fun describe(file: File): PandoraFileModel? =
         if (file.isDirectory) null else recognize(file.name).firstOrNull()
 
-    val categoryCount: Int get() = 20
+    val categoryCount: Int get() = byExtension.values.flatten().map { it.category }.distinct().size
     val extensionCount: Int get() = byExtension.size
 }
