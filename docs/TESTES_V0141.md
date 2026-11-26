@@ -1,0 +1,2 @@
+# v0.14.1
+Fix compilation failure in v0.14.0: FloatArray.indexOf is unavailable in the Kotlin compiler; use indexOfFirst. Remove redundant pause at STATE_ENDED and let Media3 handle replay. Verified adapter routes in a simulated mixed folder and mixed gallery: mediaViewer command, ordering and index, image entry retains videos. Not a device playback test. Release remains on feat/native-media-v014 until validation.

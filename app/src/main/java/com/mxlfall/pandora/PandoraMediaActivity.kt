@@ -243,7 +243,7 @@ class PandoraMediaActivity:ComponentActivity(){
                 }
                 override fun onPlaybackStateChanged(state:Int){
                     if(player!==p)return
-                    if(state==Player.STATE_ENDED){p.pause();video.showController();setChrome(true)}
+                    if(state==Player.STATE_ENDED){video.showController();setChrome(true)}
                     if(state==Player.STATE_READY)setStatus("")
                 }
             })
@@ -335,7 +335,7 @@ class PandoraMediaActivity:ComponentActivity(){
         val p=player?:return
         val rates=floatArrayOf(.5f,.75f,1f,1.25f,1.5f,1.75f,2f)
         AlertDialog.Builder(this).setTitle("Velocidade de reprodução")
-            .setSingleChoiceItems(rates.map{it.toString()+"×"}.toTypedArray(),rates.indexOf(p.playbackParameters.speed)){d,i->
+            .setSingleChoiceItems(rates.map{it.toString()+"×"}.toTypedArray(),rates.indexOfFirst { it == p.playbackParameters.speed }){d,i->
                 runCatching{p.setPlaybackSpeed(rates[i])}.onFailure{Toast.makeText(this,"Velocidade indisponível.",Toast.LENGTH_SHORT).show()};d.dismiss()
             }.setNegativeButton("Voltar",null).show()
     }
