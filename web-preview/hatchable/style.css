@@ -445,3 +445,13 @@
 .vp-info-row{padding:8px;overflow-wrap:anywhere;font-size:13px}
 .vp-unlock{position:absolute;right:10px;bottom:12px;background:#2d241eed!important;display:none}
 .vp-locked .vp-unlock{display:block}
+
+/* v0.13: selection is based on media path, not on thumbnail text. */
+.file-media-thumb img,.gallery-cover img{pointer-events:none;-webkit-user-drag:none;user-select:none}
+.media-tile{position:relative;touch-action:pan-y}
+.file-item{touch-action:pan-y}
+.gallery-select-mark{position:absolute;z-index:2;top:5px;right:5px;background:#201a15dc;color:#f2d9b5;border-radius:5px;padding:4px;display:flex;pointer-events:none}
+.gallery-select-mark .p-icon{width:19px;height:19px}
+.gallery-selected .gallery-cover{outline:2px solid #dfbd85;outline-offset:-2px}
+.gallery-selected .gallery-select-mark{background:#6d5036}
+#gallerySelectionBottom button{font-size:12px}
