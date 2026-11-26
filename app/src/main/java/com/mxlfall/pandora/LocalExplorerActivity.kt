@@ -308,10 +308,21 @@ class LocalExplorerActivity : ComponentActivity() {
                     },
                     actions = {
                         if (current != null) {
-                            TextButton(onClick = { grid = !grid }) {
-                                Text(if (grid) "Lista" else "Grade")
+                            TextButton(onClick = { topMenu = true }) { Text("⋮") }
+                            DropdownMenu(expanded = topMenu, onDismissRequest = { topMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(if (grid) "Visualizar em lista" else "Grade média") },
+                                    onClick = { grid = !grid; topMenu = false }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Selecionar arquivos") },
+                                    onClick = { selectionMode = true; topMenu = false }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Atualizar") },
+                                    onClick = { revision++; topMenu = false }
+                                )
                             }
-                            TextButton(onClick = { revision++ }) { Text("↻") }
                         }
                     }
                 )
@@ -326,9 +337,7 @@ class LocalExplorerActivity : ComponentActivity() {
                         Text("Acesso ao armazenamento", style = MaterialTheme.typography.headlineSmall)
                         Text("Para funcionar como gerenciador real, o Pandora precisa de permissão para gerenciar os arquivos compartilhados do celular. O Android continuará protegendo pastas privadas de outros aplicativos.")
                         Button(onClick = { requestAccess() }) { Text("Permitir acesso aos arquivos") }
-                        TextButton(onClick = {
-                            startActivity(Intent(this@LocalExplorerActivity, MainActivity::class.java).putExtra("openSafExplorer", true))
-                        }) { Text("Usar seletor de pasta (alternativa)") }
+
                     }
                 } else if (current == null) {
                     Text(
@@ -373,12 +382,7 @@ class LocalExplorerActivity : ComponentActivity() {
                             }
                         }
                     }
-                    TextButton(
-                        onClick = {
-                            startActivity(Intent(this@LocalExplorerActivity, MainActivity::class.java).putExtra("openSafExplorer", true))
-                        },
-                        modifier = Modifier.padding(12.dp)
-                    ) { Text("Abrir pasta pelo seletor Android") }
+
                 } else {
                     Text(
                         current?.absolutePath ?: "",
@@ -399,7 +403,7 @@ class LocalExplorerActivity : ComponentActivity() {
                     if (message != null) {
                         Text(message ?: "", modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.primary)
                     }
-                    if (selected.isNotEmpty()) {
+                    if (selectionMode) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -408,12 +412,38 @@ class LocalExplorerActivity : ComponentActivity() {
                             TextButton(onClick = {
                                 pending = LocalPending(entries.filter { it.absolutePath in selected }, false)
                                 selected = emptySet()
-                            }) { Text("Copiar") }
+                                selectionMode = false
+                            }, enabled = selected.isNotEmpty()) { Text("Copiar") }
                             TextButton(onClick = {
                                 pending = LocalPending(entries.filter { it.absolutePath in selected }, true)
                                 selected = emptySet()
-                            }) { Text("Cortar") }
-                            TextButton(onClick = { selected = emptySet() }) { Text("Cancelar") }
+                                selectionMode = false
+                            }, enabled = selected.isNotEmpty()) { Text("Cortar") }
+                            TextButton(onClick = { actionMenu = true }) { Text("Mais") }
+                            DropdownMenu(expanded = actionMenu, onDismissRequest = { actionMenu = false }) {
+                                DropdownMenuItem(text = { Text("Renomear") }, onClick = {
+                                    if (selected.size == 1) {
+                                        targetItem = entries.firstOrNull { it.absolutePath in selected }
+                                        nameInput = targetItem?.name ?: ""
+                                        prompt = "rename"
+                                        selectionMode = false
+                                        selected = emptySet()
+                                    } else message = "Selecione somente um arquivo para renomear."
+                                    actionMenu = false
+                                })
+                                DropdownMenuItem(text = { Text("Propriedades") }, onClick = {
+                                    if (selected.size == 1) {
+                                        targetItem = entries.firstOrNull { it.absolutePath in selected }
+                                        nameInput = "__details__"
+                                        selectionMode = false
+                                        selected = emptySet()
+                                    } else message = "Selecione somente um arquivo para ver as propriedades."
+                                    actionMenu = false
+                                })
+                            }
+                            TextButton(onClick = { selectionMode = false; selected = emptySet() }) {
+                                Text("Sair")
+                            }
                         }
                     }
                     if (pending != null) {
