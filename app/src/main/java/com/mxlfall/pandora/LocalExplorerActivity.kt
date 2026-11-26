@@ -303,6 +303,81 @@ class LocalExplorerActivity : ComponentActivity() {
         }
 
         Scaffold(
+            bottomBar = {
+                if (selectionMode && current != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SelectionAction("Copiar", Icons.Outlined.ContentCopy, Modifier.weight(1f), selected.isNotEmpty() && !busy) {
+                            pending = LocalPending(entries.filter { it.absolutePath in selected }, false)
+                            selected = emptySet()
+                            selectionMode = false
+                        }
+                        SelectionAction("Cortar", Icons.Outlined.ContentCut, Modifier.weight(1f), selected.isNotEmpty() && !busy) {
+                            pending = LocalPending(entries.filter { it.absolutePath in selected }, true)
+                            selected = emptySet()
+                            selectionMode = false
+                        }
+                        SelectionAction("Apagar", Icons.Outlined.DeleteOutline, Modifier.weight(1f), selected.isNotEmpty() && !busy) {
+                            message = "A exclusão ficará disponível com a lixeira e a opção Restaurar."
+                            selected = emptySet()
+                            selectionMode = false
+                        }
+                        SelectionAction("Renomear", Icons.Outlined.DriveFileRenameOutline, Modifier.weight(1f), selected.size == 1 && !busy) {
+                            targetItem = entries.firstOrNull { it.absolutePath in selected }
+                            nameInput = targetItem?.name ?: ""
+                            prompt = "rename"
+                            selected = emptySet()
+                            selectionMode = false
+                        }
+                        Box(Modifier.weight(1f)) {
+                            SelectionAction("Mais", Icons.Outlined.MoreVert, Modifier.fillMaxWidth(), selected.isNotEmpty() && !busy) {
+                                actionMenu = true
+                            }
+                            DropdownMenu(
+                                expanded = actionMenu,
+                                onDismissRequest = { actionMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Propriedades") },
+                                    leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
+                                    enabled = selected.size == 1,
+                                    onClick = {
+                                        targetItem = entries.firstOrNull { it.absolutePath in selected }
+                                        nameInput = "__details__"
+                                        actionMenu = false
+                                        selected = emptySet()
+                                        selectionMode = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Mover para") },
+                                    leadingIcon = { Icon(Icons.Outlined.FolderMove, contentDescription = null) },
+                                    onClick = {
+                                        pending = LocalPending(entries.filter { it.absolutePath in selected }, true)
+                                        actionMenu = false
+                                        selected = emptySet()
+                                        selectionMode = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Copiar para") },
+                                    leadingIcon = { Icon(Icons.Outlined.FolderCopy, contentDescription = null) },
+                                    onClick = {
+                                        pending = LocalPending(entries.filter { it.absolutePath in selected }, false)
+                                        actionMenu = false
+                                        selected = emptySet()
+                                        selectionMode = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
             topBar = {
                 TopAppBar(
                     title = {
