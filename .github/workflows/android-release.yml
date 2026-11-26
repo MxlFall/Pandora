@@ -12,6 +12,10 @@ on:
       - 'gradle.properties'
       - '.github/workflows/android-release.yml'
 
+concurrency:
+  group: pandora-release-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
