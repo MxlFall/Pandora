@@ -189,7 +189,9 @@ class PandoraWebActivity : ComponentActivity() {
                     if (uri.path?.startsWith("/media/") == true) {
                         val key = uri.lastPathSegment.orEmpty()
                         return if (key.matches(Regex("[a-f0-9-]{36}")))
-                            bridge.mediaResponse(key, request?.requestHeaders?.get("Range"))
+                            bridge.mediaResponse(key, request?.requestHeaders
+                                ?.entries?.firstOrNull { it.key.equals("Range", ignoreCase = true) }
+                                ?.value)
                                 ?: forbidden()
                         else forbidden()
                     }
