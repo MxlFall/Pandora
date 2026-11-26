@@ -86,29 +86,26 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         if (others.size > 1) found["Pendrive USB"] = others[1]
         found
     }
+    // Full file recognition is shared with Hatchable formats.js via Gradle.
+    private val formats by lazy { PandoraFileCatalog(activity) }
+    // Only a subset of recognized formats can be decoded by Android's image
+    // and video pipelines. Unsupported ones retain their category icon.
     private val imageExtensions = setOf(
-        "jpg", "jpeg", "jpe", "png", "webp", "gif", "bmp", "heic", "heif", "avif", "apng"
+        "jpg", "jpeg", "jpe", "png", "webp", "gif", "bmp",
+        "heic", "heif", "avif", "apng"
     )
-    private val videoExtensions = setOf("mp4", "mkv", "mov", "webm", "avi", "3gp", "m4v")
-    private val audioExtensions = setOf("mp3", "m4a", "flac", "wav", "ogg", "opus", "aac", "wma")
-    private val archiveExtensions = setOf("zip", "rar", "7z", "tar", "gz", "cbr", "cbz", "cb7")
-    private val documentExtensions = setOf(
-        "pdf", "txt", "doc", "docx", "epub", "md", "csv", "xls", "xlsx", "ppt", "pptx",
-        "html", "json", "xml", "yaml", "yml", "js", "css", "kt", "java", "py", "log", "rtf"
+    private val videoExtensions = setOf(
+        "mp4", "mkv", "mov", "webm", "avi", "3gp", "m4v"
     )
+    private fun fileType(file: File): String = formats.type(file)
 
-    private fun fileType(file: File): String {
-        if (file.isDirectory) return "folder"
-        return when (file.extension.lowercase()) {
-            in imageExtensions -> "image"
-            in videoExtensions -> "video"
-            in audioExtensions -> "audio"
-            in archiveExtensions -> "archive"
-            in documentExtensions -> "doc"
-            "apk" -> "app"
-            else -> "file"
-        }
-    }
+    @JavascriptInterface
+    fun formatCatalogInfo(): String = try {
+        JSONObject().put("ok", true)
+            .put("categories", formats.categoryCount)
+            .put("extensions", formats.extensionCount)
+            .toString()
+    } catch (e: Exception) { failureJson(e) }
 
     private fun checkName(value: String): String = PandoraPathPolicy.validateSegment(value)
 
@@ -205,6 +202,10 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         JSONObject().put("ok", true)
             .put("name", file.name)
             .put("type", fileType(file))
+            .put("model", formats.describe(file)?.description ?: JSONObject.NULL)
+            .put("category", formats.describe(file)?.category ?: JSONObject.NULL)
+            .put("viewer", formats.describe(file)?.viewer ?: JSONObject.NULL)
+            .put("recognized", formats.describe(file) != null)
             .put("size", if(file.isFile) file.length() else 0L)
             .put("created", JSONObject.NULL)
             .put("modified", file.lastModified())
