@@ -91,6 +91,18 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         return file
     }
     internal fun viewerType(file: File): String = fileType(file)
+    internal fun viewerThumbnail(path: String): android.graphics.Bitmap? {
+        val file = viewerFile(path)
+        val ext = file.extension.lowercase()
+        if(ext == "svg" || ext == "svgz") {
+            val svg = com.caverock.androidsvg.SVG.getFromInputStream(PandoraSvgPreview.sanitized(file).inputStream())
+            val bitmap = android.graphics.Bitmap.createBitmap(288,288,android.graphics.Bitmap.Config.ARGB_8888)
+            android.graphics.Canvas(bitmap).drawPicture(svg.renderToPicture(288,288))
+            return bitmap
+        }
+        val url = registerThumbnail(file)
+        return thumbnailResponse(url.substringAfterLast('/'))?.data?.use { android.graphics.BitmapFactory.decodeStream(it) }
+    }
     internal fun viewerRpg(file: File, key: String? = null): ByteArray {
         val scope = rpgKeyScope(file)
         val bytes = PandoraRpgImage.open(file, key ?: rpgSessionKeys[scope])

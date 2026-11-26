@@ -36,3 +36,8 @@
 - Selecionar várias mídias na lista e mover para lixeira após confirmação; só remove da fila os arquivos efetivamente movidos.
 - Na seleção da Galeria, copiar/cortar/renomear/compartilhar/apagar encaminham ao fluxo existente do Explorador, quando todos os arquivos estão na mesma pasta. Seleção entre pastas não é suportada por esse atalho.
 - Validar renomear com colisão, nomes inválidos, extensão diferente; copiar/cortar e cancelar; localizar; lixeira com falha parcial, restauração; ação pela Galeria e Explorador. Compilação e testes reais pendentes.
+
+## Lote 02 (v0.14.5)
+- Barras sem fundo, vetores de traço da identidade Pandora, popup escuro e tema dos diálogos. Faixa de miniaturas compacta (janela de até 11), toque para navegar, badge de vídeo.
+- Swipe acompanha dedo com prévia vizinha, snap/cancelamento; pré-carrega miniaturas anterior/próxima em worker separado, cache 8 MiB, não decodifica vídeos inteiros antecipadamente. Restaura última mídia pela lista em sequência idêntica (não ignora arquivo tocado). Busca ±10s usa comando disponível e seek exato, acumulação de toques e relógio otimista até confirmação. Não garante seek em arquivos sem índice/codec.
+- Testar toque/arraste/zoom, seek em mesmo arquivo via as duas origens, vídeo sem busca, rotação, lixeira, lista após renomear, limite de memória, desempenho e contraste sobre vídeos claros. Compilação não equivale a teste físico.

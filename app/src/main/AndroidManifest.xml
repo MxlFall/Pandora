@@ -19,7 +19,7 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
-        <activity android:name=".PandoraMediaActivity" android:exported="false"
+        <activity android:name=".PandoraMediaActivity" android:exported="false" android:theme="@style/PandoraViewerTheme"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:resizeableActivity="true" android:supportsPictureInPicture="true" />
         <activity android:name=".LocalExplorerActivity" android:exported="false" />
