@@ -241,6 +241,11 @@ class PandoraWebActivity : ComponentActivity() {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
 
+    internal fun setVideoAutoRotate(enabled: Boolean) {
+        requestedOrientation = if (enabled) ActivityInfo.SCREEN_ORIENTATION_SENSOR
+            else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+
     internal fun resetVideoScreen() {
         if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
