@@ -130,7 +130,7 @@
         if (used.has(name)) name += ' [' + entry.id.slice(0,8) + ']';
         used.add(name);
         trashIds.set(name, entry.id);
-        metadataCache.set(pathKey([...path,name]),{size:Number(entry.size)||0,thumbUrl:entry.thumbUrl||'',date:entry.date,modified:entry.date,created:null});
+        metadataCache.set(pathKey([...path,name]),{size:Number(entry.size)||0,originalName:entry.name,thumbUrl:entry.thumbUrl||'',date:entry.date,modified:entry.date,created:null});
         return [name, entry.type];
       });
     }
@@ -451,7 +451,7 @@
     if(path[0]==='Lixeira'){
       const id=trashIds.get(name);if(!id){toast('Item indisponível.');return}
       if(['image','video'].includes(type)){
-        const items=itemList(current()).filter(f=>['image','video'].includes(f.type)&&trashIds.has(f.name)).map(f=>['Lixeira',trashIds.get(f.name)]);
+        const items=itemList(current()).filter(f=>['image','video'].includes(f.type)&&trashIds.has(f.name)).map(f=>['Lixeira',trashIds.get(f.name),metadataCache.get(pathKey(['Lixeira',f.name]))?.originalName||f.name]);
         perform('mediaViewer',{items,index:Math.max(0,items.findIndex(p=>p[1]===id))},r=>{if(!r.ok)toast(r.message)});
       }else perform('open',{path:['Lixeira',id]},r=>{if(!r.ok)toast(r.message)});
       return;

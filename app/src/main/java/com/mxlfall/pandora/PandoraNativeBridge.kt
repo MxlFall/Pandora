@@ -117,8 +117,9 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     internal fun isTrashPath(path:String):Boolean=runCatching{JSONArray(path).optString(0)=="Lixeira"}.getOrDefault(false)
     private fun trashFile(parts:JSONArray):File{
-        require(parts.length()==2&&parts.optString(0)=="Lixeira"){"Item inválido."}
+        require(parts.length() in 2..3&&parts.optString(0)=="Lixeira"){"Item inválido."}
         val entry=trash.list().firstOrNull{it.id==parts.getString(1)}?:error("Item não encontrado na lixeira.")
+        require(parts.length()==2||parts.getString(2)==entry.name){"Nome do item inválido."}
         return File(entry.storedPath).also{require(it.exists()&&it.canRead()){"Item indisponível."}}
     }
     private fun readFile(parts:JSONArray):File=if(parts.optString(0)=="Lixeira")trashFile(parts)else resolve(parts)

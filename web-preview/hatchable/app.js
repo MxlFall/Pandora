@@ -1260,7 +1260,7 @@ $('pages').addEventListener('click',e=>{
  }
  const sh=e.target.closest('[data-shortcut]');if(sh){shortcut(sh.dataset.shortcut);return}
  const btn=e.target.closest('[data-action]');if(btn){command(btn.dataset.action);return}
- const file=e.target.closest('[data-file]');if(file){const t=current(),n=file.dataset.file;if(selectionMode){t.selected.has(n)?t.selected.delete(n):t.selected.add(n);render();return}if(file.dataset.type==='folder'){t.path.push(n);t.title=n;t.selected.clear();render()}else openInternalFile(n,file.dataset.type,t.path)}}
+ const file=e.target.closest('[data-file]');if(file){const t=current(),n=file.dataset.file;if(selectionMode){t.selected.has(n)?t.selected.delete(n):t.selected.add(n);render();return}if(file.dataset.type==='folder'){if(isTrash(t)){toast('Resgate a pasta para navegar por seu conteúdo.');return}t.path.push(n);t.title=n;t.selected.clear();render()}else openInternalFile(n,file.dataset.type,t.path)}}
 );
 // Long press works for Explorer rows and Gallery media, including thumbnail children.
 let longTimer=null,longStart=null,longClickBlocked=false;
