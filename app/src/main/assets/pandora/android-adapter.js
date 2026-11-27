@@ -122,6 +122,7 @@
       if (onDone) onDone(response);
       else { toast(response.message || 'Operação concluída.'); render(); }
       if (response.ok && current()?.kind==='gallery') requestMediaIndex(true);
+      if(Array.isArray(response.safRequired))android.requestSaf(JSON.stringify(response.safRequired));
     });
     try {
       android.submit(id, command, JSON.stringify(payload));
@@ -556,6 +557,7 @@
       move:Boolean(clip.cut)
     }, response => {
       if (clipboard===clip&&(response.ok || response.completed>0)) clipboard=null;
+      if(response.safRequired&&!clipboard)clipboard=clip;
       render();
       toast(response.message || 'Não foi possível transferir.');
     });
@@ -717,8 +719,23 @@
     });
   },true);
 
+  window.PandoraSafResult=(ok,message)=>{
+    dirCache.clear();metadataCache.clear();render();toast(message);
+  };
+  const baseMainMenu=mainMenu;
+  mainMenu=function(){
+    baseMainMenu();
+    const t=current();
+    if(!selectionMode&&isNativeFolder(t.path)&&t.path[0]!=='Armazenamento interno'){
+      const status=asJson(android.safStatus(JSON.stringify(t.path)));
+      $('menu').insertAdjacentHTML('beforeend','<button class="submenu-row" data-menu="saf:authorize">'+iconLabel('folder',status.authorized?'Gerenciar autorização de escrita':'Autorizar escrita no cartão SD')+'</button>');
+    }
+  };
   const originalCommand = command;
   command = function(action) {
+    if(action==='saf:authorize'){
+      hideMenu();android.requestSaf(JSON.stringify(current().path));return;
+    }
     if(action==='extract'){
       const t=current(),names=selectedNames(t);
       if(!isNativeFolder(t.path)||!names.length){toast('Selecione arquivos ZIP reais.');return}

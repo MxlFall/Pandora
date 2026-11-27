@@ -91,6 +91,65 @@ class PandoraWebActivity : ComponentActivity() {
                 .show()
         }
     }
+    private var safRoot:java.io.File?=null
+    private var safTarget:java.io.File?=null
+    private var safDialogOpen=false
+    private val safPicker=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
+        val root=safRoot;val target=safTarget
+        safRoot=null;safTarget=null;safDialogOpen=false
+        val uri=result.data?.data
+        if(result.resultCode!=RESULT_OK||uri==null||root==null||target==null){
+            safResult(false,"Autorização cancelada. Nenhum arquivo foi alterado.")
+        }else{
+            val outcome=runCatching{
+                require(uri.authority==PandoraSafPaths.AUTHORITY&&android.provider.DocumentsContract.isTreeUri(uri)){
+                    "Selecione uma pasta do cartão SD, não um provedor de nuvem."
+                }
+                val scope=PandoraSafPaths.scope(root,android.provider.DocumentsContract.getTreeDocumentId(uri))
+                    ?:error("Selecione o cartão SD correto.")
+                require(PandoraSafPaths.covers(scope,target)){"Selecione a pasta solicitada ou uma pasta superior do mesmo cartão."}
+                val allowed=Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                val flags=(result.data?.flags?:0) and allowed
+                require(flags==allowed){"O Android não concedeu acesso de leitura e escrita."}
+                contentResolver.takePersistableUriPermission(uri,flags)
+                require(contentResolver.persistedUriPermissions.any{it.uri==uri&&it.isReadPermission&&it.isWritePermission}){
+                    "Não foi possível guardar a autorização."
+                }
+            }
+            safResult(outcome.isSuccess,if(outcome.isSuccess)"Acesso ao cartão SD autorizado. Repita a operação."else outcome.exceptionOrNull()?.message?:"Não foi possível autorizar.")
+        }
+    }
+    private fun safResult(ok:Boolean,message:String){
+        if(::webView.isInitialized)webView.evaluateJavascript(
+            "window.PandoraSafResult && window.PandoraSafResult("+ok+","+JSONObject.quote(message)+")",null)
+        else android.widget.Toast.makeText(this,message,android.widget.Toast.LENGTH_LONG).show()
+    }
+    internal fun requestSafTree(root:java.io.File,folder:java.io.File){
+        if(safDialogOpen||isFinishing||isDestroyed)return
+        safDialogOpen=true
+        AlertDialog.Builder(this)
+            .setTitle("Acesso ao cartão SD")
+            .setMessage("Para criar, renomear, copiar, mover ou apagar nesta pasta, autorize a escrita no seletor do Android. Escolha a pasta desejada ou uma pasta superior no mesmo cartão. No Android 10, você pode escolher a raiz do cartão. Em versões que bloqueiam a raiz, autorize a subpasta desejada. A autorização será lembrada.")
+            .setPositiveButton("Conceder acesso"){_,_->
+                safRoot=root;safTarget=folder
+                try{
+                    val relative=folder.canonicalFile.relativeTo(root.canonicalFile).path.replace(java.io.File.separatorChar,'/')
+                    val initial=android.provider.DocumentsContract.buildDocumentUri(PandoraSafPaths.AUTHORITY,root.name+":"+relative)
+                    safPicker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply{
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+                        putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,initial)
+                    })
+                }catch(e:Exception){safRoot=null;safTarget=null;safDialogOpen=false;safResult(false,"Não foi possível abrir o seletor de pastas.")}
+            }.setNegativeButton("Cancelar"){_,_->safDialogOpen=false}
+            .setOnCancelListener{safDialogOpen=false}.show()
+    }
+
+    override fun onSaveInstanceState(outState:Bundle){
+        super.onSaveInstanceState(outState)
+        outState.putString("safRoot",safRoot?.absolutePath)
+        outState.putString("safTarget",safTarget?.absolutePath)
+    }
+
     private var chosenFiles: ValueCallback<Array<Uri>>? = null
     private val filePicker = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -103,6 +162,9 @@ class PandoraWebActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        safRoot=savedInstanceState?.getString("safRoot")?.let{java.io.File(it)}
+        safTarget=savedInstanceState?.getString("safTarget")?.let{java.io.File(it)}
+        safDialogOpen=safTarget!=null
         window.statusBarColor = Color.rgb(48, 42, 37)
         window.navigationBarColor = Color.rgb(48, 42, 37)
         bridge = PandoraNativeBridge(this)

@@ -43,7 +43,7 @@ internal class PandoraTrash(context: Context) {
     }
 
     @Synchronized
-    fun moveToTrash(files: List<File>): TrashReport {
+    fun moveToTrash(files: List<File>,deleteViaSaf:((File)->Boolean)?=null): TrashReport {
         var done = 0
         val errors = mutableListOf<String>()
         require(root.exists() || root.mkdirs()) { "Não foi possível preparar a lixeira." }
@@ -62,7 +62,9 @@ internal class PandoraTrash(context: Context) {
                 val stored = File(slot, source.name)
                 val original = source.absolutePath
                 try {
-                    val moved = source.renameTo(stored)
+                    val moved = deleteViaSaf==null&&source.renameTo(stored)
+                    val record = TrashEntry(id, source.name, original, stored.absolutePath, System.currentTimeMillis())
+                    if(moved)writeIndex(list()+record)
                     val sourceWasRemoved = if (moved) true else {
                         val operation=PandoraOperation.current.get()
                         val previousDone=operation?.done?:0
@@ -72,11 +74,10 @@ internal class PandoraTrash(context: Context) {
                         require(copy.completed == 1) {
                             copy.errors.firstOrNull() ?: "Não foi possível copiar para a lixeira."
                         }
-                        // Verified copy remains available even if deleting source fails.
-                        source.deleteRecursively()
+                        // Register a verified copy before any deletion, including SAF.
+                        writeIndex(list()+record)
+                        if(deleteViaSaf!=null)deleteViaSaf(source)else source.deleteRecursively()
                     }
-                    val record = TrashEntry(id, source.name, original, stored.absolutePath, System.currentTimeMillis())
-                    writeIndex(list() + record)
                     if (sourceWasRemoved) done++
                     else errors.add(source.name + ": cópia registrada na lixeira, mas a origem não pôde ser totalmente removida.")
                 } catch (e: Exception) {
@@ -97,7 +98,7 @@ internal class PandoraTrash(context: Context) {
     }
 
     @Synchronized
-    fun restore(entry: TrashEntry): String {
+    fun restore(entry: TrashEntry,copyViaSaf:((File,File)->Unit)?=null): String {
         require(list().any { it.id == entry.id }) { "Item não está mais registrado na lixeira." }
         val source = File(entry.storedPath)
         val original = File(entry.originalPath)
@@ -106,9 +107,12 @@ internal class PandoraTrash(context: Context) {
             "A pasta original não existe. Não foi possível restaurar automaticamente."
         }
         require(!original.exists()) { "Já existe um item com o mesmo nome na pasta original." }
-        if (!source.renameTo(original)) {
-            val result = LocalFileOperations.transfer(listOf(source), original.parentFile!!, false)
-            require(result.completed == 1) { result.errors.firstOrNull() ?: "Falha ao restaurar." }
+        if (copyViaSaf!=null||!source.renameTo(original)) {
+            if(copyViaSaf!=null)copyViaSaf(source,original.parentFile!!)
+            else{
+                val result = LocalFileOperations.transfer(listOf(source), original.parentFile!!, false)
+                require(result.completed == 1) { result.errors.firstOrNull() ?: "Falha ao restaurar." }
+            }
             require(source.deleteRecursively()) {
                 "O item foi restaurado, mas a cópia da lixeira não pôde ser removida."
             }

@@ -192,7 +192,10 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     internal fun viewerTrash(path: String): TrashReport {
         require(!isTrashPath(path)){"Use as operações da lixeira."}
         val source=viewerFile(path)
-        val report=pathLocks.withPaths(listOf(source.canonicalPath)){trash.moveToTrash(listOf(source))}
+        val report=pathLocks.withPaths(listOf(source.canonicalPath)){
+            val viaSaf=saf.useSaf(source.parentFile?:error("Origem inválida."))
+            trash.moveToTrash(listOf(source),if(viaSaf){file:File->saf.delete(file)}else null)
+        }
         if (report.succeeded > 0) (activity as? PandoraWebActivity)?.mediaViewerChanged = true
         return report
     }
@@ -236,6 +239,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         }
     }
     private val trash by lazy { PandoraTrash(activity) }
+    private val saf by lazy { PandoraSafStorage(activity){rootFiles.filterKeys{it!="Armazenamento interno"}.values.toList()} }
     @Volatile private var cachedRoots: Map<String, File>? = null
 
     internal fun invalidateStorageRoots() {
@@ -323,8 +327,37 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     private fun success(message: String): String =
         JSONObject().put("ok", true).put("message", message).toString()
 
-    private fun failureJson(t: Throwable): String =
-        JSONObject().put("ok", false).put("message", t.message ?: "Operação não permitida.").toString()
+    private fun failureJson(t: Throwable): String {
+        val result=JSONObject().put("ok",false).put("message",t.message?:"Operação não permitida.")
+        if(t is PandoraSafRequired){
+            val path=relativeStoragePath(t.folder)
+            if(path!=null)result.put("safRequired",path)
+        }
+        return result.toString()
+    }
+
+    private fun relativeStoragePath(file:File):JSONArray?{
+        val entry=rootFiles.entries.firstOrNull{it.key!="Armazenamento interno"&&PandoraSafPaths.covers(it.value,file)}?:return null
+        val parts=JSONArray().put(entry.key)
+        val relative=file.canonicalFile.relativeTo(entry.value.canonicalFile).path
+        if(relative.isNotEmpty())relative.split(File.separator).forEach{parts.put(it)}
+        return parts
+    }
+
+    @JavascriptInterface
+    fun requestSaf(pathJson:String){
+        val folder=runCatching{resolve(JSONArray(pathJson))}.getOrNull()?:return
+        val root=saf.rootFor(folder)?:return
+        if(!folder.isDirectory)return
+        activity.runOnUiThread{(activity as? PandoraWebActivity)?.requestSafTree(root,folder)}
+    }
+
+    @JavascriptInterface
+    fun safStatus(pathJson:String):String=try{
+        val folder=resolve(JSONArray(pathJson))
+        JSONObject().put("removable",saf.rootFor(folder)!=null).put("authorized",saf.authorized(folder))
+            .put("directWritable",folder.canWrite()).toString()
+    }catch(e:Exception){failureJson(e)}
 
     @JavascriptInterface
     fun roots(): String = try {
@@ -597,8 +630,13 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             )
             "create" -> {
                 val folder = resolve(request.getJSONArray("folder"))
-                require(folder.isDirectory && folder.canWrite()) { "Pasta sem permissão para escrita. Em cartão SD, o Android pode exigir acesso por seletor de pastas (SAF), ainda não integrado às operações do Pandora." }
+                require(folder.isDirectory){"Pasta indisponível."}
                 val name = checkName(request.getString("name"))
+                if(saf.useSaf(folder)){
+                    saf.create(folder,name,request.getString("kind"),request.optString("content",""))
+                    success("Criado: "+name)
+                }else{
+                require(folder.canWrite()){"Pasta sem permissão para escrita."}
                 val file = File(folder, name)
                 require(!file.exists()) { "Já existe um item com esse nome." }
                 val kind = request.getString("kind")
@@ -614,6 +652,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     file.writeText(content)
                 }
                 success("Criado: $name")
+                }
             }
             "rename" -> {
                 val folder = resolve(request.getJSONArray("folder"))
@@ -626,13 +665,13 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     require(original.exists()) { "Arquivo original não encontrado." }
                     RenamePlan(original, target)
                 }
-                success(BatchRename.apply(plan))
+                success(if(saf.useSaf(folder))saf.rename(folder,plan)else BatchRename.apply(plan))
             }
             "transfer" -> {
                 val sources = selected(request)
                 val destination = resolve(request.getJSONArray("destination"))
                 val move = request.optBoolean("move", false)
-                val report = LocalFileOperations.transfer(sources, destination, move)
+                val report = saf.transfer(sources,destination,move)
                 JSONObject().put("ok", report.errors.isEmpty())
                     .put("completed", report.completed)
                     .put("message", report.summary()).toString()
@@ -711,7 +750,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val folder = resolve(request.getJSONArray("folder"))
                 val name = checkName(request.getString("name"))
                 val level = request.optInt("level", 6)
-                PandoraZipOperations.create(inputs, folder, name, level).toString()
+                (if(saf.useSaf(folder))saf.zipCreate(inputs,folder,name,level)else PandoraZipOperations.create(inputs,folder,name,level)).toString()
             }
             "archiveList" -> {
                 val archive = resolve(request.getJSONArray("path"))
@@ -720,12 +759,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             "archiveExtract" -> {
                 val inputs = selected(request)
                 val folder = resolve(request.getJSONArray("destination"))
-                PandoraZipOperations.extract(
-                    inputs, folder, request.optBoolean("separate", true)
-                ).toString()
+                val separate=request.optBoolean("separate",true)
+                (if(saf.useSaf(folder))saf.zipExtract(inputs,folder,separate)else PandoraZipOperations.extract(inputs,folder,separate)).toString()
             }
             "trash" -> {
-                val report = trash.moveToTrash(selected(request))
+                val sources=selected(request)
+                val folder=resolve(request.getJSONArray("folder"))
+                val viaSaf=saf.useSaf(folder)
+                val report=trash.moveToTrash(sources,if(viaSaf){file:File->saf.delete(file)}else null)
                 JSONObject().put("ok", report.failures.isEmpty())
                     .put("completed", report.succeeded)
                     .put("message", report.summary("movido(s) para a lixeira")).toString()
@@ -753,7 +794,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val id = request.getString("id")
                 val entry = trash.list().firstOrNull { it.id == id }
                     ?: error("Item não encontrado na lixeira.")
-                success(if (command == "restore") trash.restore(entry) else trash.eraseForever(entry))
+                if(command=="restore"){
+                    val folder=File(entry.originalPath).parentFile?:error("Destino inválido.")
+                    val viaSaf=saf.useSaf(folder)
+                    success(trash.restore(entry,if(viaSaf){source:File,dest:File->saf.copyOne(source,dest)}else null))
+                }else success(trash.eraseForever(entry))
             }
             "open" -> {
                 val file = readFile(request.getJSONArray("path"))
