@@ -835,7 +835,7 @@
   window.pandoraAndroidRefresh = function(forceMedia=false) {
     dirCache.clear();
     metadataCache.clear();
-    if(forceMedia){galleryCache.clear();requestMediaIndex(true);render()}
+    if(forceMedia){galleryCache.clear();requestMediaIndex(true);moduleDirty=true;requestModuleIndex(true);render()}
     else if (current()?.kind==='gallery') requestMediaIndex(false);
     else render();
   };
@@ -961,17 +961,56 @@
     {id:'png-jpg',from:'PNG',to:'JPG',ext:['png'],note:'Fundo branco em áreas transparentes'},
     {id:'webp-png',from:'WebP',to:'PNG',ext:['webp'],note:'Primeiro quadro se animado'}
   ];
+  let moduleScan=null;
+  function moduleRenderIfVisible(){
+    if(current()?.kind!=='module')return;
+    // Never replace the search field while the user is typing.
+    if(document.activeElement?.closest('[data-module-search-form]'))return;
+    render();
+  }
+  function pollModuleIndex(scan){
+    if(moduleScan!==scan)return;
+    let changed=false;
+    try{
+      // Bound main-thread work per tick; stable IDs are offsets, not array sort order.
+      for(let i=0;i<4;i++){
+        const batch=asJson(android.moduleIndexPage(scan.id,scan.offset));
+        if(!batch.ok)break;
+        for(const row of batch.items||[]){
+          const id=scan.rows.length;
+          scan.rows.push({...row,...(metadataCacheLocal.get(pathKey(row.path)+'|'+row.modified)||{}),id,name:row.name||row.path.at(-1),folder:row.path.slice(0,-1)});
+          changed=true;
+        }
+        scan.offset=Number(batch.next)||0;
+        if(scan.offset>=Number(batch.available||0))break;
+      }
+    }catch(e){scan.result={ok:false,message:'Falha na leitura do índice.'}}
+    if(changed){moduleRows=scan.rows;moduleRenderIfVisible()}
+    if(scan.result&&(!scan.result.ok||scan.offset>=Number(scan.result.count||0))){
+      clearInterval(scan.timer);moduleScan=null;
+      if(scan.result.ok){moduleRows=scan.rows;moduleState='ready';moduleError=scan.result.truncated?'Índice limitado: algumas pastas ou arquivos podem não aparecer.':''}
+      else{moduleState='failed';moduleError=scan.result.message||'Não foi possível indexar o armazenamento.';moduleDirty=true}
+      moduleRenderIfVisible();
+      if(scan.result.ok&&moduleDirty)requestModuleIndex(true);
+    }
+  }
   function requestModuleIndex(force=false){
-    if(moduleState==='loading'||(!force&&!moduleDirty&&moduleState==='ready'))return;
+    if(moduleState==='loading'){if(force)moduleDirty=true;return}
+    if(!force&&!moduleDirty&&moduleState==='ready')return;
     moduleState='loading';moduleDirty=false;moduleError='';
     const id='catalog'+(++counter),revision=++moduleRevision;
+    const scan={id,offset:0,rows:[],result:null,timer:null};
+    moduleScan=scan;
     callbacks.set(id,r=>{
-      if(revision!==moduleRevision)return;
-      if(r.ok){moduleRows=(r.items||[]).map((row,i)=>({...row,...(metadataCacheLocal.get(pathKey(row.path)+'|'+row.modified)||{}),id:i,name:row.name||row.path.at(-1),folder:row.path.slice(0,-1)}));moduleState='ready';moduleError=r.truncated?'Índice limitado: algumas pastas ou arquivos podem não aparecer.':''}
-      else{moduleState='failed';moduleError=r.message||'Não foi possível indexar o armazenamento.';moduleDirty=true}
-      if(current()?.kind==='module')render();
+      if(revision!==moduleRevision||moduleScan!==scan)return;
+      scan.result=r;pollModuleIndex(scan);
     });
-    try{android.submit(id,'moduleIndex','{}')}catch(e){callbacks.delete(id);moduleState='failed';moduleError='Falha na indexação.';moduleDirty=true}
+    try{
+      android.submit(id,'moduleIndex',JSON.stringify({scanId:id}));
+      scan.timer=setInterval(()=>pollModuleIndex(scan),300);
+    }catch(e){
+      callbacks.delete(id);clearInterval(scan.timer);moduleScan=null;moduleState='failed';moduleError='Falha na indexação.';moduleDirty=true;
+    }
   }
   function requestModuleMetadata(t){
     if(metadataBusy||moduleState==='loading'){toast('Aguarde a indexação.');return}
@@ -1092,7 +1131,7 @@
   }
   window.PandoraModuleHTML=function(t){
     const mode=moduleMode(t);
-    if(t.title==='Conversor'&&!t.conversion)return '<div class="module-page"><h2>Conversores disponíveis</h2><p class="module-note">A cópia será salva em Documents/Pandora/Cópia de Conversão. O original será mantido.</p><div class="conversion-list">'+conversions.map(c=>'<button data-module-conversion="'+c.id+'"><span class="conversion-icon">'+icon('convert')+'</span><span><strong>'+esc(c.from)+' → '+esc(c.to)+'</strong><small>'+esc(c.note)+'</small></span>'+icon('chevron')+'</button>').join('')+'</div></div>';
+    if(t.title==='Conversor'&&!t.conversion)return '<div class="module-page"><h2>Conversores disponíveis</h2><p class="module-note">A cópia será salva em Documents/Pandora/Cópia de Conversão. O original será mantido.</p><div class="conversion-list">'+conversions.map(c=>'<button data-module-conversion="'+c.id+'"><span class="conversion-icon">'+icon('convert')+'</span><span><strong>'+esc(c.from)+' → '+esc(c.to)+'</strong><small>'+esc(c.note)+' · '+moduleRows.filter(r=>r.kind==='convert'&&c.ext.includes(r.ext)&&(t.moduleHidden||!r.path.some(s=>s.startsWith('.')))).length+' arquivo(s)'+(moduleState==='loading'?' · Buscando…':'')+'</small></span>'+icon('chevron')+'</button>').join('')+'</div></div>';
     let html='<div class="module-page">'+(t.conversion?'<button class="module-back" data-module-back>'+icon('back')+' Conversores</button><h2>'+esc(conversions.find(c=>c.id===t.conversion)?.from||'')+' → '+esc(conversions.find(c=>c.id===t.conversion)?.to||'')+'</h2>':'')+moduleToolbar(t);
     if(t.title==='Aplicativos'&&mode==='Instalados'){
       const q=String(t.moduleSearch||'').toLowerCase(),rows=appRows.filter(r=>[r.name,r.package].some(x=>String(x).toLowerCase().includes(q)));
@@ -1104,7 +1143,7 @@
     }
     if(t.title==='Compactados')html+='<p class="module-note">Extração em Documents/Pandora/Compactados. Apenas ZIP tem extração interna nesta versão.</p>';
     if(t.title==='Vídeo')html+='<p class="module-note">Filmes: acima de 1h15 · Episódios: 20min a 1h15 · Curtos: abaixo de 20min. Duração ausente fica separada.</p>';
-    if(moduleState==='idle'||moduleState==='loading'&&!moduleRows.length)return html+'<p class="empty-message">Indexando armazenamento interno e cartão SD…</p></div>';
+    if(moduleState==='idle'||moduleState==='loading'&&!moduleRows.length)return html+'<p class="empty-message">Buscando arquivos no armazenamento interno e cartão SD…</p></div>';
     if(moduleError)html+='<p class="module-note">'+esc(moduleError)+'</p>';
     const rows=moduleVisible(t);
     const grouping=['Álbum','Artista','Gênero','Pastas'].includes(mode);
@@ -1115,7 +1154,7 @@
     }
     if(grouping)html+='<button class="module-back" data-module-back>'+icon('back')+' '+esc(t.moduleGroup)+'</button>';
     html+='<div class="module-summary">'+rows.length+' arquivo(s)'+(moduleState==='loading'?' · Atualizando…':'')+'</div>';
-    if(!rows.length)return html+'<p class="empty-message">Nenhum arquivo encontrado.</p></div>';
+    if(!rows.length)return html+'<p class="empty-message">'+(moduleState==='loading'?'Buscando arquivos desta categoria…':'Nenhum arquivo encontrado nesta categoria.')+'</p></div>';
     if(t.title==='Música')html+='<button class="module-primary" data-module-play>'+icon('play')+' Reproduzir fila</button>';
     const visible=rows.slice(0,t.moduleLimit||80);
     html+=t.title==='Biblioteca'&&t.moduleView==='grid'?moduleBooks(visible,t):'<div class="'+(t.moduleView==='grid'?'module-grid':'')+'">'+visible.map(r=>moduleRow(r,t)).join('')+'</div>';
@@ -1188,13 +1227,16 @@
     if(d.moduleExternal!==undefined){closeModal();perform('open',{path:r.path},res=>{if(!res.ok)toast(res.message)});return}
   },true);
   const moduleBaseRender=render;
+  let lastModuleTab=null;
   render=function(...args){
     const t=current();
     if(t?.kind==='module'){
       loadModulePrefs(t);
-      if(t.title==='Aplicativos'&&moduleMode(t)==='Instalados'){if(appState==='idle')requestApps()}
-      else if(moduleState==='idle'||moduleDirty&&moduleState==='ready')requestModuleIndex();
+      const entering=lastModuleTab!==t.id;
+      if(t.title==='Aplicativos'&&moduleMode(t)==='Instalados'){if(appState==='idle'||entering)requestApps(entering)}
+      else if(moduleState==='idle'||moduleDirty&&moduleState==='ready'||entering&&moduleState==='failed')requestModuleIndex();
     }
+    lastModuleTab=t?.kind==='module'?t.id:null;
     const result=moduleBaseRender(...args);
     if(t?.kind==='module')$('searchBtn').style.visibility='hidden';else $('searchBtn').style.visibility='';
     return result;
@@ -1227,6 +1269,10 @@
     return moduleCommand(action);
   };
 
+  // Pre-index on app startup. Installed apps are queried separately so the
+  // app list is not blocked by a filesystem scan.
+  requestModuleIndex();
+  requestApps();
   // The initial HTML was rendered with demo roots by app.js. Immediately
   // replace it with actual device roots, before the user interacts.
   render();

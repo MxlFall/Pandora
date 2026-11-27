@@ -767,8 +767,16 @@ function vpKeydown(e){
  if(e.key==='Escape'){e.preventDefault();vpBack();return}if(videoViewerState?.locked||e.target.closest('button,input,select,textarea'))return;
  if(e.code==='Space'){e.preventDefault();vpToggle()}else if(e.key==='ArrowRight'){e.preventDefault();vpSeek(10)}else if(e.key==='ArrowLeft'){e.preventDefault();vpSeek(-10)}
 }
-function homeHTML(){const tiles=['música','vídeo','galeria','biblioteca','','favoritos', 'Conversor','aplicativos','compactados','','','','nuvem','','','','','lixeira','',''];
-return '<div class="home-storage">'+DEMO_STORAGE.slice(0,2).map(storageCard).join('')+'</div><div class="shortcuts">'+tiles.map((name,i)=>name?'<button class="shortcut '+(name.includes('Compactar')?'long':'')+'" data-shortcut="'+esc(name.replace(/<br>/g,' '))+'">'+iconLabel(labelIcon(name.replace(/<br>/g,' ')),name)+'</button>':'<div class="shortcut empty"></div>').join('')+'</div>'}
+function homeHTML(){const tiles=['música','vídeo','galeria','biblioteca','favoritos','Conversor','aplicativos','compactados','nuvem','lixeira','',''];
+return '<div class="home-storage">'+DEMO_STORAGE.slice(0,2).map(storageCard).join('')+'</div><div class="shortcuts home-shortcuts">'+tiles.map((name,i)=>name?'<button class="shortcut '+(name.includes('Compactar')?'long':'')+'" data-shortcut="'+esc(name.replace(/<br>/g,' '))+'">'+iconLabel(labelIcon(name.replace(/<br>/g,' ')),name)+'</button>':'<div class="shortcut empty"></div>').join('')+'</div>'}
+function sizeHomeShortcuts(){
+ const grid=$('pages').querySelector('.home-shortcuts');
+ if(!grid)return;
+ const width=grid.getBoundingClientRect().width;
+ const gap=parseFloat(getComputedStyle(grid).columnGap)||0;
+ if(width>0)grid.style.setProperty('--home-tile-height',Math.max(0,(width-4*gap)/5)+'px');
+}
+window.addEventListener('resize',sizeHomeShortcuts);
 function browserHTML(t){
  if(t.kind==='module')return typeof window.PandoraModuleHTML==='function'?window.PandoraModuleHTML(t):'<p class="empty-message">Este módulo usa os arquivos do dispositivo no aplicativo Android.</p>';
  const all=itemList(t),p=prefs(t),selecting=selectionMode&&t.id===active;
@@ -802,6 +810,7 @@ function render(){
  if(lastRenderedTab!==null){const old=$('pages').querySelector('[data-page="'+lastRenderedTab+'"]');const tab=tabs.find(x=>x.id===lastRenderedTab);if(old&&tab&&!tab._resetScroll)tab._scrollTop=old.scrollTop;if(tab)tab._resetScroll=false}
  const index=tabs.findIndex(t=>t.id===active);$('tabs').innerHTML=tabs.map(t=>'<button class="tab '+(t.id===active?'active':'')+'" data-tab="'+t.id+'"><span class="tab-title">'+icon(t.kind==='home'?'home':labelIcon(t.title))+esc(t.title)+'</span>'+(t.id!==tabs[0].id?'<span class="tab-x" data-close="'+t.id+'" title="Fechar janela">'+icon('close')+'</span>':'')+'</button>').join('')+'<button class="new-tab" data-new title="Nova janela">'+icon('window')+'</button>';
  $('pages').innerHTML=tabs.map(t=>'<section class="page" data-page="'+t.id+'">'+(t.id===active?(t.kind==='gallery'?galleryHTML(t,selectionMode?(t.gallerySelectionQuery||''):searchQuery(t)):searchQuery(t)?searchResultsHTML(t,searchQuery(t)):t.kind==='home'?homeHTML():browserHTML(t)):'')+'</section>').join('');
+ sizeHomeShortcuts();
  lastRenderedTab=active;const activePage=$('pages').querySelector('[data-page="'+active+'"]');if(activePage)activePage.scrollTop=current()._scrollTop||0;
  $('pages').style.transform='translateX(-'+(index*100)+'%)';const t=current(),home=t.kind==='home',sel=selectionMode&&!home;
  const gallery=t.kind==='gallery',inAlbum=gallery&&t.path.length>0,gp=gallery?galleryPrefs(t):galleryDefaults;

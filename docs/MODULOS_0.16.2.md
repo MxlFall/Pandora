@@ -1,0 +1,7 @@
+# Pandora 0.16.2
+- Grade inicial: 4 colunas. A altura continua sendo calculada pelo tamanho que a coluna de 5 itens teria no mesmo espaço disponível. Mesma fonte, ícones, cartões e cores. Ordenação: Música, Vídeo, Galeria, Biblioteca; Favoritos, Conversor, Aplicativos, Compactados; Nuvem e Lixeira.
+- Catálogo de módulos começa automaticamente ao abrir o aplicativo. MediaStore fornece o primeiro conjunto de mídias; varredura de pastas legíveis complementa o catálogo. Resultados incrementais por páginas de até 180 registros pela ponte WebView; não envia todo o índice como um único script. O índice continua limitado a 60 mil entradas, 25 mil por categoria, 20 mil diretórios.
+- Arquivos podem aparecer em mais de um módulo (CBZ/CBR na Biblioteca e Compactados, por exemplo). Usa o catálogo compartilhado de extensões, incluindo sufixos compostos.
+- Conversor informa contagem dos arquivos compatíveis por conversão. Aplicativos instalados consultados independentemente.
+- Galeria mantém o índice e o visualizador existentes. Reconhecimento não significa decodificação: ZIP para extração, conversões já implementadas, leitores internos existentes. Não modifica as restrições de armazenamento do Android.
+- Testes em aparelhos físicos pendentes.

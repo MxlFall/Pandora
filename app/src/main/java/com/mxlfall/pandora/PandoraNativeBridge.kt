@@ -93,6 +93,13 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     // Large gallery indexing must never block real file operations or opening.
     private val mediaWorker = Executors.newSingleThreadExecutor()
     private val catalogueWorker=Executors.newSingleThreadExecutor()
+    @Volatile private var moduleSnapshot:PandoraModuleSnapshot?=null
+    @JavascriptInterface
+    fun moduleIndexPage(scanId:String,offset:Int):String{
+        val snapshot=moduleSnapshot
+        return if(snapshot?.id==scanId)snapshot.page(offset).toString()
+        else JSONObject().put("ok",false).put("pending",true).toString()
+    }
     @Volatile private var responder: ((String, String) -> Unit)? = null
 
     internal fun setResponder(callback: (String, String) -> Unit) {
@@ -674,7 +681,12 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     private fun executeAction(command: String, request: JSONObject): String = try {
         when (command) {
-            "moduleIndex"->PandoraModuleIndex.scan(activity,rootFiles,::registerThumbnail)
+            "moduleIndex"->{
+                val scanId=request.getString("scanId")
+                require(scanId.matches(Regex("[a-zA-Z0-9_-]{1,40}"))){"Identificador inválido."}
+                val snapshot=PandoraModuleSnapshot(scanId);moduleSnapshot=snapshot
+                PandoraModuleIndex.scan(activity,rootFiles,::registerThumbnail,snapshot::add)
+            }
             "moduleMetadata"->{
                 val paths=request.getJSONArray("paths")
                 require(paths.length() in 1..60){"Selecione até 60 mídias para análise."}

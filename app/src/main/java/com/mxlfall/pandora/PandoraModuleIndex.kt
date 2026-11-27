@@ -79,61 +79,48 @@ internal object PandoraModuleIndex {
                 .put("genre",value(android.media.MediaMetadataRetriever.METADATA_KEY_GENRE))
         }finally{runCatching{retriever.release()}}
     }
-    fun scan(context:Context,roots:Map<String,File>,thumbnail:(File,Long,Long)->String):String{
+    fun scan(context:Context,roots:Map<String,File>,thumbnail:(File,Long,Long)->String,publish:(JSONObject)->Unit):String{
         val catalogue=PandoraFileCatalog(context)
         val metadata=tags(context)
-        val output=JSONArray()
+        var total=0
+        val seen=hashSetOf<String>()
         val visited=hashSetOf<String>()
         val counts=mutableMapOf<String,Int>()
         val queue=ArrayDeque<Pair<File,Int>>()
         val locations=roots.entries.map{it.key to it.value.canonicalPath}.sortedByDescending{it.second.length}
-        for(root in roots.values){
-            listOf("Music","Movies","Download","Documents","Books","Audiobooks","Pictures","DCIM").forEach{queue.addLast(File(root,it) to 1)}
-            queue.addLast(root to 0)
-        }
         var dirs=0;var truncated=false
-        while(queue.isNotEmpty()&&dirs<MAX_DIRS&&output.length()<MAX_ITEMS){
-            if(Thread.currentThread().isInterrupted)throw InterruptedException("Indexação interrompida.")
-            val (folder,depth)=queue.removeFirst()
-            if(depth>32||!folder.isDirectory||!folder.canRead())continue
-            val canonical=runCatching{folder.canonicalPath}.getOrNull()?:continue
-            if(!locations.any{PandoraPathPolicy.isInside(it.second,canonical)}||!visited.add(canonical))continue
-            dirs++
-            for(file in folder.listFiles().orEmpty()){
-                if(output.length()>=MAX_ITEMS){truncated=true;break}
-                if(java.nio.file.Files.isSymbolicLink(file.toPath()))continue
-                if(file.isDirectory){
-                    if(file.name in setOf("cache",".cache",".thumbnails","pandora-trash")||file.name in setOf("data","obb")&&folder.name=="Android")continue
-                    if(depth<32)queue.addLast(file to depth+1)
-                    continue
-                }
-                if(!file.isFile||!file.canRead())continue
-                val models=catalogue.recognize(file.name)
-                val ext=file.extension.lowercase(Locale.ROOT)
-                val first=models.firstOrNull()
-                val kind=when{
-                    ext=="pdf"||models.any{it.viewer=="ebook"||it.viewer=="comic"}->"book"
-                    first?.type=="audio"->"audio"
-                    first?.type=="video"->"video"
-                    first?.type=="archive"->"archive"
-                    first?.type=="app"->"app"
-                    ext in setOf("rpgmvp","png_","jpg","jpeg","png","webp")->"convert"
-                    else->continue
-                }
+        fun include(file:File){
+            if(total>=MAX_ITEMS){truncated=true;return}
+            if(!file.isFile||!file.canRead()||java.nio.file.Files.isSymbolicLink(file.toPath()))return
+            val models=catalogue.recognize(file.name)
+            val ext=models.firstOrNull()?.extension?:file.extension.lowercase(Locale.ROOT)
+            val actualExt=file.extension.lowercase(Locale.ROOT)
+            val path=runCatching{file.canonicalPath}.getOrNull()?:return
+            val location=locations.firstOrNull{PandoraPathPolicy.isChild(it.second,path)}?:return
+            val parts=path.removePrefix(location.second+File.separator).split(File.separatorChar)
+            if(parts.any{runCatching{PandoraPathPolicy.validateSegment(it)}.isFailure})return
+            if(parts.any{it in setOf("cache",".cache",".thumbnails","pandora-trash")})return
+            if(parts.zipWithNext().any{(a,b)->a=="Android"&&b in setOf("data","obb")})return
+            if(!seen.add(path))return
+            val full=JSONArray().put(location.first);parts.forEach{full.put(it)}
+            val tag=metadata[path]?:Tags()
+            val kinds=linkedSetOf<String>()
+            if(ext=="pdf"||models.any{it.viewer=="ebook"||it.viewer=="comic"})kinds.add("book")
+            if(models.any{it.type=="audio"})kinds.add("audio")
+            if(models.any{it.type=="video"})kinds.add("video")
+            if(models.any{it.type=="archive"}||actualExt in setOf("zip","rar","7z","tar","gz","bz2","xz","zst","tgz","tbz2","txz","cbz","cbr"))kinds.add("archive")
+            if(models.any{it.type=="app"})kinds.add("app")
+            if(actualExt in setOf("rpgmvp","png_","jpg","jpeg","png","webp"))kinds.add("convert")
+            for(kind in kinds){
+                if(total>=MAX_ITEMS){truncated=true;break}
                 val count=counts[kind]?:0
                 if(count>=MAX_PER_KIND){truncated=true;continue}
-                val path=runCatching{file.canonicalPath}.getOrNull()?:continue
-                val location=locations.firstOrNull{PandoraPathPolicy.isChild(it.second,path)}?:continue
-                val parts=path.removePrefix(location.second+File.separator).split(File.separatorChar)
-                if(parts.any{runCatching{PandoraPathPolicy.validateSegment(it)}.isFailure})continue
-                val full=JSONArray().put(location.first);parts.forEach{full.put(it)}
-                val tag=metadata[path]?:Tags()
-                val row=JSONObject().put("path",full).put("kind",kind).put("type",first?.type?:"file")
-                    .put("name",file.name).put("ext",ext).put("size",file.length()).put("modified",file.lastModified())
-                if(kind=="audio"){
-                    row.put("title",tag.title).put("artist",tag.artist).put("album",tag.album).put("genre",tag.genre)
-                        .put("music",tag.music||parts.firstOrNull().equals("Music",true)).put("duration",tag.duration)
-                }
+                val type=when(kind){"book"->"doc";"convert"->"image";else->kind}
+                val row=JSONObject().put("path",full).put("kind",kind).put("type",type)
+                    .put("name",file.name).put("ext",if(kind=="archive"&&actualExt=="zip")"zip"else ext)
+                    .put("size",file.length()).put("modified",file.lastModified())
+                if(kind=="audio")row.put("title",tag.title).put("artist",tag.artist).put("album",tag.album).put("genre",tag.genre)
+                    .put("music",tag.music||parts.firstOrNull().equals("Music",true)).put("duration",tag.duration)
                 if(kind=="video")row.put("duration",tag.duration).put("videoClass",videoClass(tag.duration))
                     .put("thumb",thumbnail(file,file.lastModified(),file.length()))
                 if(kind=="book"){
@@ -141,9 +128,36 @@ internal object PandoraModuleIndex {
                     if(ext in setOf("pdf","cbz"))row.put("thumb",thumbnail(file,file.lastModified(),file.length()))
                 }
                 if(kind=="app"&&ext=="apk")row.put("thumb",thumbnail(file,file.lastModified(),file.length()))
-                output.put(row);counts[kind]=count+1
+                publish(row);counts[kind]=count+1;total++
             }
         }
-        return JSONObject().put("ok",true).put("items",output).put("truncated",truncated||queue.isNotEmpty()).toString()
+        // Seed the first results from MediaStore, then enrich by real filesystem
+        // discovery (including .nomedia and hidden folders). Deduplicate paths.
+        for(path in metadata.keys){
+            if(Thread.currentThread().isInterrupted)throw InterruptedException("Indexação interrompida.")
+            if(total>=MAX_ITEMS){truncated=true;break}
+            include(File(path))
+        }
+        for(root in roots.values){
+            listOf("Music","Movies","Download","Documents","Books","Audiobooks","Pictures","DCIM").forEach{queue.addLast(File(root,it) to 1)}
+            queue.addLast(root to 0)
+        }
+        while(queue.isNotEmpty()&&dirs<MAX_DIRS&&total<MAX_ITEMS){
+            if(Thread.currentThread().isInterrupted)throw InterruptedException("Indexação interrompida.")
+            val (folder,depth)=queue.removeFirst()
+            if(depth>32||!folder.isDirectory||!folder.canRead())continue
+            val canonical=runCatching{folder.canonicalPath}.getOrNull()?:continue
+            if(!locations.any{PandoraPathPolicy.isInside(it.second,canonical)}||!visited.add(canonical))continue
+            dirs++
+            for(file in folder.listFiles().orEmpty()){
+                if(total>=MAX_ITEMS){truncated=true;break}
+                if(java.nio.file.Files.isSymbolicLink(file.toPath()))continue
+                if(file.isDirectory){
+                    if(file.name in setOf("cache",".cache",".thumbnails","pandora-trash")||file.name in setOf("data","obb")&&folder.name=="Android")continue
+                    if(depth<32)queue.addLast(file to depth+1)
+                }else include(file)
+            }
+        }
+        return JSONObject().put("ok",true).put("count",total).put("truncated",truncated||queue.isNotEmpty()).toString()
     }
 }
