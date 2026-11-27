@@ -78,6 +78,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     fun rotateVideoScreen() { activity.runOnUiThread { (activity as? PandoraWebActivity)?.rotateVideoScreen() } }
 
     @JavascriptInterface
+    fun setVideoAutoRotate(enabled: Boolean) {
+        activity.runOnUiThread { (activity as? PandoraWebActivity)?.setVideoAutoRotate(enabled) }
+    }
+
+    @JavascriptInterface
     fun resetVideoScreen() { activity.runOnUiThread { (activity as? PandoraWebActivity)?.resetVideoScreen() } }
 
     @JavascriptInterface
@@ -424,6 +429,29 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 activity, rootFiles, ::registerThumbnail,
                 request.optBoolean("force", false)
             )
+            "saveVideoFrame" -> {
+                val name = checkName(request.getString("name"))
+                require(name.matches(Regex("Quadro_[A-Za-z0-9_-]+\\.png"))) { "Nome da captura inválido." }
+                val encoded = request.getString("png")
+                require(encoded.length in 12..(64 * 1024 * 1024)) { "Captura muito grande ou vazia." }
+                val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+                val signature = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
+                require(bytes.size > 8 && bytes.copyOfRange(0, 8).contentEquals(signature)) { "Captura PNG inválida." }
+                val documents = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS).canonicalFile
+                val folder = File(documents, "Pandora/Capturas de vídeo").canonicalFile
+                require(folder.path.startsWith(documents.path + File.separator)) { "Destino inválido." }
+                require((folder.isDirectory || folder.mkdirs()) && folder.canWrite()) { "Sem acesso à pasta de capturas." }
+                val target = File(folder, name)
+                require(target.createNewFile()) { "Já existe uma captura com esse nome." }
+                try {
+                    target.writeBytes(bytes)
+                } catch (error: Exception) {
+                    target.delete()
+                    throw error
+                }
+                android.media.MediaScannerConnection.scanFile(activity, arrayOf(target.absolutePath), arrayOf("image/png"), null)
+                success("Captura salva em Documents/Pandora/Capturas de vídeo.")
+            }
             "create" -> {
                 val folder = resolve(request.getJSONArray("folder"))
                 require(folder.isDirectory && folder.canWrite()) { "Pasta sem permissão para escrita." }
