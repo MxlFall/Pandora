@@ -65,3 +65,9 @@
 - Lixeira do visualizador recebe progresso e cancelamento, lixeira do Explorador recebe painel com ocultar/reabrir e resultado. Cancelamento não desfaz arquivos já finalizados.
 
 - Testes de regressão: duplicata ignorada preserva origem/destino e continua transferência; cancelamento prévio não remove origem. Lixeira do visualizador: ocultar e reabrir pelo botão de status.
+
+## v0.15.0 — desempenho, PSD e lixeira
+- Galeria complementa MediaStore com imagens/vídeos comuns e especiais em volumes acessíveis, incluindo pastas ocultas e .nomedia; limite 50 mil mídias, 16 mil diretórios, profundidade 32, exclui diretórios privados/cache/lixeira. Não garante acesso a áreas restritas Android. Primeira página 48, miniaturas comuns 192px. Cache existente preservado.
+- PSD/PSB 8-bit RAW/RLE: amostragem durante leitura, até 300 MP de origem, até 6 MP na prévia, não aloca bitmap integral. ZIP/ZIP prediction e outros modos não suportados.
+- Conversão individual grava cópia em Documents/Pandora/Cópia de Conversão, nome único, temporário e commit sem sobrescrever.
+- Lixeira: miniaturas, visualização nativa de mídia na raiz por ID, abrir outros arquivos externamente, ações de restauração/exclusão na barra, modo somente leitura no visualizador. Pastas inteiras restauráveis, sem navegação interna nesta etapa. Seleção em lista sobre o ícone.

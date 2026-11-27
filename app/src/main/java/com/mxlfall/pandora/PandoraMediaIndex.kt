@@ -17,10 +17,10 @@ import java.util.ArrayDeque
  * the gallery again never needs a full device scan.
  */
 internal object PandoraMediaIndex {
-    private const val MAX_RESULTS = 15000
+    private const val MAX_RESULTS = 50000
     private const val PREVIEW_RESULTS = 260
     private const val MAX_AGE_MS = 10 * 60 * 1000L
-    private const val CACHE_FILE = "pandora-media-index-v3.json"
+    private const val CACHE_FILE = "pandora-media-index-v4.json"
 
     private fun cached(context: Context): JSONObject? {
         val file = File(context.cacheDir, CACHE_FILE)
@@ -124,12 +124,12 @@ internal object PandoraMediaIndex {
             queue.addLast(root to 0)
         }
         var directoriesVisited = 0
-        val maxDirectories = if (limit <= PREVIEW_RESULTS) 350 else 2200
+        val maxDirectories = if (limit <= PREVIEW_RESULTS) 350 else 16000
         while (queue.isNotEmpty() && output.length() < limit &&
             directoriesVisited < maxDirectories
         ) {
             val (directory, depth) = queue.removeFirst()
-            if (depth > 12 || !directory.isDirectory || !directory.canRead()) continue
+            if (depth > 32 || !directory.isDirectory || !directory.canRead()) continue
             val canonical = try { directory.canonicalPath } catch (_: Exception) { continue }
             if (!visited.add(canonical)) continue
             if (!roots.values.any { root ->
@@ -143,7 +143,7 @@ internal object PandoraMediaIndex {
                 if (child.isDirectory) {
                     if (child.name in setOf("data", "obb") &&
                         directory.name == "Android") continue
-                    if (child.name in setOf(".thumbnails", "cache", ".cache")) continue
+                    if (child.name in setOf(".thumbnails", "cache", ".cache", "pandora-trash")) continue
                     queue.addLast(child to depth + 1)
                 } else if (child.isFile && child.canRead()) {
                     if (specialsOnly && child.extension.lowercase() !in specialImageSuffixes)
@@ -246,6 +246,7 @@ internal object PandoraMediaIndex {
                 val type = if (cursor.getInt(ti) ==
                     MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO) "video" else "image"
                 val file = File(path)
+                if(!file.isFile||!file.canRead()||path.contains("/pandora-trash/")||path.contains("/Android/data/")||path.contains("/Android/obb/"))continue
                 entries.put(JSONArray()
                     .put(segments).put(type).put(size).put(modified)
                     .put(thumbnailUrl(file, modified, size)))
@@ -261,7 +262,7 @@ internal object PandoraMediaIndex {
             // MediaStore does not index Photoshop, SVG or encrypted game graphics
             // consistently. Enrich the full index on the worker, never on the UI.
             truncated = filesystemFallback(
-                context, roots, thumbnailUrl, limit, entries, specialsOnly = true
+                context, roots, thumbnailUrl, limit, entries, specialsOnly = false
             ) || truncated
         }
         val response = JSONObject().put("ok", true)

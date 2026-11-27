@@ -115,8 +115,22 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         activity.runOnUiThread { (activity as? PandoraWebActivity)?.enterVideoPip(width, height) }
     }
 
+    internal fun isTrashPath(path:String):Boolean=runCatching{JSONArray(path).optString(0)=="Lixeira"}.getOrDefault(false)
+    private fun trashFile(parts:JSONArray):File{
+        require(parts.length()==2&&parts.optString(0)=="Lixeira"){"Item inválido."}
+        val entry=trash.list().firstOrNull{it.id==parts.getString(1)}?:error("Item não encontrado na lixeira.")
+        return File(entry.storedPath).also{require(it.exists()&&it.canRead()){"Item indisponível."}}
+    }
+    private fun readFile(parts:JSONArray):File=if(parts.optString(0)=="Lixeira")trashFile(parts)else resolve(parts)
+    internal fun conversionFolder():File{
+        val root=rootFiles["Armazenamento interno"]?:error("Armazenamento interno indisponível.")
+        val folder=File(root,"Documents/Pandora/Cópia de Conversão")
+        require(PandoraPathPolicy.isChild(root.canonicalPath,folder.canonicalPath)){"Destino inválido."}
+        require(folder.isDirectory||folder.mkdirs()){"Não foi possível criar a pasta de conversão."}
+        return folder
+    }
     internal fun viewerFile(path: String): File {
-        val file = resolve(JSONArray(path))
+        val file = readFile(JSONArray(path))
         require(mediaAllowed(file) && fileType(file) in setOf("image", "video")) { "Mídia indisponível." }
         return file
     }
@@ -140,6 +154,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         return bytes
     }
     internal fun viewerRename(path: String, name: String): String {
+        require(!isTrashPath(path)){"Restaure o arquivo antes de renomear."}
         val original = viewerFile(path)
         val newName = checkName(name)
         require(newName.substringAfterLast('.', "").equals(original.extension, ignoreCase = true)) {
@@ -157,6 +172,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
 
     internal fun viewerReturn(command: String, path: String) {
+        require(!isTrashPath(path)){"Restaure o arquivo primeiro."}
         require(command in setOf("copy", "cut", "locate")) { "Ação inválida." }
         viewerFile(path)
         val host = activity as? PandoraWebActivity ?: error("Explorador indisponível.")
@@ -164,6 +180,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
 
     internal fun viewerTrash(path: String): TrashReport {
+        require(!isTrashPath(path)){"Use as operações da lixeira."}
         val report = trash.moveToTrash(listOf(viewerFile(path)))
         if (report.succeeded > 0) (activity as? PandoraWebActivity)?.mediaViewerChanged = true
         return report
@@ -369,6 +386,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             entries.put(JSONObject()
                 .put("id", entry.id).put("name", entry.name)
                 .put("type", fileType(File(entry.storedPath)))
+                .put("size",File(entry.storedPath).length())
+                .put("thumbUrl",if(fileType(File(entry.storedPath)) in setOf("image","video"))registerThumbnail(File(entry.storedPath))else "")
                 .put("date", entry.deletedAt))
         }
         JSONObject().put("ok", true).put("entries", entries).toString()
@@ -400,11 +419,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     private fun mediaAllowed(file: File): Boolean =
         file.isFile && file.canRead() &&
-        rootFiles.values.any { root ->
+        (rootFiles.values.any { root ->
             runCatching {
                 PandoraPathPolicy.isChild(root.canonicalPath, file.canonicalPath)
             }.getOrDefault(false)
-        }
+        } || runCatching{trash.list().any{File(it.storedPath).canonicalPath==file.canonicalPath}}.getOrDefault(false))
 
     internal fun thumbnailResponse(key: String): WebResourceResponse? {
         val file = mediaFiles[key] ?: return null
@@ -432,8 +451,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 return WebResourceResponse(mime,null,ByteArrayInputStream(bytes))
             }
             val bitmap = when (file.extension.lowercase()) {
-                in videoExtensions -> ThumbnailUtils.createVideoThumbnail(file, Size(288, 288), null)
-                in imageExtensions -> ThumbnailUtils.createImageThumbnail(file, Size(288, 288), null)
+                in videoExtensions -> ThumbnailUtils.createVideoThumbnail(file, Size(192, 192), null)
+                in imageExtensions -> ThumbnailUtils.createImageThumbnail(file, Size(192, 192), null)
                 else -> return null
             }
             val bytes = ByteArrayOutputStream().use { output ->
@@ -661,7 +680,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 success(if (command == "restore") trash.restore(entry) else trash.eraseForever(entry))
             }
             "open" -> {
-                val file = resolve(request.getJSONArray("path"))
+                val file = readFile(request.getJSONArray("path"))
                 require(file.isFile && file.canRead()) { "Arquivo inacessível." }
                 activity.runOnUiThread {
                     try {

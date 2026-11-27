@@ -15,7 +15,8 @@ import kotlin.math.max
  * the phone's memory. Larger files require a future tiled native decoder.
  */
 internal object PandoraPsdPreview {
-    private const val MAX_PIXELS = 6_000_000L
+    private const val MAX_PIXELS = 300_000_000L
+    private const val MAX_PREVIEW_PIXELS = 6_000_000.0
     private const val MAX_CHANNELS = 6
 
     private fun skip(raf: RandomAccessFile, count: Long) {
@@ -94,9 +95,18 @@ internal object PandoraPsdPreview {
                 }
             } else LongArray(0)
 
-            val pixels = IntArray(width * height) { 0xff000000.toInt() }
+            val scale = minOf(1.0,maxSide.toDouble()/max(width,height),kotlin.math.sqrt(MAX_PREVIEW_PIXELS/(width.toDouble()*height)))
+            val outW=max(1,(width*scale).toInt());val outH=max(1,(height*scale).toInt())
+            val pixels=IntArray(outW*outH){0xff000000.toInt()}
+            val sampleX=IntArray(outW){(it.toLong()*width/outW).toInt()}
             for (channel in 0 until channels) {
+                var nextRow=0
                 for (row in 0 until height) {
+                    val needed=nextRow<outH&&(nextRow.toLong()*height/outH).toInt()==row
+                    if(!needed){
+                        skip(raf,if(compression==0)width.toLong()else lengths[channel*height+row])
+                        continue
+                    }
                     val data = if (compression == 0) {
                         ByteArray(width).also { raf.readFully(it) }
                     } else {
@@ -106,9 +116,9 @@ internal object PandoraPsdPreview {
                         ) { "Linha Photoshop compactada inválida." }
                         packbits(ByteArray(count.toInt()).also { raf.readFully(it) }, width)
                     }
-                    for (x in 0 until width) {
-                        val idx = row * width + x
-                        val value = data[x].toInt() and 255
+                    for (x in 0 until outW) {
+                        val idx = nextRow * outW + x
+                        val value = data[sampleX[x]].toInt() and 255
                         val pixel = pixels[idx]
                         pixels[idx] = if (colorMode == 1) {
                             when (channel) {
@@ -127,24 +137,14 @@ internal object PandoraPsdPreview {
                             }
                         }
                     }
+                    nextRow++
                 }
             }
-            val bitmap = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+            val bitmap = Bitmap.createBitmap(pixels, outW, outH, Bitmap.Config.ARGB_8888)
             try {
-                val scale = minOf(1.0, maxSide.toDouble() / max(width, height))
-                val output = if (scale < 1) Bitmap.createScaledBitmap(
-                    bitmap, max(1, (width * scale).toInt()),
-                    max(1, (height * scale).toInt()), true
-                ) else bitmap
-                try {
-                    ByteArrayOutputStream().use { stream ->
-                        require(output.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
-                            "Não foi possível renderizar Photoshop."
-                        }
-                        stream.toByteArray()
-                    }
-                } finally {
-                    if (output !== bitmap) output.recycle()
+                ByteArrayOutputStream().use { stream ->
+                    require(bitmap.compress(Bitmap.CompressFormat.PNG,100,stream)){"Não foi possível renderizar Photoshop."}
+                    stream.toByteArray()
                 }
             } finally {
                 bitmap.recycle()

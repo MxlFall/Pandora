@@ -130,6 +130,7 @@
         if (used.has(name)) name += ' [' + entry.id.slice(0,8) + ']';
         used.add(name);
         trashIds.set(name, entry.id);
+        metadataCache.set(pathKey([...path,name]),{size:Number(entry.size)||0,thumbUrl:entry.thumbUrl||'',date:entry.date,modified:entry.date,created:null});
         return [name, entry.type];
       });
     }
@@ -164,6 +165,7 @@
   };
 
   meta = function(name, type, folder) {
+    if(Array.isArray(folder)&&folder[0]==='Lixeira')return metadataCache.get(pathKey([...folder,name]))||{size:0,date:0,modified:0};
     if (!Array.isArray(folder) || !isNativeFolder(folder)) {
       return {size:0,date:0,created:null,modified:0};
     }
@@ -207,9 +209,9 @@
     metadataCache.get(pathKey(filePath(f.path,f.name)))?.thumbUrl ||
     android.thumbnailUrl(JSON.stringify(filePath(f.path,f.name))) || '';
   window.PandoraFilePreview = (file, tab) => {
-    if (!isNativeFolder(tab.path) ||
+    if ((!isNativeFolder(tab.path)&&tab.path[0]!=='Lixeira') ||
         !['image','video'].includes(file.type)) return iconFor(file.type);
-    const src=thumbnailFor({...file,path:tab.path});
+    const src=tab.path[0]==='Lixeira'?metadataCache.get(pathKey([...tab.path,file.name]))?.thumbUrl:thumbnailFor({...file,path:tab.path});
     if (!src) return iconFor(file.type);
     return '<span class="file-media-thumb"><img loading="lazy" decoding="async" src="' +
       esc(src)+'" alt="">'+(file.type==='video'?
@@ -360,7 +362,7 @@
     const key=JSON.stringify([filter,p.hidden,galleryRevision]);
     const cached=galleryCache.get(key);
     if(cached) return cached;
-    const media=indexedMedia.filter(f=>(p.hidden||!f.name.startsWith('.')) &&
+    const media=indexedMedia.filter(f=>(p.hidden||(!f.name.startsWith('.')&&!f.path.some(n=>n.startsWith('.')))) &&
       galleryAllowed(f.name,f.type,f.path,filter));
     const albumsByPath=new Map(),hierarchyByPath=new Map(),byFolder=new Map();
     for(const f of media) {
@@ -445,6 +447,14 @@
   requestMediaIndex();
 
   openInternalFile = function(name, type, path) {
+    if(path[0]==='Lixeira'){
+      const id=trashIds.get(name);if(!id){toast('Item indisponível.');return}
+      if(['image','video'].includes(type)){
+        const items=itemList(current()).filter(f=>['image','video'].includes(f.type)&&trashIds.has(f.name)).map(f=>['Lixeira',trashIds.get(f.name)]);
+        perform('mediaViewer',{items,index:Math.max(0,items.findIndex(p=>p[1]===id))},r=>{if(!r.ok)toast(r.message)});
+      }else perform('open',{path:['Lixeira',id]},r=>{if(!r.ok)toast(r.message)});
+      return;
+    }
     if (!isNativeFolder(path)) {
       toast('Este módulo ainda não tem acesso nativo a esses arquivos.');
       return;
@@ -481,6 +491,10 @@
       toast(action==='copy'?'Escolha a pasta de destino.':'Escolha a pasta para mover.');
       return;
     }
+    if(action==='trashselect'){command('select');return}
+    if(action==='trashall'){command('selectall');return}
+    if(action==='trashcancel'){exitSelection();return}
+    if(action==='trashempty'){emptyTrashDialog();return}
     if (action==='delete') { deleteDialog(); return; }
     if (action==='rename') { renameDialog(); return; }
     if (action==='restore') { restoreDialog(); return; }

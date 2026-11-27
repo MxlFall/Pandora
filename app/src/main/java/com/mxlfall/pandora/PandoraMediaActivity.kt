@@ -86,11 +86,7 @@ class PandoraMediaActivity:ComponentActivity(){
     private var trashProgressDialog:AlertDialog?=null
     private data class ExportRequest(val path:String,val mime:String,val ext:String)
     private var exportRequest:ExportRequest?=null
-    private val exportPicker=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
-        val request=exportRequest;exportRequest=null
-        val uri=result.data?.data
-        if(result.resultCode==android.app.Activity.RESULT_OK&&request!=null&&uri!=null)exportImage(request,uri)
-    }
+    private fun inTrash()=paths.getOrNull(index)?.let{session.bridge.isTrashPath(it)}==true
     private var imageBackground="auto"
     private var pixelZoom=false
     private var imageDeepZoom=false
@@ -398,7 +394,8 @@ class PandoraMediaActivity:ComponentActivity(){
         titleText.text=runCatching{val a=JSONArray(paths[index]);a.getString(a.length()-1)}.getOrDefault("")
         count.text=(index+1).toString()+" de "+paths.size
         prev.isEnabled=!busy&&index>0;next.isEnabled=!busy&&index<paths.lastIndex
-        queue.isEnabled=!busy;trash.isEnabled=!busy&&file!=null
+        queue.isEnabled=!busy;trash.isEnabled=!busy&&file!=null&&!inTrash()
+        trash.visibility=if(inTrash())View.GONE else View.VISIBLE
         info.isEnabled=!busy&&file!=null;menu.isEnabled=!busy
         listOf(prev,next,queue,trash,info,menu).forEach{it.alpha=if(it.isEnabled)1f else .4f}
     }
@@ -542,22 +539,25 @@ class PandoraMediaActivity:ComponentActivity(){
         choose("Salvar como",listOf("PNG · sem perdas","JPG · fundo branco","WebP · sem perdas")){i->
             val ext=listOf("png","jpg","webp")[i]
             val mime=listOf("image/png","image/jpeg","image/webp")[i]
-            exportRequest=ExportRequest(paths[index],mime,ext)
-            val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime)
-                .putExtra(Intent.EXTRA_TITLE,f.nameWithoutExtension+"."+ext)
-            exportPicker.launch(intent)
+            exportImage(ExportRequest(paths[index],mime,ext))
         }
     }
-    private fun exportImage(request:ExportRequest,uri:Uri){
+    private fun exportImage(request:ExportRequest){
         if(busy)return
         busy=true;updateNav();setStatus("Convertendo…")
         executor.execute{
             val result=runCatching{
                 val source=session.bridge.viewerFile(request.path)
                 val ext=source.extension.lowercase()
+                val folder=session.bridge.conversionFolder()
+                var target=File(folder,source.nameWithoutExtension+"."+request.ext)
+                var suffix=1
+                while(target.exists()){target=File(folder,source.nameWithoutExtension+" ("+(suffix++)+")."+request.ext)}
+                val temp=File(folder,".pandora-"+UUID.randomUUID()+".part")
+                try{
                 if(ext in setOf("rpgmvp","png_")&&request.ext=="png"){
                     val bytes=session.bridge.viewerRpg(source)
-                    contentResolver.openOutputStream(uri,"w")?.use{it.write(bytes)}?:error("Destino indisponível.")
+                    temp.outputStream().use{it.write(bytes)}
                 }else{
                     val special=ext in setOf("svg","svgz","psd","psb","rpgmvp","png_","ipv")
                     val bitmap=if(special){
@@ -578,14 +578,17 @@ class PandoraMediaActivity:ComponentActivity(){
                             Canvas(output).apply{drawColor(Color.WHITE);drawBitmap(bitmap,0f,0f,null)}
                         }
                         val format=when(request.ext){"jpg"->Bitmap.CompressFormat.JPEG;"webp"->if(android.os.Build.VERSION.SDK_INT>=30)Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP;else->Bitmap.CompressFormat.PNG}
-                        contentResolver.openOutputStream(uri,"w")?.use{check(output.compress(format,95,it)){"Falha ao codificar."}}?:error("Destino indisponível.")
+                        temp.outputStream().use{check(output.compress(format,95,it)){"Falha ao codificar."}}
                     }finally{if(output!==bitmap)output.recycle();bitmap.recycle()}
                 }
+                java.nio.file.Files.move(temp.toPath(),target.toPath())
+                }finally{temp.delete()}
+                target.name
             }
             runOnUiThread{
                 if(dead)return@runOnUiThread
                 busy=false;updateNav();setStatus("")
-                Toast.makeText(this,if(result.isSuccess)"Imagem exportada." else result.exceptionOrNull()?.message?:"Falha na conversão.",Toast.LENGTH_LONG).show()
+                Toast.makeText(this,if(result.isSuccess)"Salvo em Documents/Pandora/Cópia de Conversão: "+result.getOrNull() else result.exceptionOrNull()?.message?:"Falha na conversão.",Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -1200,13 +1203,15 @@ class PandoraMediaActivity:ComponentActivity(){
             item(rotations,name,R.drawable.mv_rotate){if(isVideo){videoAngle=(videoAngle+angle+360f)%360f;resetVideoZoom()}else image.rotateImage(angle)}
         }
         item(panel,"Propriedades",R.drawable.mv_info){showInfo()}
-        item(panel,"Renomear",R.drawable.mv_edit){renameCurrent()}
+        if(!inTrash())item(panel,"Renomear",R.drawable.mv_edit){renameCurrent()}
         item(panel,"Compartilhar",R.drawable.mv_share){external(true)}
         item(panel,"Abrir com",R.drawable.mv_open){external(false)}
-        item(panel,"Localizar na pasta",R.drawable.mv_folder){returnToExplorer("locate")}
-        item(panel,"Apagar",R.drawable.mv_trash){confirmTrash()}
-        item(panel,"Copiar",R.drawable.mv_copy){returnToExplorer("copy")}
-        item(panel,"Cortar",R.drawable.mv_cut){returnToExplorer("cut")}
+        if(!inTrash()){
+            item(panel,"Localizar na pasta",R.drawable.mv_folder){returnToExplorer("locate")}
+            item(panel,"Apagar",R.drawable.mv_trash){confirmTrash()}
+            item(panel,"Copiar",R.drawable.mv_copy){returnToExplorer("copy")}
+            item(panel,"Cortar",R.drawable.mv_cut){returnToExplorer("cut")}
+        }
         val improvements=group(panel,"Melhorias")
         if(isVideo){
             var repeatBox:CheckBox?=null
