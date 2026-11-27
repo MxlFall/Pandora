@@ -20,7 +20,7 @@ internal object PandoraMediaIndex {
     private const val MAX_RESULTS = 15000
     private const val PREVIEW_RESULTS = 260
     private const val MAX_AGE_MS = 10 * 60 * 1000L
-    private const val CACHE_FILE = "pandora-media-index-v2.json"
+    private const val CACHE_FILE = "pandora-media-index-v3.json"
 
     private fun cached(context: Context): JSONObject? {
         val file = File(context.cacheDir, CACHE_FILE)
@@ -102,7 +102,7 @@ internal object PandoraMediaIndex {
     ): Boolean {
         val catalogue = PandoraFileCatalog(context)
         val specialImageSuffixes = setOf(
-            "svg", "svgz", "psd", "psb", "rpgmvp", "png_",
+            "svg", "svgz", "psd", "psb", "rpgmvp", "png_", "ipv",
             "tif", "tiff", "jxl", "dng", "cr2", "cr3", "nef",
             "arw", "raf", "rw2", "orf", "heic", "heif", "avif"
         )

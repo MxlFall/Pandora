@@ -191,7 +191,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     // and video pipelines. Unsupported ones retain their category icon.
     private val imageExtensions = setOf(
         "jpg", "jpeg", "jpe", "png", "webp", "gif", "bmp",
-        "heic", "heif", "avif", "apng", "svg", "svgz", "psd", "psb", "rpgmvp", "png_"
+        "heic", "heif", "avif", "apng", "svg", "svgz", "psd", "psb", "rpgmvp", "png_", "ipv"
     )
     private val videoExtensions = setOf(
         "mp4", "mkv", "mov", "webm", "avi", "3gp", "m4v"
@@ -374,13 +374,21 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         if (!mediaAllowed(file)) return null
         try {
             val ext = file.extension.lowercase()
-            val png = ext in setOf("rpgmvp","png_","psd","psb")
+            val png = ext in setOf("rpgmvp","png_","psd","psb","ipv")
             val mime = if(png) "image/png" else "image/jpeg"
             val cached = synchronized(thumbnails) { thumbnails.get(key) }
             if (cached != null) return WebResourceResponse(mime, null, ByteArrayInputStream(cached))
             if (ext == "svg" || ext == "svgz") return PandoraSvgPreview.response(file)
             if(png){
                 val bytes=if(ext=="psd"||ext=="psb") PandoraPsdPreview.png(file,288)
+                else if(ext=="ipv") {
+                    val bitmap=android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(PandoraIpvPreview.read(file)))){decoder,info,_->
+                        val factor=minOf(1.0,288.0/maxOf(info.size.width,info.size.height))
+                        decoder.setTargetSize(maxOf(1,(info.size.width*factor).toInt()),maxOf(1,(info.size.height*factor).toInt()))
+                        decoder.allocator=android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    }
+                    try{ByteArrayOutputStream().use{bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it);it.toByteArray()}}finally{bitmap.recycle()}
+                }
                 else runCatching{PandoraRpgImage.thumbnail(file)}.getOrElse{PandoraRpgImage.thumbnail(file,rpgSessionKeys[rpgKeyScope(file)] ?: throw it)}
                 synchronized(thumbnails){thumbnails.put(key,bytes)}
                 return WebResourceResponse(mime,null,ByteArrayInputStream(bytes))
@@ -409,6 +417,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         return try {
             val ext = file.extension.lowercase()
             if (ext == "svg" || ext == "svgz") return PandoraSvgPreview.response(file)
+            if (ext == "ipv") return WebResourceResponse("image/png",null,ByteArrayInputStream(PandoraIpvPreview.read(file)))
             if (ext == "psd" || ext == "psb") return WebResourceResponse(
                 "image/png", null,
                 ByteArrayInputStream(PandoraPsdPreview.png(file, 3000))

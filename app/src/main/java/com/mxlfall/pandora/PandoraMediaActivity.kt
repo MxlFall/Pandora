@@ -21,6 +21,9 @@ import android.view.*
 import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.MimeTypes
 import androidx.core.content.FileProvider
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -80,6 +83,31 @@ class PandoraMediaActivity:ComponentActivity(){
     private lateinit var loadingPreview:ImageView
     private lateinit var unlock:Button
     private var locked=false
+    private var imageBackground="auto"
+    private var pixelZoom=false
+    private var stopAt=0L
+    private var subtitlePath:String?=null
+    private var subtitleUri:Uri?=null
+    private var captured:Bitmap?=null
+    private val stopTimer=Runnable{
+        stopAt=0L
+        player?.pause()
+        if(!locked&&!pip)setChrome(true)
+        Toast.makeText(this,"Temporizador concluído.",Toast.LENGTH_SHORT).show()
+    }
+    private val subtitlePicker=registerForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        if(uri!=null&&player!=null&&isVideo)attachSubtitle(uri)
+    }
+    private val frameSaver=registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")){uri->
+        val bitmap=captured;captured=null
+        if(uri!=null&&bitmap!=null){
+            executor.execute{
+                val success=runCatching{contentResolver.openOutputStream(uri)?.use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}==true}.getOrDefault(false)
+                bitmap.recycle()
+                runOnUiThread{if(!dead)Toast.makeText(this,if(success)"Quadro salvo." else "Não foi possível salvar o quadro.",Toast.LENGTH_SHORT).show()}
+            }
+        }else bitmap?.recycle()
+    }
     private var verticalGesture=false
     private var verticalBrightness=false
     private var brightnessStart=.5f
@@ -174,6 +202,8 @@ class PandoraMediaActivity:ComponentActivity(){
         super.onCreate(state)
         autoNext=playbackPrefs.getBoolean("autoNext",false)
         rememberPosition=playbackPrefs.getBoolean("remember",true)
+        imageBackground=playbackPrefs.getString("imageBackground","auto")?:"auto"
+        pixelZoom=playbackPrefs.getBoolean("pixelZoom",false)
         volumeControlStream=android.media.AudioManager.STREAM_MUSIC
         val value=PandoraMediaSessions.take(intent.getStringExtra("session").orEmpty())
         if(value==null){Toast.makeText(this,"Abra a mídia novamente.",Toast.LENGTH_SHORT).show();finish();return}
@@ -184,7 +214,7 @@ class PandoraMediaActivity:ComponentActivity(){
         WindowCompat.setDecorFitsSystemWindows(window,false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         stage=FrameLayout(this).apply{setBackgroundColor(Color.BLACK)}
-        image=MediaZoomView(this).apply{visibility=View.GONE;onTap={setChrome(!chrome)}}
+        image=MediaZoomView(this).apply{visibility=View.GONE;forcePixels=pixelZoom;onTap={setChrome(!chrome)}}
         neighbor=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_CENTER;setBackgroundColor(Color.BLACK);visibility=View.GONE}
         stage.addView(neighbor,FrameLayout.LayoutParams(-1,-1))
         stage.addView(image,FrameLayout.LayoutParams(-1,-1))
@@ -315,10 +345,8 @@ class PandoraMediaActivity:ComponentActivity(){
         next=iconButton(R.drawable.mv_next,"Próxima mídia"){move(1)}
         queue=iconButton(R.drawable.mv_list,"Lista de imagens e vídeos"){showQueue()}
         trash=iconButton(R.drawable.mv_trash,"Mover para a lixeira"){confirmTrash()}
-        footer.addView(prev,LinearLayout.LayoutParams(dp(48),dp(46)))
-        footer.addView(queue,LinearLayout.LayoutParams(0,dp(46),1f))
-        footer.addView(trash,LinearLayout.LayoutParams(0,dp(46),1f))
-        footer.addView(next,LinearLayout.LayoutParams(dp(48),dp(46)))
+        // Navigation is handled by swipes and the thumbnail strip.
+        // The full queue remains available in More, not on the lower bar.
         animationButton=button("Pausar animação","Pausar ou reproduzir imagem animada"){toggleAnimation()}
         animationButton.visibility=View.GONE
         controls.addView(animationButton,LinearLayout.LayoutParams(-1,dp(44)))
@@ -327,7 +355,8 @@ class PandoraMediaActivity:ComponentActivity(){
         }
         thumbnails=row(true).apply{gravity=Gravity.CENTER;setPadding(dp(4),dp(2),dp(4),dp(2))}
         thumbScroll.addView(thumbnails,android.widget.FrameLayout.LayoutParams(-2,-1))
-        controls.addView(thumbScroll,LinearLayout.LayoutParams(-1,dp(49)))
+        footer.addView(thumbScroll,LinearLayout.LayoutParams(0,dp(49),1f))
+        footer.addView(trash,LinearLayout.LayoutParams(dp(44),dp(49)))
         controls.addView(footer)
         stage.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
         unlock=iconButton(R.drawable.mv_lock,"Desbloquear controles"){setLocked(false)}
@@ -374,7 +403,10 @@ class PandoraMediaActivity:ComponentActivity(){
         val token=++generation
         ui.removeCallbacks(loadingNotice)
         val target=paths[index]
+        if(subtitlePath!=target){subtitleUri=null;subtitlePath=null}
+        stage.setBackgroundColor(if(isVideoPath(target))Color.BLACK else themeImageColor())
         val bitmap=previewCache.get(target)
+        loadingPreview.background=if(isVideoPath(target))ColorDrawable(Color.BLACK) else CheckerBackground(dp(12))
         loadingPreview.setImageBitmap(bitmap);loadingPreview.visibility=if(bitmap!=null)View.VISIBLE else View.GONE
         releasePlayer();clearImage();image.visibility=View.GONE;video.visibility=View.GONE
         stage.findViewWithTag<View>("videoTouch")?.visibility=View.GONE;transport.visibility=View.GONE
@@ -409,6 +441,7 @@ class PandoraMediaActivity:ComponentActivity(){
                 }else if(movie&&f!=null)openVideo(f!!)
                 else if(drawable!=null){
                     image.setImageDrawable(drawable);image.visibility=View.VISIBLE;image.reset()
+                    applyImageBackground()
                     loadingPreview.visibility=View.GONE;loadingPreview.setImageDrawable(null)
                     (drawable as? Animatable)?.start()
                     animationButton.visibility=if(drawable is AnimatedImageDrawable)View.VISIBLE else View.GONE
@@ -435,6 +468,7 @@ class PandoraMediaActivity:ComponentActivity(){
         val src=when(ext){
             "psd","psb"->ImageDecoder.createSource(java.nio.ByteBuffer.wrap(PandoraPsdPreview.png(f,3000)))
             "rpgmvp","png_"->ImageDecoder.createSource(java.nio.ByteBuffer.wrap(session.bridge.viewerRpg(f,key)))
+            "ipv"->ImageDecoder.createSource(java.nio.ByteBuffer.wrap(PandoraIpvPreview.read(f)))
             else->ImageDecoder.createSource(f)
         }
         return ImageDecoder.decodeDrawable(src){decoder,metadata,_->
@@ -445,6 +479,7 @@ class PandoraMediaActivity:ComponentActivity(){
         }
     }
     private fun openVideo(f:File){
+        stage.setBackgroundColor(Color.BLACK)
         video.visibility=View.VISIBLE;video.resizeMode=videoFit
         stage.findViewWithTag<View>("videoTouch")?.visibility=View.VISIBLE;transport.visibility=View.VISIBLE;setStatus("")
         try{
@@ -479,9 +514,134 @@ class PandoraMediaActivity:ComponentActivity(){
                 }
             })
             val resume=if(rememberPosition)playbackPrefs.getLong(positionKey(f),0L)else 0L
-            p.setMediaItem(MediaItem.fromUri(Uri.fromFile(f)),resume.coerceAtLeast(0L))
+            p.setMediaItem(videoItem(f),resume.coerceAtLeast(0L))
             p.prepare();p.playWhenReady=true;updateTransport()
         }catch(e:Exception){loadingPreview.visibility=View.GONE;releasePlayer();setStatus(e.message?:"Reprodução indisponível.",true)}
+    }
+    private fun themeImageColor()=if(lightTheme)0xffe9dfd1.toInt() else 0xffb59a76.toInt()
+    private fun applyImageBackground(){
+        val d=image.drawable?:return
+        val ext=file?.extension?.lowercase().orEmpty()
+        val alpha=(d as? BitmapDrawable)?.bitmap?.hasAlpha()==true||ext in setOf("svg","svgz","png","png_","rpgmvp","webp","gif","apng","psd","psb","ipv")
+        val bg=when(imageBackground){
+            "white"->ColorDrawable(Color.WHITE)
+            "black"->ColorDrawable(Color.BLACK)
+            "theme"->ColorDrawable(themeImageColor())
+            "checker"->CheckerBackground(dp(12))
+            else->if(alpha)CheckerBackground(dp(12))else ColorDrawable(themeImageColor())
+        }
+        stage.background=bg
+    }
+    private fun showBackground(){
+        val keys=listOf("auto","checker","theme","white","black")
+        choose("Fundo da imagem",listOf("Automático","Quadriculado","Cor do tema","Branco","Preto"),keys.indexOf(imageBackground)){i->
+            imageBackground=keys[i];playbackPrefs.edit().putString("imageBackground",imageBackground).apply();applyImageBackground()
+        }
+    }
+    private fun togglePixelZoom(){
+        pixelZoom=!pixelZoom;image.forcePixels=pixelZoom
+        playbackPrefs.edit().putBoolean("pixelZoom",pixelZoom).apply()
+        Toast.makeText(this,if(pixelZoom)"Zoom de pixels ativado" else "Zoom normal",Toast.LENGTH_SHORT).show()
+    }
+    private fun choose(title:String,names:List<String>,selected:Int=-1,action:(Int)->Unit){
+        val panel=row(false).apply{
+            background=GradientDrawable().apply{
+                setColor(if(lightTheme)0xfffff9f0.toInt()else 0xff494137.toInt())
+                cornerRadius=dp(12).toFloat()
+            };setPadding(dp(12),dp(10),dp(12),dp(8))
+        }
+        val fg=if(lightTheme)0xff382e25.toInt()else ink
+        panel.addView(label(title,16f).apply{setTextColor(fg);setPadding(dp(8),dp(5),dp(8),dp(12))})
+        val list=row(false)
+        val scroll=ScrollView(this).apply{addView(list)}
+        panel.addView(scroll,LinearLayout.LayoutParams(-1,min(dp(names.size*44),max(dp(120),stage.height-dp(150)))))
+        val dialog=AlertDialog.Builder(this).setView(panel).create()
+        names.forEachIndexed{i,name->
+            val item=row(true).apply{
+                isClickable=true;isFocusable=true;setPadding(dp(8),0,dp(8),0)
+                background=RippleDrawable(android.content.res.ColorStateList.valueOf(0x33b59a76),ColorDrawable(Color.TRANSPARENT),ColorDrawable(Color.WHITE))
+                setOnClickListener{dialog.dismiss();action(i)}
+            }
+            val icon=ImageView(this).apply{setImageResource(if(i==selected)R.drawable.mv_check else R.drawable.mv_more);setColorFilter(fg)}
+            item.addView(icon,LinearLayout.LayoutParams(dp(22),dp(22)))
+            item.addView(label(name,14f).apply{setTextColor(fg);setPadding(dp(12),0,0,0)},LinearLayout.LayoutParams(0,-1,1f))
+            list.addView(item,LinearLayout.LayoutParams(-1,dp(44)))
+        }
+        panel.addView(button("Cancelar"){dialog.dismiss()}.apply{setTextColor(fg)},LinearLayout.LayoutParams(-1,dp(44)))
+        ui.removeCallbacks(autoHide);dialog.setOnDismissListener{scheduleHide()}
+        dialog.show();dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+    }
+    private fun showTracks(type:Int){
+        val p=player?:return
+        val groups=p.currentTracks.groups.filter{it.type==type}
+        val names=mutableListOf("Desativar")
+        val options=mutableListOf<Pair<androidx.media3.common.Tracks.Group,Int>>()
+        var selected=0
+        for(group in groups)for(i in 0 until group.length){
+            if(!group.isTrackSupported(i))continue
+            val format=group.getTrackFormat(i)
+            val label=listOfNotNull(format.label,format.language,format.sampleMimeType).joinToString(" · ").ifBlank{"Faixa "+(options.size+1)}
+            options.add(group to i);names.add(label)
+            if(group.isTrackSelected(i))selected=names.lastIndex
+        }
+        if(options.isEmpty()){Toast.makeText(this,"Nenhuma faixa compatível encontrada.",Toast.LENGTH_SHORT).show();return}
+        choose(if(type==C.TRACK_TYPE_TEXT)"Legendas" else "Faixas de áudio",names,selected){i->
+            val current=player?:return@choose
+            if(current!==p)return@choose
+            val builder=p.trackSelectionParameters.buildUpon().clearOverridesOfType(type).setTrackTypeDisabled(type,i==0)
+            if(i>0){val(group,track)=options[i-1];builder.addOverride(TrackSelectionOverride(group.mediaTrackGroup,listOf(track)))}
+            p.trackSelectionParameters=builder.build()
+        }
+    }
+    private fun subtitleMime(uri:Uri):String?{
+        val name=runCatching{contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use{if(it.moveToFirst())it.getString(0)else null}}.getOrNull().orEmpty()
+        return when(name.substringAfterLast('.').lowercase()){
+            "srt"->MimeTypes.APPLICATION_SUBRIP
+            "vtt"->MimeTypes.TEXT_VTT
+            "ssa","ass"->MimeTypes.TEXT_SSA
+            "ttml","dfxp"->MimeTypes.APPLICATION_TTML
+            else->null
+        }
+    }
+    private fun videoItem(f:File):MediaItem{
+        val builder=MediaItem.Builder().setUri(Uri.fromFile(f))
+        val uri=subtitleUri
+        val mime=uri?.let{subtitleMime(it)}
+        if(uri!=null&&mime!=null)builder.setSubtitleConfigurations(listOf(
+            MediaItem.SubtitleConfiguration.Builder(uri).setMimeType(mime).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
+        ))
+        return builder.build()
+    }
+    private fun attachSubtitle(uri:Uri){
+        val p=player?:return
+        val f=file?:return
+        if(subtitleMime(uri)==null){Toast.makeText(this,"Escolha uma legenda SRT, VTT, SSA, ASS ou TTML.",Toast.LENGTH_LONG).show();return}
+        val position=p.currentPosition;val playing=p.playWhenReady||resumeVideo
+        subtitleUri=uri;subtitlePath=paths[index]
+        p.trackSelectionParameters=p.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false).build()
+        p.setMediaItem(videoItem(f),position);p.prepare();p.playWhenReady=playing
+    }
+    private fun captureFrame(){
+        val surface=video.videoSurfaceView as? TextureView
+        if(surface==null||!surface.isAvailable||player?.playbackState!=Player.STATE_READY){
+            Toast.makeText(this,"Quadro ainda indisponível.",Toast.LENGTH_SHORT).show();return
+        }
+        val bitmap=runCatching{
+            val ratio=min(1f,1920f/max(surface.width,surface.height).coerceAtLeast(1))
+            surface.getBitmap(max(1,(surface.width*ratio).toInt()),max(1,(surface.height*ratio).toInt()))
+        }.getOrNull()
+        if(bitmap==null){Toast.makeText(this,"Não foi possível capturar o quadro.",Toast.LENGTH_SHORT).show();return}
+        captured?.recycle();captured=bitmap
+        frameSaver.launch((file?.nameWithoutExtension?:"video")+"_"+(player?.currentPosition?:0L)+"ms.png")
+    }
+    private fun showTimer(){
+        val minutes=listOf(0,5,10,15,30,60,120)
+        choose("Temporizador",minutes.map{if(it==0)"Desativar" else "$it minutos"},if(stopAt==0L)0 else -1){i->
+            ui.removeCallbacks(stopTimer)
+            stopAt=if(i==0)0L else android.os.SystemClock.elapsedRealtime()+minutes[i]*60000L
+            if(i!=0)ui.postDelayed(stopTimer,minutes[i]*60000L)
+            Toast.makeText(this,if(i==0)"Temporizador desativado" else "Pausa em "+minutes[i]+" min",Toast.LENGTH_SHORT).show()
+        }
     }
     private fun askKey(){
         val input=EditText(this).apply{hint="32 dígitos hexadecimais";isSingleLine=true;inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD}
@@ -608,10 +768,9 @@ class PandoraMediaActivity:ComponentActivity(){
         val modes=intArrayOf(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,
             androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
             androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL)
-        AlertDialog.Builder(this).setTitle("Enquadramento do vídeo")
-            .setSingleChoiceItems(names,modes.indexOfFirst{it==videoFit}){d,i->
-                videoFit=modes[i];video.resizeMode=videoFit;resetVideoZoom();d.dismiss()
-            }.setNegativeButton("Cancelar",null).show()
+        choose("Enquadramento do vídeo",names.toList(),modes.indexOfFirst{it==videoFit}){i->
+            videoFit=modes[i];video.resizeMode=videoFit;resetVideoZoom()
+        }
     }
     private fun time(ms:Long):String{
         val total=(ms.coerceAtLeast(0)/1000)
@@ -872,6 +1031,7 @@ class PandoraMediaActivity:ComponentActivity(){
             actions["Localizar na pasta"]={returnToExplorer("locate")}
         }
         actions["Selecionar mídias"]={selectMedia()}
+        actions["Ir para mídia"]={showQueue()}
         actions["Rotação automática"]={requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED}
         if(isVideo){
             actions["Bloquear controles"]={setLocked(true)}
@@ -883,6 +1043,11 @@ class PandoraMediaActivity:ComponentActivity(){
                 autoNext=!autoNext;playbackPrefs.edit().putBoolean("autoNext",autoNext).apply()
                 Toast.makeText(this,if(autoNext)"Reprodução automática ativada" else "Reprodução automática desativada",Toast.LENGTH_SHORT).show()
             }
+            actions["Legendas internas"]={showTracks(C.TRACK_TYPE_TEXT)}
+            actions["Adicionar legenda externa"]={subtitlePicker.launch(arrayOf("*/*"))}
+            actions["Faixas de áudio"]={showTracks(C.TRACK_TYPE_AUDIO)}
+            actions["Capturar quadro"]={captureFrame()}
+            actions["Temporizador"]={showTimer()}
             actions["Enquadramento"]={showVideoFit()}
             actions["Restaurar zoom"]={resetVideoZoom()}
             actions["Velocidade"]={showSpeed()}
@@ -890,6 +1055,8 @@ class PandoraMediaActivity:ComponentActivity(){
             actions["Janela pequena"]={enterPip()}
         }else{
             actions["Girar imagem"]={image.rotateImage()}
+            actions["Fundo da imagem"]={showBackground()}
+            actions[if(pixelZoom)"Zoom de pixels: ativado" else "Zoom de pixels: desativado"]={togglePixelZoom()}
             actions["Restaurar zoom"]={image.resetZoom()}
         }
         val panel=row(false).apply{
@@ -921,10 +1088,9 @@ class PandoraMediaActivity:ComponentActivity(){
     private fun showSpeed(){
         val p=player?:return
         val rates=floatArrayOf(.5f,.75f,1f,1.25f,1.5f,1.75f,2f)
-        AlertDialog.Builder(this).setTitle("Velocidade de reprodução")
-            .setSingleChoiceItems(rates.map{it.toString()+"×"}.toTypedArray(),rates.indexOfFirst { it == p.playbackParameters.speed }){d,i->
-                runCatching{p.setPlaybackSpeed(rates[i])}.onFailure{Toast.makeText(this,"Velocidade indisponível.",Toast.LENGTH_SHORT).show()};d.dismiss()
-            }.setNegativeButton("Voltar",null).show()
+        choose("Velocidade de reprodução",rates.map{it.toString()+"×"},rates.indexOfFirst{it==p.playbackParameters.speed}){i->
+            if(player===p)runCatching{p.setPlaybackSpeed(rates[i])}.onFailure{Toast.makeText(this,"Velocidade indisponível.",Toast.LENGTH_SHORT).show()}
+        }
     }
     private fun rotateScreen(){
         requestedOrientation=if(resources.configuration.orientation==Configuration.ORIENTATION_LANDSCAPE)ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -1019,7 +1185,7 @@ class PandoraMediaActivity:ComponentActivity(){
         if(::image.isInitialized&&!animationPaused)(image.drawable as? Animatable)?.start()
     }
     override fun onDestroy(){
-        dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow();previewWorker.shutdownNow();previewCache.evictAll()
+        dead=true;++generation;captured?.recycle();captured=null;ui.removeCallbacksAndMessages(null);executor.shutdownNow();previewWorker.shutdownNow();previewCache.evictAll()
         if(::video.isInitialized)releasePlayer()
         if(::image.isInitialized)clearImage()
         super.onDestroy()
@@ -1028,11 +1194,19 @@ class PandoraMediaActivity:ComponentActivity(){
 
 private class MediaZoomView(context:android.content.Context):ImageView(context){
     private var zoom=1f;private var angle=0f;private var dx=0f;private var dy=0f
+    var forcePixels=false
+        set(value){field=value;if(!value&&zoom>6f)resetZoom()else applyMatrix()}
+    private fun maxZoom():Float{
+        if(!forcePixels)return 6f
+        val d=drawable?:return 64f
+        val fit=min(width.toFloat()/d.intrinsicWidth.coerceAtLeast(1),height.toFloat()/d.intrinsicHeight.coerceAtLeast(1))
+        return (8f/fit.coerceAtLeast(.001f)).coerceIn(32f,128f)
+    }
     val zoomed:Boolean get()=zoom>1.01f
     var onTap:(()->Unit)?=null
     private val scaling=ScaleGestureDetector(context,object:ScaleGestureDetector.SimpleOnScaleGestureListener(){
         override fun onScale(d:ScaleGestureDetector):Boolean{
-            val old=zoom;zoom=(zoom*d.scaleFactor).coerceIn(1f,6f)
+            val old=zoom;zoom=(zoom*d.scaleFactor).coerceIn(1f,maxZoom())
             val ratio=zoom/old
             dx=(dx-(d.focusX-width/2f))*ratio+(d.focusX-width/2f)
             dy=(dy-(d.focusY-height/2f))*ratio+(d.focusY-height/2f)
@@ -1060,6 +1234,7 @@ private class MediaZoomView(context:android.content.Context):ImageView(context){
         if(w<=0||h<=0||width<=0||height<=0)return
         val rotated=angle%180f!=0f;val rw=if(rotated)h else w;val rh=if(rotated)w else h
         val scale=min(width/rw,height/rh)*zoom
+        (d as? BitmapDrawable)?.isFilterBitmap=!(forcePixels&&scale>=1f)
         val mx=max(0f,(rw*scale-width)/2);val my=max(0f,(rh*scale-height)/2)
         dx=dx.coerceIn(-mx,mx);dy=dy.coerceIn(-my,my)
         imageMatrix=Matrix().apply{postTranslate(-w/2,-h/2);postRotate(angle);postScale(scale,scale);postTranslate(width/2f+dx,height/2f+dy)}
@@ -1078,4 +1253,21 @@ private class MediaIconButton(context:android.content.Context,resource:Int,priva
         val x=(width-side)/2;val y=(height-side)/2
         d.setTint(tint);d.setBounds(x,y,x+side,y+side);d.draw(canvas)
     }
+}
+
+private class CheckerBackground(private val cell:Int):Drawable(){
+    private val paint=Paint()
+    override fun draw(canvas:Canvas){
+        val b=bounds
+        paint.color=0xffeee0c8.toInt();canvas.drawRect(b,paint)
+        paint.color=0xffcbb99c.toInt()
+        var y=b.top;var row=0
+        while(y<b.bottom){var x=b.left+(if(row%2==0)0 else cell)
+            while(x<b.right){canvas.drawRect(x.toFloat(),y.toFloat(),min(x+cell,b.right).toFloat(),min(y+cell,b.bottom).toFloat(),paint);x+=cell*2}
+            y+=cell;row++
+        }
+    }
+    override fun setAlpha(alpha:Int){}
+    override fun setColorFilter(colorFilter:ColorFilter?){}
+    override fun getOpacity()=PixelFormat.OPAQUE
 }
