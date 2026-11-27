@@ -68,7 +68,7 @@ function ivClose(){
  if(!imageViewerState)return;
  for(const f of imageViewerState.queue)if(f.url)URL.revokeObjectURL(f.url);
  clearTimeout(ivTapTimer);ivTap=null;ivPointers.clear();ivGesture=null;
- imageViewerState=null;$('imageViewerImage').removeAttribute('src');$('imageViewer').classList.add('hidden');$('ivMenu').classList.add('hidden');$('ivDialog').classList.add('hidden');$('ivToast').classList.add('hidden');
+ ivDecoded.clear();imageViewerState=null;$('imageViewerImage').removeAttribute('src');$('imageViewer').classList.add('hidden');$('ivMenu').classList.add('hidden');$('ivDialog').classList.add('hidden');$('ivToast').classList.add('hidden');
  if(screen.orientation?.unlock)try{screen.orientation.unlock()}catch(e){}
  if(document.fullscreenElement===$('imageViewer'))document.exitFullscreen?.().catch(()=>{});
 }
@@ -185,7 +185,7 @@ function ivHandleAction(action){
  else if(action==='copyname'){if(navigator.clipboard?.writeText)navigator.clipboard.writeText(f.name).then(()=>ivToast('Nome copiado.')).catch(()=>ivToast('Não foi possível copiar.'));else ivToast('Área de transferência indisponível.')}
  else if(action==='share')ivShare();else if(action==='print'){$('ivMenu').classList.add('hidden');if(ivSrc(f))window.print();else ivToast('Imagem indisponível para impressão.')}
  else if(action==='open')ivMenu('open');else if(action==='define')ivMenu('wallpaper');
- else if(action==='external'){$('ivMenu').classList.add('hidden');ivToast('A abertura em outros aplicativos requer acesso do sistema.')}
+ else if(action==='external'){$('ivMenu').classList.add('hidden');mediaFileAction(f,'external',ivClose,ivToast)}
  else if(action==='inspect'){const file=ivFile(f);if(file){ivClose();renderLocalFile(file,'hex')}else{$('ivMenu').classList.add('hidden');ivProperties()}}
  else if(action.startsWith('wall-')){$('ivMenu').classList.add('hidden');ivToast('O navegador não permite alterar o papel de parede.')}
  else if(action==='orient')$('ivOrientChoices').classList.toggle('hidden');
