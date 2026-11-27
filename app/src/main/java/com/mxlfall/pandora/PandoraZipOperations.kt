@@ -48,6 +48,7 @@ internal object PandoraZipOperations {
         val output = File(folder, name)
         require(!output.exists()) { "Já existe um arquivo com esse nome." }
         val temp = File(folder, ".pandora-zip-" + UUID.randomUUID() + ".part")
+        PandoraOperation.total(files.size)
         var count = 0
         var total = 0L
         try {
@@ -55,6 +56,7 @@ internal object PandoraZipOperations {
                 zip.setLevel(level)
                 val names = hashSetOf<String>()
                 fun add(file: File, relative: String) {
+                    PandoraOperation.check()
                     checkNoLinks(file)
                     require(count++ < MAX_ENTRIES) { "Muitos itens para compactar." }
                     safeEntryParts(relative)
@@ -75,13 +77,16 @@ internal object PandoraZipOperations {
                         total += length
                         zip.putNextEntry(ZipEntry(relative))
                         BufferedInputStream(FileInputStream(file)).use { input ->
-                            input.copyTo(zip, BUFFER_SIZE)
+                            PandoraOperation.item(file.name,length)
+                            val buffer=ByteArray(BUFFER_SIZE)
+                            while(true){PandoraOperation.check();val n=input.read(buffer);if(n<0)break;zip.write(buffer,0,n);PandoraOperation.advance(n)}
                         }
                         zip.closeEntry()
                     }
                 }
-                files.forEach { add(it, it.name) }
+                files.forEach { add(it, it.name);PandoraOperation.next() }
             }
+            PandoraOperation.check()
             require(!output.exists()) { "Já existe um arquivo com esse nome." }
             Files.move(temp.toPath(), output.toPath())
             return JSONObject().put("ok", true).put("completed", files.size)
@@ -142,6 +147,7 @@ internal object PandoraZipOperations {
                 }
             }
         }
+        PandoraOperation.total(totalEntries)
         val staging = File(target, ".pandora-unpack-" + UUID.randomUUID())
         require(staging.mkdir()) { "Não foi possível preparar o destino." }
         var writtenBytes = 0L
@@ -153,7 +159,9 @@ internal object PandoraZipOperations {
                 ZipFile(archive, Charsets.UTF_8).use { zip ->
                     val entries = zip.entries()
                     while (entries.hasMoreElements()) {
+                        PandoraOperation.check()
                         val entry = entries.nextElement()
+                        PandoraOperation.item(entry.name,entry.size.coerceAtLeast(0))
                         val parts = safeEntryParts(entry.name)
                         val relative = if (separate) listOf(prefix) + parts else parts
                         val destination = relative.fold(staging) { dir, part -> File(dir, part) }
@@ -174,6 +182,7 @@ internal object PandoraZipOperations {
                                     val buffer = ByteArray(BUFFER_SIZE)
                                     var size = 0L
                                     while (true) {
+                                        PandoraOperation.check()
                                         val read = input.read(buffer)
                                         if (read < 0) break
                                         size += read
@@ -183,14 +192,16 @@ internal object PandoraZipOperations {
                                             "ZIP ultrapassa os limites de segurança."
                                         }
                                         output.write(buffer, 0, read)
+                                        PandoraOperation.advance(read)
                                     }
                                 }
                             }
                         }
-                        extracted++
+                        extracted++;PandoraOperation.next()
                     }
                 }
             }
+            PandoraOperation.check()
             val top = staging.listFiles() ?: error("Não foi possível ler o resultado.")
             require(top.isNotEmpty()) { "Arquivo ZIP vazio." }
             top.forEach {

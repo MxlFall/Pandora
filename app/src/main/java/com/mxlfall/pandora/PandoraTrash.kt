@@ -47,8 +47,11 @@ internal class PandoraTrash(context: Context) {
         var done = 0
         val errors = mutableListOf<String>()
         require(root.exists() || root.mkdirs()) { "Não foi possível preparar a lixeira." }
+        PandoraOperation.total(files.distinctBy{it.absolutePath}.size)
         for (source in files.distinctBy { it.absolutePath }) {
+            if(PandoraOperation.current.get()?.cancelled==true)break
             try {
+                PandoraOperation.item(source.name,source.length())
                 require(source.exists() && source.canRead()) { "Origem indisponível." }
                 require(!source.canonicalPath.startsWith(root.canonicalPath + File.separator)) {
                     "Este item já está na lixeira."
@@ -61,7 +64,11 @@ internal class PandoraTrash(context: Context) {
                 try {
                     val moved = source.renameTo(stored)
                     val sourceWasRemoved = if (moved) true else {
-                        val copy = LocalFileOperations.transfer(listOf(source), slot, false)
+                        val operation=PandoraOperation.current.get()
+                        val previousDone=operation?.done?:0
+                        val previousTotal=operation?.total?:0
+                        val copy = try{LocalFileOperations.transfer(listOf(source), slot, false)}
+                        finally{if(operation!=null){operation.done=previousDone;operation.total=previousTotal}}
                         require(copy.completed == 1) {
                             copy.errors.firstOrNull() ?: "Não foi possível copiar para a lixeira."
                         }
@@ -83,8 +90,9 @@ internal class PandoraTrash(context: Context) {
                 }
             } catch (e: Exception) {
                 errors.add(source.name + ": " + (e.message ?: "erro de acesso"))
-            }
+            } finally { PandoraOperation.next() }
         }
+        if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; itens concluídos permanecem na lixeira.")
         return TrashReport(done, errors)
     }
 

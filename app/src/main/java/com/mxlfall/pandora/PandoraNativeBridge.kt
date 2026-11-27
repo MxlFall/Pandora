@@ -67,6 +67,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     internal fun close() {
         responder = null
+        jobs.values.forEach{it.cancel()}
         workers.shutdownNow()
         mediaWorker.shutdownNow()
         mediaFiles.clear()
@@ -149,13 +150,20 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: ""
     }.getOrDefault("")
 
+    private val jobs=ConcurrentHashMap<String,PandoraOperation>()
+    @JavascriptInterface fun operationStatus(id:String):String=jobs[id]?.json()?:"{}"
+    @JavascriptInterface fun cancelOperation(id:String){jobs[id]?.cancel()}
+    @JavascriptInterface fun resolveDuplicate(id:String,choice:String){jobs[id]?.reply(choice)}
     @JavascriptInterface
     fun submit(id: String, command: String, requestJson: String) {
         if (!id.matches(Regex("[a-zA-Z0-9_-]{1,40}"))) return
         val queue = if (command == "mediaIndex" || command == "mediaIndexFull")
             mediaWorker else workers
+        val operation=if(command in setOf("transfer","trash","archiveCreate","archiveExtract","eraseBatch"))PandoraOperation(id)else null
+        if(operation!=null)jobs[id]=operation
         queue.execute {
-            val answer = action(command, requestJson)
+            if(operation!=null)PandoraOperation.current.set(operation)
+            val answer=try{action(command,requestJson)}finally{PandoraOperation.current.remove();jobs.remove(id)}
             activity.runOnUiThread { responder?.invoke(id, answer) }
         }
     }
@@ -596,6 +604,25 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 JSONObject().put("ok", report.failures.isEmpty())
                     .put("completed", report.succeeded)
                     .put("message", report.summary("movido(s) para a lixeira")).toString()
+            }
+            "eraseBatch" -> {
+                val ids=request.getJSONArray("ids")
+                require(ids.length() in 1..5000){"Seleção inválida."}
+                PandoraOperation.total(ids.length())
+                var done=0
+                val failures=mutableListOf<String>()
+                for(i in 0 until ids.length()){
+                    if(PandoraOperation.current.get()?.cancelled==true)break
+                    try{
+                        val entry=trash.list().firstOrNull{it.id==ids.getString(i)}?:error("Item não encontrado.")
+                        PandoraOperation.item(entry.name)
+                        trash.eraseForever(entry);done++
+                    }catch(e:Exception){failures.add(e.message?:"Falha ao excluir.")}
+                    finally{PandoraOperation.next()}
+                }
+                if(PandoraOperation.current.get()?.cancelled==true)failures.add("Cancelado; exclusões concluídas não podem ser desfeitas.")
+                JSONObject().put("ok",failures.isEmpty()).put("completed",done)
+                    .put("message","$done excluído(s) definitivamente. "+failures.take(3).joinToString("; ")).toString()
             }
             "restore", "erase" -> {
                 val id = request.getString("id")

@@ -20,7 +20,9 @@ internal object LocalFileOperations {
         require(destination.isDirectory && destination.canWrite()) { "Pasta de destino sem acesso." }
         var complete = 0
         val errors = mutableListOf<String>()
+        PandoraOperation.total(sources.size)
         for (source in sources) {
+            if(PandoraOperation.current.get()?.cancelled==true)break
             try {
                 require(source.exists() && source.canRead()) { "Origem inacessível." }
                 val sourcePath = source.canonicalPath
@@ -29,14 +31,18 @@ internal object LocalFileOperations {
                 require(!source.isDirectory || !destPath.startsWith(sourcePath + File.separator)) {
                     "Não é permitido copiar uma pasta para dentro dela mesma."
                 }
-                val target = File(destination, source.name)
-                require(!target.exists()) { "Nome já existente no destino." }
+                PandoraOperation.item(source.name,if(source.isFile)source.length() else 0L)
+                val target = PandoraOperation.target(source,destination)
+                    ?: error("Nome já existente no destino; item ignorado.")
+                require(source.canonicalPath!=target.canonicalPath){"Origem e destino coincidem."}
+                PandoraOperation.check()
                 if (move && source.isDirectory && source.renameTo(target)) {
                     // Same-volume rename is atomic and does not touch file contents.
                     complete++
                     continue
                 }
                 copyChecked(source, target, 0)
+                // Once a verified copy is committed, finish this item's move before honoring cancel.
                 if (move && !source.deleteRecursively()) {
                     errors.add(source.name + ": cópia verificada, mas a origem não foi totalmente removida.")
                 } else {
@@ -44,12 +50,15 @@ internal object LocalFileOperations {
                 }
             } catch (e: Exception) {
                 errors.add(source.name + ": " + (e.message ?: "erro ao transferir"))
-            }
+            } finally { PandoraOperation.next() }
         }
+        if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; itens já concluídos foram mantidos.")
         return Report(complete, errors)
     }
 
     private fun copyChecked(source: File, target: File, depth: Int) {
+        PandoraOperation.check()
+        require(!java.nio.file.Files.isSymbolicLink(source.toPath())){"Links simbólicos não são permitidos."}
         require(depth < 48) { "Profundidade máxima excedida." }
         require(!target.exists()) { "O destino já existe." }
         if (source.isDirectory) {
@@ -65,27 +74,32 @@ internal object LocalFileOperations {
         } else {
             val temp = File(target.parentFile, "." + target.name + ".pandora-" + UUID.randomUUID() + ".tmp")
             try {
+                PandoraOperation.item(source.name,source.length())
                 val sourceHash = MessageDigest.getInstance("SHA-256")
                 var copied = 0L
                 source.inputStream().buffered().use { input ->
                     temp.outputStream().buffered().use { output ->
                         val buffer = ByteArray(65536)
                         while (true) {
+                            PandoraOperation.check()
                             val n = input.read(buffer)
                             if (n == -1) break
                             if (n == 0) continue
                             output.write(buffer, 0, n)
                             sourceHash.update(buffer, 0, n)
                             copied += n
+                            PandoraOperation.advance(n)
                         }
                         output.flush()
                     }
                 }
+                PandoraOperation.current.get()?.phase="Verificando integridade"
                 val destinationHash = MessageDigest.getInstance("SHA-256")
                 var verified = 0L
                 temp.inputStream().buffered().use { input ->
                     val buffer = ByteArray(65536)
                     while (true) {
+                        PandoraOperation.check()
                         val n = input.read(buffer)
                         if (n == -1) break
                         if (n == 0) continue
@@ -96,6 +110,7 @@ internal object LocalFileOperations {
                 check(copied == verified && sourceHash.digest().contentEquals(destinationHash.digest())) {
                     "A verificação de integridade falhou."
                 }
+                PandoraOperation.check()
                 check(!target.exists()) { "O destino passou a existir durante a operação." }
                 check(temp.renameTo(target)) { "Não foi possível finalizar a cópia." }
             } finally {

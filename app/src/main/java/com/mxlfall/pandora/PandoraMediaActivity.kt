@@ -404,9 +404,10 @@ class PandoraMediaActivity:ComponentActivity(){
         ui.removeCallbacks(loadingNotice)
         val target=paths[index]
         if(subtitlePath!=target){subtitleUri=null;subtitlePath=null}
-        stage.setBackgroundColor(if(isVideoPath(target))Color.BLACK else themeImageColor())
+        val targetVideo=isVideoPath(target)
+        stage.background=if(targetVideo)ColorDrawable(Color.BLACK)else selectedImageBackground()
         val bitmap=previewCache.get(target)
-        loadingPreview.background=if(isVideoPath(target))ColorDrawable(Color.BLACK) else CheckerBackground(dp(12))
+        loadingPreview.background=if(targetVideo)ColorDrawable(Color.BLACK) else selectedImageBackground()
         loadingPreview.setImageBitmap(bitmap);loadingPreview.visibility=if(bitmap!=null)View.VISIBLE else View.GONE
         releasePlayer();clearImage();image.visibility=View.GONE;video.visibility=View.GONE
         stage.findViewWithTag<View>("videoTouch")?.visibility=View.GONE;transport.visibility=View.GONE
@@ -525,7 +526,9 @@ class PandoraMediaActivity:ComponentActivity(){
         val d=image.drawable?:return
         val ext=file?.extension?.lowercase().orEmpty()
         val alpha=(d as? BitmapDrawable)?.bitmap?.hasAlpha()==true||ext in setOf("svg","svgz","png","png_","rpgmvp","webp","gif","apng","psd","psb","ipv")
-        val bg=when(imageBackground){
+        stage.background=selectedImageBackground(alpha)
+    }
+    private fun selectedImageBackground(alpha:Boolean=false):Drawable=when(imageBackground){
             "white"->ColorDrawable(Color.WHITE)
             "black"->ColorDrawable(Color.BLACK)
             "theme"->ColorDrawable(themeImageColor())
@@ -535,8 +538,6 @@ class PandoraMediaActivity:ComponentActivity(){
             "checker"->CheckerBackground(dp(12))
             else->if(alpha)CheckerBackground(dp(12))else ColorDrawable(themeImageColor())
         }
-        stage.background=bg
-    }
     private fun showBackground(){
         val keys=listOf("theme","gray25","gray50","gray75","checker","black","white")
         choose("Fundo da imagem",listOf("Tema atual","Cinza 25%","Cinza 50%","Cinza 75%","Quadriculado","Preto","Branco"),keys.indexOf(imageBackground)){i->
@@ -738,6 +739,7 @@ class PandoraMediaActivity:ComponentActivity(){
         if(target!=null){
             val bitmap=previewCache.get(target)
             neighbor.setImageBitmap(bitmap)
+            neighbor.background=if(isVideoPath(target))ColorDrawable(Color.BLACK)else selectedImageBackground()
             neighbor.visibility=View.VISIBLE;neighbor.translationX=offset+delta*width
             requestPreview(target)
         }else neighbor.visibility=View.GONE

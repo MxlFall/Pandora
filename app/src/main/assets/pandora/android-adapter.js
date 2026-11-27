@@ -44,11 +44,58 @@
     callbacks.delete(id);
     callback(asJson(raw));
   };
+  let progressJob=null;
+  const progressActions={transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',eraseBatch:'Apagando definitivamente'};
+  const operationOverlay=document.createElement('div');
+  operationOverlay.id='nativeOperationOverlay';operationOverlay.hidden=true;
+  operationOverlay.innerHTML='<section class="native-operation" role="dialog" aria-label="Progresso da operação"><h3></h3><div class="op-route"></div><div class="op-name"></div><div class="op-item-text"></div><progress class="op-item"></progress><div class="op-total-text"></div><progress class="op-total"></progress><div class="op-conflict" hidden></div><div class="op-buttons"><button data-op="cancel">Cancelar</button><button data-op="hide">Ocultar</button></div></section>';
+  document.body.append(operationOverlay);
+  const opBadge=document.createElement('button');opBadge.className='op-badge';opBadge.hidden=true;opBadge.textContent='Operação em andamento';document.body.append(opBadge);
+  const op=(s)=>operationOverlay.querySelector(s);
+  function pollOperation(){
+    const job=progressJob;if(!job)return;
+    const d=asJson(android.operationStatus(job.id));
+    op('h3').textContent=job.title;
+    op('.op-name').textContent=d.name||'Preparando…';
+    op('.op-item-text').textContent=(d.phase||'Preparando')+(d.size>0?' · '+formatBytes(d.bytes||0)+' / '+formatBytes(d.size):'');
+    const item=op('.op-item');
+    if(d.size>0){item.max=d.size;item.value=Math.min(d.size,d.bytes||0)}else item.removeAttribute('value');
+    op('.op-total-text').textContent=(d.done||0)+' / '+(d.total||job.total||'…')+' itens';
+    const total=op('.op-total');if(d.total>0){total.max=d.total;total.value=Math.min(d.total,d.done||0)}else total.removeAttribute('value');
+    opBadge.textContent=job.title+' · '+(d.done||0)+'/'+(d.total||job.total||'…');
+    if(d.conflict){
+      const key=d.conflict+'|'+d.deadline;
+      if(job.conflict!==key){job.conflict=key;operationOverlay.hidden=false;opBadge.hidden=true}
+      const c=op('.op-conflict');c.hidden=false;
+      c.innerHTML='<strong>Nome já existente</strong><p>'+esc(d.conflict)+'</p><small>Sem resposta, este item será ignorado em '+Math.max(0,Math.ceil((d.deadline-Date.now())/1000))+' s.</small><div class="op-buttons"><button data-op="skip">Pular</button><button data-op="keep">Manter ambos</button></div>';
+    }else{job.conflict=null;op('.op-conflict').hidden=true}
+    op('[data-op="cancel"]').disabled=Boolean(d.cancelled);
+    if(d.cancelled)op('.op-name').textContent='Cancelando com segurança…';
+  }
+  operationOverlay.addEventListener('click',e=>{
+    const cmd=e.target.closest('[data-op]')?.dataset.op;if(!cmd||!progressJob)return;
+    if(cmd==='hide'){operationOverlay.hidden=true;opBadge.hidden=false}
+    else if(cmd==='cancel'){android.cancelOperation(progressJob.id);op('[data-op="cancel"]').disabled=true}
+    else if(cmd==='skip'||cmd==='keep'){android.resolveDuplicate(progressJob.id,cmd);op('.op-conflict').hidden=true}
+  });
+  opBadge.onclick=()=>{if(progressJob){operationOverlay.hidden=false;opBadge.hidden=true}};
+  function beginOperation(id,command,payload){
+    if(!progressActions[command])return;
+    progressJob={id,title:command==='transfer'?(payload.move?'Movendo':'Copiando'):progressActions[command],total:payload.names?.length||payload.ids?.length||0};
+    op('.op-route').textContent=[payload.folder?'De: '+payload.folder.join('/'):'',payload.destination?'Para: '+payload.destination.join('/'):''].filter(Boolean).join('\n');
+    operationOverlay.hidden=false;opBadge.hidden=true;pollOperation();
+    progressJob.timer=setInterval(pollOperation,250);
+  }
+  function endOperation(id){
+    if(progressJob?.id!==id)return;
+    clearInterval(progressJob.timer);progressJob=null;operationOverlay.hidden=true;opBadge.hidden=true;op('.op-conflict').hidden=true;
+  }
   function perform(command, payload, onDone) {
     if (working) { toast('Uma operação está em andamento.'); return; }
     working = true;
     const id = 'native' + (++counter);
     callbacks.set(id, response => {
+      endOperation(id);
       working = false;
       dirCache.clear();
       metadataCache.clear();
@@ -58,8 +105,10 @@
     });
     try {
       android.submit(id, command, JSON.stringify(payload));
+      beginOperation(id,command,payload);
     } catch (e) {
       callbacks.delete(id);
+      endOperation(id);
       working = false;
       toast('Falha na comunicação com o Android.');
     }
@@ -477,22 +526,15 @@
     if (path[0]==='Lixeira') {
       const ids=names.map(n=>trashIds.get(n)).filter(Boolean);
       if (!ids.length) { toast('Seleção da Lixeira indisponível.'); return; }
-      const finish=(index,done,errors) => {
-        if(index>=ids.length) {
-          closeModal();exitSelection();render();
-          toast(done+' excluído(s) definitivamente.'+(errors?' '+errors+' falha(s).':''));
-          return;
-        }
-        perform('erase',{id:ids[index]},r=>{
-          finish(index+1,done+(r.ok?1:0),errors+(r.ok?0:1));
-        });
-      };
-      finish(0,0,0); return;
+      closeModal();
+      perform('eraseBatch',{ids},r=>{exitSelection();render();toast(r.message||'Falha na exclusão.')});
+      return;
     }
     if (!$('moveToTrash')?.checked) {
       toast('Exclusão definitiva disponível apenas na Lixeira.');
       return;
     }
+    closeModal();
     perform('trash', {folder:path,names}, response=>{
       closeModal();exitSelection();render();
       toast(response.message || 'Não foi possível mover para a Lixeira.');
@@ -577,6 +619,7 @@
       toast('A extração real disponível nesta versão é ZIP.');return;
     }
     const separate=Boolean($('extractFolders')?.checked);
+    closeModal();
     perform('archiveExtract',{folder:[...c.path],names,destination:[...c.path],separate},r=>{
       if(r.ok){closeModal();exitSelection();render()}
       toast(r.message||'Não foi possível descompactar.');
@@ -602,6 +645,7 @@
     if(!validItemName(name)){toast('Nome inválido.');return}
     const levels={'Guardar':0,'Rápido':1,'Standard':6,'Melhor':9};
     const level=levels[$('archiveLevel')?.value]??6;
+    closeModal();
     perform('archiveCreate',{folder:[...c.path],names:[...c.names],name,level},r=>{
       if(r.ok){closeModal();exitSelection();render()}
       toast(r.message||'Não foi possível compactar.');
@@ -699,6 +743,7 @@
       if(!r.ok)toast(r.message||'Nenhum aplicativo disponível para este vídeo.');
     });
   window.pandoraAndroidBack = function() {
+    if(progressJob&&!operationOverlay.hidden){operationOverlay.hidden=true;opBadge.hidden=false;return true}
     if(typeof videoViewerState!=='undefined'&&videoViewerState){
       vpBack();return true;
     }
