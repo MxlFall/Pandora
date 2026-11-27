@@ -71,3 +71,6 @@
 - PSD/PSB 8-bit RAW/RLE: amostragem durante leitura, até 300 MP de origem, até 6 MP na prévia, não aloca bitmap integral. ZIP/ZIP prediction e outros modos não suportados.
 - Conversão individual grava cópia em Documents/Pandora/Cópia de Conversão, nome único, temporário e commit sem sobrescrever.
 - Lixeira: miniaturas, visualização nativa de mídia na raiz por ID, abrir outros arquivos externamente, ações de restauração/exclusão na barra, modo somente leitura no visualizador. Pastas inteiras restauráveis, sem navegação interna nesta etapa. Seleção em lista sobre o ícone.
+
+### Lote 06 — GIF
+- Decodificador GIF nativo adicional android-gif-drawable: velocidades, navegação por quadro, barra de quadros com contador de tempo, exportação de quadro PNG e todos os quadros ZIP para Cópia de Conversão. Limites 4 MP por quadro para controles avançados, 500 quadros/120 MP cumulativos para exportar todos. WebP animado e GIF acima do limite mantêm reprodução básica pelo ImageDecoder. APNG não recebe controles avançados. Dependência nova exige validação de build e aparelho.

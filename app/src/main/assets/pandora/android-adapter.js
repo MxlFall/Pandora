@@ -419,7 +419,8 @@
     if(!clean.length){toast('Nenhuma mídia disponível.');return}
     const target=queue[index]||clean[0];
     const found=clean.findIndex(f=>pathKey([...f.path,f.name])===pathKey([...target.path,target.name]));
-    perform('mediaViewer',{items:clean.map(f=>[...f.path,f.name]),index:Math.max(0,found)},r=>{if(!r.ok)toast(r.message||'Não foi possível abrir a mídia.')});
+    const start=Math.max(0,Math.min(clean.length-20000,Math.max(0,found-10000)));
+    perform('mediaViewer',{items:clean.slice(start,start+20000).map(f=>[...f.path,f.name]),index:Math.max(0,found-start)},r=>{if(!r.ok)toast(r.message||'Não foi possível abrir a mídia.')});
   }
   function nativeFolderMedia(name,path,type) {
     const t=current();

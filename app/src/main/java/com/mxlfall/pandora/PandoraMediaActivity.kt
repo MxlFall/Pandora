@@ -31,6 +31,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.caverock.androidsvg.SVG
+import pl.droidsonroids.gif.GifDrawable
 import org.json.JSONArray
 import java.io.File
 import java.util.UUID
@@ -76,6 +77,12 @@ class PandoraMediaActivity:ComponentActivity(){
     private lateinit var feedback:TextView
     private lateinit var orientationButton:Button
     private lateinit var animationButton:Button
+    private lateinit var gifPanel:LinearLayout
+    private lateinit var gifSeek:SeekBar
+    private lateinit var gifCount:TextView
+    private var gifDragging=false
+    private var gifSpeed=1f
+    private fun gif():GifDrawable?=if(::image.isInitialized)image.drawable as? GifDrawable else null
     private lateinit var thumbnails:LinearLayout
     private lateinit var thumbScroll:HorizontalScrollView
     private lateinit var neighbor:ImageView
@@ -148,7 +155,7 @@ class PandoraMediaActivity:ComponentActivity(){
     private val autoHide=Runnable { if(!busy&&!draggingSeek&&player?.isPlaying==true)setChrome(false) }
     private val clearFeedback=Runnable { if(::feedback.isInitialized)feedback.visibility=View.GONE }
     private val tick=object:Runnable{
-        override fun run(){if(dead)return;updateTransport();if(android.os.SystemClock.elapsedRealtime()-lastSavedAt>5000){lastSavedAt=android.os.SystemClock.elapsedRealtime();savePosition()};ui.postDelayed(this,200)}
+        override fun run(){if(dead)return;updateTransport();updateGifControls();if(android.os.SystemClock.elapsedRealtime()-lastSavedAt>5000){lastSavedAt=android.os.SystemClock.elapsedRealtime();savePosition()};ui.postDelayed(this,200)}
     }
     private lateinit var status:LinearLayout
     private lateinit var message:TextView
@@ -359,6 +366,23 @@ class PandoraMediaActivity:ComponentActivity(){
         animationButton=button("Pausar animação","Pausar ou reproduzir imagem animada"){toggleAnimation()}
         animationButton.visibility=View.GONE
         controls.addView(animationButton,LinearLayout.LayoutParams(-1,dp(44)))
+        gifPanel=row(false).apply{visibility=View.GONE}
+        gifCount=label("",12f).apply{gravity=Gravity.CENTER;setShadowLayer(3f,0f,1f,Color.BLACK)}
+        gifSeek=SeekBar(this).apply{
+            contentDescription="Quadro da animação"
+            progressTintList=android.content.res.ColorStateList.valueOf(accent)
+            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                override fun onStartTrackingTouch(bar:SeekBar){gifDragging=true;pauseGif()}
+                override fun onProgressChanged(bar:SeekBar,value:Int,fromUser:Boolean){if(fromUser)gifCount.text="Quadro "+(value+1)+" / "+(gif()?.numberOfFrames?:1)}
+                override fun onStopTrackingTouch(bar:SeekBar){gifDragging=false;gif()?.seekToFrame(bar.progress);updateGifControls()}
+            })
+        }
+        val gifButtons=row(true).apply{gravity=Gravity.CENTER}
+        gifButtons.addView(iconButton(R.drawable.mv_previous,"Quadro anterior"){stepGif(-1)},LinearLayout.LayoutParams(0,dp(40),1f))
+        gifButtons.addView(button("Velocidade"){showGifSpeed()},LinearLayout.LayoutParams(0,dp(40),1f))
+        gifButtons.addView(iconButton(R.drawable.mv_next,"Próximo quadro"){stepGif(1)},LinearLayout.LayoutParams(0,dp(40),1f))
+        gifPanel.addView(gifCount);gifPanel.addView(gifSeek,LinearLayout.LayoutParams(-1,dp(32)));gifPanel.addView(gifButtons)
+        controls.addView(gifPanel)
         thumbScroll=HorizontalScrollView(this).apply{
             isHorizontalScrollBarEnabled=false;setFillViewport(true);clipToPadding=false
         }
@@ -405,7 +429,8 @@ class PandoraMediaActivity:ComponentActivity(){
         video.player=null;player?.release();player=null;videoAngle=0f;resetVideoZoom()
     }
     private fun clearImage(){
-        (image.drawable as? Animatable)?.stop();image.setRegionFile(null);image.setImageDrawable(null);image.reset()
+        val old=image.drawable
+        (old as? Animatable)?.stop();image.setRegionFile(null);image.setImageDrawable(null);(old as? GifDrawable)?.recycle();image.reset()
     }
     private fun load(key:String?=null){
         if(dead||paths.isEmpty()){finish();return}
@@ -421,7 +446,7 @@ class PandoraMediaActivity:ComponentActivity(){
         releasePlayer();clearImage();image.visibility=View.GONE;video.visibility=View.GONE
         stage.findViewWithTag<View>("videoTouch")?.visibility=View.GONE;transport.visibility=View.GONE
         feedback.visibility=View.GONE
-        animationButton.visibility=View.GONE;animationPaused=false
+        animationButton.visibility=View.GONE;animationPaused=false;gifPanel.visibility=View.GONE;gifDragging=false
         file=null;isVideo=false;needsKey=false;busy=false
         requestedOrientation=if(isVideoPath(target)&&autoRotateVideo)ActivityInfo.SCREEN_ORIENTATION_SENSOR else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         resetPageDrag();setChrome(chrome);updateNav();renderThumbnails();setStatus("")
@@ -442,7 +467,7 @@ class PandoraMediaActivity:ComponentActivity(){
             }catch(e:Exception){failure=e}
             catch(e:OutOfMemoryError){failure=IllegalStateException("Imagem grande demais para a memória disponível.")}
             runOnUiThread{
-                if(dead||token!=generation)return@runOnUiThread
+                if(dead||token!=generation){(drawable as? GifDrawable)?.recycle();return@runOnUiThread}
                 file=f;isVideo=movie;updateNav()
                 ui.removeCallbacks(loadingNotice)
                 if(failure!=null){
@@ -456,7 +481,10 @@ class PandoraMediaActivity:ComponentActivity(){
                     applyImageBackground()
                     loadingPreview.visibility=View.GONE;loadingPreview.setImageDrawable(null)
                     (drawable as? Animatable)?.start()
-                    animationButton.visibility=if(drawable is AnimatedImageDrawable)View.VISIBLE else View.GONE
+                    animationButton.visibility=if(drawable is Animatable)View.VISIBLE else View.GONE
+                    gifPanel.visibility=if(drawable is GifDrawable&&drawable.numberOfFrames>1)View.VISIBLE else View.GONE
+                    (drawable as? GifDrawable)?.setSpeed(gifSpeed)
+                    updateGifControls()
                     animationButton.text="Pausar animação"
                     image.alpha=1f;setStatus("")
                 }else{loadingPreview.visibility=View.GONE;setStatus("Não foi possível decodificar a imagem.",true)}
@@ -465,6 +493,13 @@ class PandoraMediaActivity:ComponentActivity(){
     }
     private fun decode(f:File,key:String?):Drawable{
         val ext=f.extension.lowercase()
+        if(ext=="gif"){
+            val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+            BitmapFactory.decodeFile(f.absolutePath,bounds)
+            if(bounds.outWidth>0&&bounds.outHeight>0&&bounds.outWidth.toLong()*bounds.outHeight<=4_000_000L){
+                return GifDrawable(f).apply{stop()}
+            }
+        }
         if(ext in setOf("svg","svgz")){
             val svg=SVG.getFromInputStream(PandoraSvgPreview.sanitized(f).inputStream())
             var w=svg.documentWidth;var h=svg.documentHeight
@@ -847,10 +882,75 @@ class PandoraMediaActivity:ComponentActivity(){
         }.start()
     }
     private fun toggleAnimation(){
-        val anim=image.drawable as? AnimatedImageDrawable?:return
+        val anim=image.drawable as? Animatable?:return
         animationPaused=!animationPaused
         if(animationPaused)anim.stop()else anim.start()
         animationButton.text=if(animationPaused)"Reproduzir animação" else "Pausar animação"
+    }
+    private fun pauseGif(){
+        gif()?.stop();animationPaused=true;animationButton.text="Reproduzir animação"
+    }
+    private fun updateGifControls(){
+        val drawable=gif()?:return
+        if(!::gifSeek.isInitialized||gifDragging)return
+        gifSeek.max=(drawable.numberOfFrames-1).coerceAtLeast(0)
+        gifSeek.progress=drawable.currentFrameIndex.coerceIn(0,gifSeek.max)
+        gifCount.text="Quadro "+(gifSeek.progress+1)+" / "+drawable.numberOfFrames+" · "+time(drawable.currentPosition.toLong())+" / "+time(drawable.duration.toLong())
+    }
+    private fun stepGif(delta:Int){
+        val drawable=gif()?:return
+        pauseGif();drawable.seekToFrame((drawable.currentFrameIndex+delta).coerceIn(0,drawable.numberOfFrames-1))
+    }
+    private fun showGifSpeed(){
+        val speeds=listOf(.25f,.5f,.75f,1f,1.25f,1.5f,2f,3f)
+        choose("Velocidade da animação",speeds.map{"$it×"},speeds.indexOf(gifSpeed)){i->gifSpeed=speeds[i];gif()?.setSpeed(gifSpeed)}
+    }
+    private fun exportGifFrames(all:Boolean){
+        val drawable=gif()?:return
+        val source=file?:return
+        if(busy)return
+        val frame=drawable.currentFrameIndex.coerceAtLeast(0)
+        val frameCount=drawable.numberOfFrames
+        if(all&&(frameCount>500||drawable.intrinsicWidth.toLong()*drawable.intrinsicHeight*frameCount>120_000_000L)){
+            Toast.makeText(this,"Animação grande demais para exportar todos os quadros de uma vez.",Toast.LENGTH_LONG).show();return
+        }
+        pauseGif();busy=true;updateNav();setStatus("Exportando quadros…")
+        executor.execute{
+            val result=runCatching{
+                val folder=session.bridge.conversionFolder()
+                val extension=if(all)"zip" else "png"
+                val stem=source.nameWithoutExtension+if(all)"_quadros"else "_quadro_"+(frame+1)
+                var target=File(folder,"$stem.$extension");var suffix=1
+                while(target.exists()){target=File(folder,"$stem ("+(suffix++)+")."+extension)}
+                val temp=File(folder,".pandora-"+UUID.randomUUID()+".part")
+                val decoder=GifDrawable(source).apply{stop()}
+                try{
+                    if(all){
+                        java.util.zip.ZipOutputStream(temp.outputStream().buffered()).use{zip->
+                            for(i in 0 until frameCount){
+                                if(Thread.currentThread().isInterrupted)throw InterruptedException("Exportação interrompida.")
+                                val bitmap=decoder.seekToFrameAndGet(i)
+                                try{
+                                    zip.putNextEntry(java.util.zip.ZipEntry("quadro_"+(i+1).toString().padStart(4,'0')+".png"))
+                                    check(bitmap.compress(Bitmap.CompressFormat.PNG,100,zip)){"Falha ao gravar quadro."}
+                                    zip.closeEntry()
+                                }finally{bitmap.recycle()}
+                            }
+                        }
+                    }else{
+                        val bitmap=decoder.seekToFrameAndGet(frame)
+                        try{temp.outputStream().use{check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)){"Falha ao gravar quadro."}}}finally{bitmap.recycle()}
+                    }
+                    java.nio.file.Files.move(temp.toPath(),target.toPath())
+                }finally{decoder.recycle();temp.delete()}
+                target.name
+            }
+            runOnUiThread{
+                if(dead)return@runOnUiThread
+                busy=false;updateNav();setStatus("")
+                Toast.makeText(this,if(result.isSuccess)"Salvo em Cópia de Conversão: "+result.getOrNull() else result.exceptionOrNull()?.message?:"Falha na exportação.",Toast.LENGTH_LONG).show()
+            }
+        }
     }
     private fun resetVideoZoom(){
         videoZoom=1f;videoX=0f;videoY=0f;videoPinching=false;applyVideoZoom()
@@ -1240,6 +1340,12 @@ class PandoraMediaActivity:ComponentActivity(){
             item(improvements,"Espelhar verticalmente",R.drawable.mv_image){image.mirror(false)}
             item(panel,"Metadados EXIF",R.drawable.mv_info){showExif()}
             item(panel,"Salvar como…",R.drawable.mv_copy){showExport()}
+            if(gif()!=null){
+                val animated=group(panel,"Animação GIF")
+                item(animated,"Velocidade",R.drawable.mv_play){showGifSpeed()}
+                item(animated,"Extrair quadro atual",R.drawable.mv_image){exportGifFrames(false)}
+                item(animated,"Exportar todos os quadros (ZIP)",R.drawable.mv_copy){exportGifFrames(true)}
+            }
             val zoom=group(improvements,"Zoom")
             check(zoom,"Habilitar Zoom de pixels",pixelZoom){pixelZoom=it;image.forcePixels=it;playbackPrefs.edit().putBoolean("pixelZoom",it).apply()}
             check(zoom,"Habilitar Zoom aprofundado",imageDeepZoom){imageDeepZoom=it;image.deepZoom=it;playbackPrefs.edit().putBoolean("imageDeepZoom",it).apply()}
