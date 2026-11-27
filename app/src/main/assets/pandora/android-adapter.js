@@ -31,10 +31,56 @@
   let readCount = 0;
   const MAX_DIRECTORY_READS = 180;
   let counter = 0;
+  const sessionPrefix='n'+Date.now().toString(36)+Math.random().toString(36).slice(2,7)+'_';
   const callbacks = new Map();
   let quickWorking = false;
   const progressJobs=new Map();
   const filePath = (folder, name) => [...folder, name];
+  const moduleLabels={gallery:'Galeria',video:'Vídeo',audio:'Música',book:'Biblioteca',app:'Aplicativos',convert:'Conversor',archive:'Compactados'};
+  const ruleKey='pandora.module-hidden.v1';
+  let moduleRules={};try{moduleRules=JSON.parse(localStorage.getItem(ruleKey)||'{}')||{}}catch(_){}
+  let rulesRevision=0;
+  function moduleRuleMatches(rule,path){return Array.isArray(rule)&&rule.length<=path.length&&rule.every((part,i)=>part===path[i])}
+  function hiddenInModule(kind,path){return (moduleRules[kind]||[]).some(rule=>moduleRuleMatches(rule,path))}
+  function persistModuleRules(){
+    try{localStorage.setItem(ruleKey,JSON.stringify(moduleRules))}catch(_){}
+    rulesRevision++;galleryCache.clear();
+  }
+  function hiddenRulePaths(kind){return (moduleRules[kind]||[]).filter(Array.isArray)}
+  function hideFromModule(kind,paths){
+    if(!moduleLabels[kind])return;
+    let rules=hiddenRulePaths(kind);
+    for(const path of paths){
+      if(!isNativeFolder(path)||path.length<2)continue;
+      if(!rules.some(rule=>moduleRuleMatches(rule,path))){
+        rules=rules.filter(rule=>!moduleRuleMatches(path,rule));rules.push([...path]);
+      }
+    }
+    moduleRules[kind]=rules;persistModuleRules();hideMenu();exitSelection();toast('Escondido de '+moduleLabels[kind]+'. Nenhum arquivo foi alterado.');
+  }
+  function moduleRulesDialog(kind){
+    const rules=hiddenRulePaths(kind);
+    modal('Mostrar escondidos','<p>'+esc(moduleLabels[kind]||'')+' · '+rules.length+' regra(s)</p><p class="note">Arquivos e pastas ocultados apenas deste módulo. Remover uma regra torna seus itens visíveis novamente, respeitando os outros filtros.</p>'+
+      (rules.length?rules.map((rule,i)=>'<div class="module-rule-row"><span>'+esc(displayPath(rule))+'</span><button data-rule-remove="'+i+'" data-rule-kind="'+kind+'" aria-label="Reexibir">'+icon('restore')+'</button></div>').join(''):'<p>Nenhum item escondido deste módulo.</p>'));
+  }
+  $('modal').addEventListener('click',e=>{
+    const btn=e.target.closest('[data-rule-remove]');if(!btn)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    const kind=btn.dataset.ruleKind,i=Number(btn.dataset.ruleRemove);
+    if(!moduleLabels[kind])return;
+    moduleRules[kind]=hiddenRulePaths(kind).filter((_,n)=>n!==i);persistModuleRules();render();moduleRulesDialog(kind);
+  },true);
+  // Suppress Android text ActionMode on non-editable areas, without blocking
+  // the existing long press file-selection gesture.
+  function editableTarget(target){return Boolean(target?.closest?.('input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),textarea,[contenteditable=true]'))}
+  for(const type of ['selectstart','contextmenu','dragstart'])document.addEventListener(type,e=>{
+    if(!editableTarget(e.target)){e.preventDefault();if(type==='selectstart')window.getSelection()?.removeAllRanges()}
+  },true);
+  document.addEventListener('selectionchange',()=>{
+    const selection=window.getSelection();
+    if(selection&&!selection.isCollapsed&&!editableTarget(selection.anchorNode?.parentElement))selection.removeAllRanges();
+  });
+  document.addEventListener('pointerdown',e=>{if(!editableTarget(e.target))window.getSelection()?.removeAllRanges()},true);
   const selectedNames = (t=current()) => [...t.selected];
   const isNativeFolder = (path) =>
     Array.isArray(path) && path.length > 0 && rootNames.has(path[0]);
@@ -43,10 +89,10 @@
     const callback = callbacks.get(id);
     if (!callback) return;
     callbacks.delete(id);
-    callback(asJson(raw));
+    try{callback(asJson(raw))}finally{android.acknowledgeOperation(id)}
   };
   let progressJob=null;
-  const progressActions={transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',eraseBatch:'Apagando definitivamente',moduleConvert:'Convertendo',moduleExtract:'Descompactando'};
+  const progressActions={transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',eraseBatch:'Apagando definitivamente',moduleConvert:'Convertendo',moduleExtract:'Descompactando',restore:'Restaurando',erase:'Apagando definitivamente'};
   const operationOverlay=document.createElement('div');
   operationOverlay.id='nativeOperationOverlay';operationOverlay.hidden=true;
   operationOverlay.innerHTML='<section class="native-operation" role="dialog" aria-label="Progresso da operação"><h3></h3><div class="op-route"></div><div class="op-name"></div><div class="op-item-text"></div><progress class="op-item"></progress><div class="op-total-text"></div><progress class="op-total"></progress><div class="op-conflict" hidden></div><div class="op-buttons"><button data-op="switch">Outra tarefa</button><button data-op="cancel">Cancelar</button><button data-op="hide">Ocultar</button></div></section>';
@@ -94,12 +140,12 @@
   });
   opBadge.onclick=()=>{if(progressJob){operationOverlay.hidden=false;opBadge.hidden=true}};
   let progressTimer=null;
-  function beginOperation(id,command,payload){
+  function beginOperation(id,command,payload,recovered=false){
     if(!progressActions[command])return;
     progressJob={id,title:command==='transfer'?(payload.move?'Movendo':'Copiando'):progressActions[command],total:payload.names?.length||payload.ids?.length||0,
       route:[payload.folder?'De: '+payload.folder.join('/'):'',payload.destination?'Para: '+payload.destination.join('/'):''].filter(Boolean).join('\n')};
     progressJobs.set(id,progressJob);
-    operationOverlay.hidden=false;opBadge.hidden=true;pollOperation();
+    operationOverlay.hidden=recovered;opBadge.hidden=!recovered;pollOperation();
     if(!progressTimer)progressTimer=setInterval(pollOperation,250);
   }
   function endOperation(id){
@@ -113,7 +159,7 @@
     if(heavy&&progressJobs.size>=3){toast('Limite de 3 operações em andamento.');return false}
     if(!heavy&&quickWorking){toast('Aguarde a operação rápida.');return false}
     if(!heavy)quickWorking=true;
-    const id = 'native' + (++counter);
+    const id = sessionPrefix + (++counter);
     callbacks.set(id, response => {
       endOperation(id);
       if(!heavy)quickWorking=false;
@@ -138,6 +184,28 @@
       toast('Falha na comunicação com o Android.');
       return false;
     }
+  }
+  function reconcileOperations(){
+    try{
+      const snapshot=asJson(android.operationList());
+      for(const job of snapshot.jobs||[]){
+        if(!progressJobs.has(job.id))beginOperation(job.id,job.command,job.request||{},true);
+      }
+      for(const done of snapshot.completed||[]){
+        const callback=callbacks.get(done.id);
+        if(callback){
+          callbacks.delete(done.id);
+          try{callback(done.response)}finally{android.acknowledgeOperation(done.id)}
+        }else{
+          endOperation(done.id);
+          android.acknowledgeOperation(done.id);
+          dirCache.clear();metadataCache.clear();galleryCache.clear();moduleDirty=true;
+          if(current()?.kind==='gallery')requestMediaIndex(true);
+          if(current()?.kind==='module')requestModuleIndex(true);
+          render();toast(done.response?.message||'Operação finalizada.');
+        }
+      }
+    }catch(e){console.warn('Falha ao recuperar tarefas',e)}
   }
   function trashNativePath(path){
     if(path.length<2)return null;
@@ -389,11 +457,12 @@
       return {media:[],albums:[],hierarchy:[]};
     const filter=Array.isArray(tab.galleryFilter)?tab.galleryFilter:allGalleryFilters();
     const p=galleryPrefs(tab);
-    const key=JSON.stringify([filter,p.hidden,galleryRevision]);
+    const key=JSON.stringify([filter,p.hidden,galleryRevision,rulesRevision,Boolean(tab.showModuleExcluded)]);
     const cached=galleryCache.get(key);
     if(cached) return cached;
     const media=indexedMedia.filter(f=>(p.hidden||(!f.name.startsWith('.')&&!f.path.some(n=>n.startsWith('.')))) &&
-      galleryAllowed(f.name,f.type,f.path,filter));
+      galleryAllowed(f.name,f.type,f.path,filter) &&
+      (tab.showModuleExcluded||!hiddenInModule('gallery',filePath(f.path,f.name))));
     const albumsByPath=new Map(),hierarchyByPath=new Map(),byFolder=new Map();
     for(const f of media) {
       const parts=f.path,folderKey=pathKey(parts);
@@ -732,19 +801,17 @@
   window.PandoraSafResult=(ok,message)=>{
     dirCache.clear();metadataCache.clear();render();toast(message);
   };
-  const baseMainMenu=mainMenu;
-  mainMenu=function(){
-    baseMainMenu();
-    const t=current();
-    if(!selectionMode&&isNativeFolder(t.path)&&t.path[0]!=='Armazenamento interno'){
-      const status=asJson(android.safStatus(JSON.stringify(t.path)));
-      $('menu').insertAdjacentHTML('beforeend','<button class="submenu-row" data-menu="saf:authorize">'+iconLabel('folder',status.authorized?'Gerenciar autorização de escrita':'Autorizar escrita no cartão SD')+'</button>');
-    }
-  };
+  window.PandoraStorageSettings=()=>'<button class="settings-storage-button" data-saf-settings>'+iconLabel('folder','Autorizar escrita no cartão SD')+'</button>';
+  $('pages').addEventListener('click',e=>{
+    if(!e.target.closest('[data-saf-settings]'))return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if(!rootNames.has('Cartão SD')){toast('Cartão SD não encontrado.');return}
+    android.requestSaf(JSON.stringify(['Cartão SD']));
+  },true);
   const originalCommand = command;
   command = function(action) {
     if(action==='saf:authorize'){
-      hideMenu();android.requestSaf(JSON.stringify(current().path));return;
+      hideMenu();android.requestSaf(JSON.stringify(['Cartão SD']));return;
     }
     if(action==='extract'){
       const t=current(),names=selectedNames(t);
@@ -1072,7 +1139,7 @@
   const fmtDuration=ms=>{const n=Math.floor(Number(ms||0)/1000);return !n?'':(n>=3600?Math.floor(n/3600)+':':'')+String(Math.floor(n/60)%60).padStart(2,'0')+':'+String(n%60).padStart(2,'0')};
   function moduleVisible(t,group=true){
     const mode=moduleMode(t),kind=({'Música':'audio','Vídeo':'video','Biblioteca':'book','Aplicativos':'app','Compactados':'archive','Conversor':'convert'})[t.title];
-    let rows=moduleRows.filter(r=>r.kind===kind);
+    let rows=moduleRows.filter(r=>r.kind===kind&&(t.showModuleExcluded||!hiddenInModule(kind,r.path)));
     if(!t.moduleHidden)rows=rows.filter(r=>!r.path.some(s=>s.startsWith('.')));
     if(t.title==='Música'){
       if(mode==='Músicas')rows=rows.filter(r=>r.music);
@@ -1124,14 +1191,14 @@
     const title=r.kind==='audio'?cleanTag(r.title,r.name):r.name;
     const extra=r.kind==='audio'?[cleanTag(r.artist,'Artista desconhecido'),cleanTag(r.album,'Sem álbum')].join(' · '):displayPath(r.folder);
     const secondary=[r.ext.toUpperCase(),compactBytes(r.size),fmtDuration(r.duration)].filter(Boolean).join(' · ');
-    return '<article class="module-row"><button class="module-open" data-module-open="'+r.id+'">'+moduleIcon(r)+'<span class="module-row-label"><strong>'+esc(title)+'</strong><small>'+esc(extra)+'</small><small>'+esc(secondary)+'</small></span></button><button class="module-more" data-module-more="'+r.id+'" aria-label="Opções de '+esc(r.name)+'">'+icon('more')+'</button></article>';
+    return '<article class="module-row '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button class="module-open" data-module-open="'+r.id+'">'+moduleIcon(r)+'<span class="module-row-label"><strong>'+esc(title)+'</strong><small>'+esc(extra)+'</small><small>'+esc(secondary)+'</small></span></button><button class="module-more" data-module-more="'+r.id+'" aria-label="Opções de '+esc(r.name)+'">'+icon('more')+'</button></article>';
   }
   function moduleBooks(rows,t){
-    return '<div class="module-books">'+rows.map(r=>'<article class="module-book"><button data-module-open="'+r.id+'"><span class="book-cover">'+icon('books')+'<strong>'+esc(r.name.replace(/\.[^.]+$/,''))+'</strong><small>'+esc(r.ext.toUpperCase())+'</small>'+(r.thumb?'<img loading="lazy" decoding="async" src="'+esc(r.thumb)+'" alt="">':'')+'</span><span class="book-caption">'+esc(r.name)+'</span></button><button class="book-options" data-module-more="'+r.id+'" aria-label="Opções">'+icon('more')+'</button></article>').join('')+'</div>';
+    return '<div class="module-books">'+rows.map(r=>'<article class="module-book '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button data-module-open="'+r.id+'"><span class="book-cover">'+icon('books')+'<strong>'+esc(r.name.replace(/\.[^.]+$/,''))+'</strong><small>'+esc(r.ext.toUpperCase())+'</small>'+(r.thumb?'<img loading="lazy" decoding="async" src="'+esc(r.thumb)+'" alt="">':'')+'</span><span class="book-caption">'+esc(r.name)+'</span></button><button class="book-options" data-module-more="'+r.id+'" aria-label="Opções">'+icon('more')+'</button></article>').join('')+'</div>';
   }
   window.PandoraModuleHTML=function(t){
     const mode=moduleMode(t);
-    if(t.title==='Conversor'&&!t.conversion)return '<div class="module-page"><h2>Conversores disponíveis</h2><p class="module-note">A cópia será salva em Documents/Pandora/Cópia de Conversão. O original será mantido.</p><div class="conversion-list">'+conversions.map(c=>'<button data-module-conversion="'+c.id+'"><span class="conversion-icon">'+icon('convert')+'</span><span><strong>'+esc(c.from)+' → '+esc(c.to)+'</strong><small>'+esc(c.note)+' · '+moduleRows.filter(r=>r.kind==='convert'&&c.ext.includes(r.ext)&&(t.moduleHidden||!r.path.some(s=>s.startsWith('.')))).length+' arquivo(s)'+(moduleState==='loading'?' · Buscando…':'')+'</small></span>'+icon('chevron')+'</button>').join('')+'</div></div>';
+    if(t.title==='Conversor'&&!t.conversion)return '<div class="module-page"><h2>Conversores disponíveis</h2><p class="module-note">A cópia será salva em Documents/Pandora/Cópia de Conversão. O original será mantido.</p><div class="conversion-list">'+conversions.map(c=>'<button data-module-conversion="'+c.id+'"><span class="conversion-icon">'+icon('convert')+'</span><span><strong>'+esc(c.from)+' → '+esc(c.to)+'</strong><small>'+esc(c.note)+' · '+moduleRows.filter(r=>r.kind==='convert'&&c.ext.includes(r.ext)&&(t.showModuleExcluded||!hiddenInModule('convert',r.path))&&(t.moduleHidden||!r.path.some(s=>s.startsWith('.')))).length+' arquivo(s)'+(moduleState==='loading'?' · Buscando…':'')+'</small></span>'+icon('chevron')+'</button>').join('')+'</div></div>';
     let html='<div class="module-page">'+(t.conversion?'<button class="module-back" data-module-back>'+icon('back')+' Conversores</button><h2>'+esc(conversions.find(c=>c.id===t.conversion)?.from||'')+' → '+esc(conversions.find(c=>c.id===t.conversion)?.to||'')+'</h2>':'')+moduleToolbar(t);
     if(t.title==='Aplicativos'&&mode==='Instalados'){
       const q=String(t.moduleSearch||'').toLowerCase(),rows=appRows.filter(r=>[r.name,r.package].some(x=>String(x).toLowerCase().includes(q)));
@@ -1184,7 +1251,7 @@
   }
   function moduleOptionsDialog(r){
     if(!r)return;moduleDialogRow=r;
-    modal('Opções','<p>'+esc(r.name)+'</p><div class="module-dialog-actions"><button class="action" data-module-locate="'+r.id+'">'+icon('folder')+' Localizar na pasta</button><button class="action secondary" data-module-favorite="'+r.id+'">'+icon('star')+' Adicionar aos favoritos</button><button class="action secondary" data-module-external="'+r.id+'">'+icon('open')+' Abrir com</button></div>');
+    modal('Opções','<p>'+esc(r.name)+'</p><div class="module-dialog-actions"><button class="action" data-module-locate="'+r.id+'">'+icon('folder')+' Localizar na pasta</button><button class="action secondary" data-module-favorite="'+r.id+'">'+icon('star')+' Adicionar aos favoritos</button><button class="action secondary" data-module-hide="'+r.id+'">'+icon('eye')+' Esconder deste módulo</button><button class="action secondary" data-module-external="'+r.id+'">'+icon('open')+' Abrir com</button></div>');
   }
   function moduleHandle(e){
     const t=current();if(t.kind!=='module')return;
@@ -1213,17 +1280,18 @@
     e.preventDefault();const t=current();t.moduleSearch=e.target.elements.q.value;t.moduleGroup=null;t.moduleLimit=80;render();
   },true);
   $('modal').addEventListener('click',e=>{
-    const button=e.target.closest('[data-module-confirm-convert],[data-module-confirm-extract],[data-module-locate],[data-module-favorite],[data-module-external],[data-module-sort-value]');
+    const button=e.target.closest('[data-module-confirm-convert],[data-module-confirm-extract],[data-module-locate],[data-module-favorite],[data-module-external],[data-module-hide],[data-module-sort-value]');
     if(!button)return;e.preventDefault();e.stopImmediatePropagation();
     const d=button.dataset,t=current();
     if(d.moduleSortValue!==undefined){t.moduleSort=d.moduleSortValue;saveModulePrefs(t);closeModal();render();return}
-    const idx=Number(d.moduleConfirmConvert??d.moduleConfirmExtract??d.moduleLocate??d.moduleFavorite??d.moduleExternal);
+    const idx=Number(d.moduleConfirmConvert??d.moduleConfirmExtract??d.moduleLocate??d.moduleFavorite??d.moduleExternal??d.moduleHide);
     const r=moduleDialogRow;
     if(!r||r.id!==idx){closeModal();toast('Arquivo indisponível.');return}
     if(d.moduleConfirmConvert!==undefined){if(perform('moduleConvert',{path:r.path,conversion:d.conversion},res=>{toast(res.message);render()}))closeModal();return}
     if(d.moduleConfirmExtract!==undefined){if(perform('moduleExtract',{path:r.path,trashOriginal:Boolean($('moduleTrashOriginal')?.checked)},res=>{toast(res.message);render()}))closeModal();return}
     if(d.moduleLocate!==undefined){closeModal();makeTab(r.folder.at(-1),r.folder);return}
     if(d.moduleFavorite!==undefined){if(!favorites.some(p=>pathKey(p)===pathKey(r.path))){favorites.push([...r.path]);saveFavorites()}closeModal();toast('Favorito salvo.');return}
+    if(d.moduleHide!==undefined){closeModal();hideFromModule(r.kind,[r.path]);return}
     if(d.moduleExternal!==undefined){closeModal();perform('open',{path:r.path},res=>{if(!res.ok)toast(res.message)});return}
   },true);
   const moduleBaseRender=render;
@@ -1249,14 +1317,36 @@
   };
   const moduleMainMenu=mainMenu;
   mainMenu=function(){
+    if(current()?.kind==='gallery'){
+      const t=current();
+      moduleMainMenu();
+      if(!selectionMode)$('menu').insertAdjacentHTML('beforeend','<button class="submenu-row" data-menu="modulehidden">'+iconLabel('eye',t.showModuleExcluded?'Ocultar escondidos':'Mostrar escondidos')+'</button><button class="submenu-row" data-menu="modulehidden:manage">'+iconLabel('restore','Gerenciar escondidos')+'</button>');
+      return;
+    }
     if(current()?.kind==='module'){
       const t=current(),installed=t.title==='Aplicativos'&&moduleMode(t)==='Instalados';
-      showMenu(installed?[['Atualizar lista','module:refresh'],['Visualização','module:view']]:[['Atualizar índice','module:refresh'],['Arquivos ocultos','module:hidden'],['Ordenar','module:sort'],['Visualização','module:view'],...(['Música','Vídeo'].includes(t.title)?[['Analisar metadados','module:metadata']]:[])]);return
+      showMenu(installed?[['Atualizar lista','module:refresh'],['Visualização','module:view']]:[['Atualizar índice','module:refresh'],['Arquivos ocultos','module:hidden'],[t.showModuleExcluded?'Ocultar escondidos':'Mostrar escondidos','modulehidden'],['Gerenciar escondidos','modulehidden:manage'],['Ordenar','module:sort'],['Visualização','module:view'],...(['Música','Vídeo'].includes(t.title)?[['Analisar metadados','module:metadata']]:[])]);return
     }
     return moduleMainMenu();
   };
   const moduleCommand=command;
   command=function(action){
+    if(action==='modulehide'){
+      const t=current();
+      if(!isNativeFolder(t.path)||!t.selected.size)return;
+      showMenu(Object.entries(moduleLabels).map(([kind,label])=>['Esconder de '+label,'modulehide:'+kind]),'Esconder do módulo');return;
+    }
+    if(action.startsWith('modulehide:')){
+      const t=current(),kind=action.split(':')[1];
+      hideFromModule(kind,selectedNames(t).map(n=>filePath(t.path,n)));return;
+    }
+    if(action==='modulehidden'||action==='modulehidden:manage'){
+      const t=current(),kind=t.kind==='gallery'?'gallery':({'Música':'audio','Vídeo':'video','Biblioteca':'book','Aplicativos':'app','Compactados':'archive','Conversor':'convert'})[t.title];
+      if(!kind)return;
+      hideMenu();
+      if(action==='modulehidden:manage'){moduleRulesDialog(kind);return}
+      t.showModuleExcluded=!t.showModuleExcluded;galleryCache.clear();render();return;
+    }
     if(action.startsWith('module:')){
       hideMenu();const t=current();
       if(action==='module:refresh'){if(t.title==='Aplicativos'&&moduleMode(t)==='Instalados')requestApps(true);else requestModuleIndex(true);render()}
@@ -1273,6 +1363,9 @@
   // app list is not blocked by a filesystem scan.
   requestModuleIndex();
   requestApps();
+  reconcileOperations();
+  setInterval(reconcileOperations,1000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconcileOperations()});
   // The initial HTML was rendered with demo roots by app.js. Immediately
   // replace it with actual device roots, before the user interacts.
   render();

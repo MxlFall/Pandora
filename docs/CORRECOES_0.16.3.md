@@ -1,0 +1,7 @@
+# Pandora 0.16.3
+- Autorização SAF no início de Configurações; diálogo automático por falta de acesso permanece.
+- Bloqueio global de seleção de texto fora dos campos editáveis, janela de progresso limitada à tela, lista ocupa largura completa; check no canto superior direito da miniatura, indicador de vídeo no canto inferior direito.
+- Até três operações pesadas em executor do processo, serviço de primeiro plano dataSync, notificação do sistema e recuperação de progresso/conclusão após recriação da Activity. Android pode interromper o processo, aplicar limites de serviço ou negar notificações; não há retomada após force-stop/reinício.
+- Reservas por arquivo/destino em transferências e extração separada, incluindo nomes alternativos; tarefas conflitantes são recusadas, não sobrescrevem. Extração sem subpastas reserva todo o destino. Ações rápidas em executor separado. Lixeira usa lock compartilhado apenas no índice.
+- Esconder do módulo: regras locais persistentes por caminho, incluindo descendentes, sem alterar arquivo ou nome. Galeria, Vídeo, Música, Biblioteca, Aplicativos (arquivos), Conversor, Compactados. Mostrar escondidos e Gerenciar escondidos separados do filtro de arquivos com ponto. Regras dependem do caminho; mover/renomear pode exigir nova regra.
+- Serviço para tarefas iniciadas pela interface WebView; não abrange reprodução de música nem exclusão iniciada no visualizador nativo. Validação física pendente.

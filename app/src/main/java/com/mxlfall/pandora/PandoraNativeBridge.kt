@@ -679,10 +679,16 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val sources=selected(request);val destination=folder("destination")
                 sources.map{it.canonicalPath}+sources.map{File(destination,it.name).canonicalPath}
             }
-            "archiveExtract"->names()+folder("destination").canonicalPath
+            "archiveExtract"->{
+                val sources=selected(request);val destination=folder("destination")
+                sources.map{it.canonicalPath}+(if(request.optBoolean("separate",true))sources.map{File(destination,it.nameWithoutExtension).canonicalPath}else listOf(destination.canonicalPath))
+            }
             "archiveCreate"->names()+File(folder("folder"),checkName(request.getString("name"))).canonicalPath
             "moduleConvert"->listOf(resolve(request.getJSONArray("path")).canonicalPath,moduleFolder("Cópia de Conversão").canonicalPath)
-            "moduleExtract"->listOf(resolve(request.getJSONArray("path")).canonicalPath,moduleFolder("Compactados").canonicalPath)
+            "moduleExtract"->{
+                val source=resolve(request.getJSONArray("path"))
+                listOf(source.canonicalPath,File(moduleFolder("Compactados"),source.nameWithoutExtension).canonicalPath)
+            }
             "trash"->names()
             "restore","erase"->trashPaths(listOf(request.getString("id")))
             "eraseBatch"->{val ids=request.getJSONArray("ids");trashPaths((0 until ids.length()).map{ids.getString(it)})}
