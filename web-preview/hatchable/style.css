@@ -601,3 +601,10 @@ input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit
 .module-hide-actions{display:flex;gap:5px;margin-top:6px}
 .module-hide-actions button{flex:1;display:flex;justify-content:center;align-items:center;gap:4px;border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:5px;padding:8px 4px;font:12px Arial,sans-serif}
 .module-hide-actions button .p-icon{width:15px;height:15px}
+
+/* Android handler picker uses the same icon grid and Pandora dialog. */
+.chooser-targets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px 4px;max-height:50vh;overflow:auto;margin:6px 0 12px}
+.chooser-target{display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;gap:4px;min-width:0;border:1px solid var(--line);border-radius:7px;padding:6px 2px;background:var(--card2);color:var(--ink);font:11px/1.2 Arial,sans-serif;text-align:center}
+.chooser-target>.p-icon,.chooser-target img{width:32px;height:32px;object-fit:contain}
+.chooser-target img{position:absolute;top:6px;background:var(--card2)}
+.chooser-target span{width:100%;min-width:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}

@@ -702,6 +702,33 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         pathLocks.withPaths(mutationPaths(command,request)){executeAction(command,request)}
     }catch(e:Exception){failureJson(e)}
 
+    /** Build a new grant-scoped intent for each chooser action. No implicit
+     * launch occurs while enumerating installed handlers. */
+    private fun chooserIntent(request:JSONObject):Intent{
+        val mode=request.getString("mode")
+        require(mode=="open"||mode=="share"){"Ação inválida."}
+        val files=if(mode=="open")listOf(readFile(request.getJSONArray("path")))else selected(request)
+        require(files.isNotEmpty()&&files.size<=1000&&files.all{it.isFile&&it.canRead()}){"Selecione arquivos legíveis; compacte as pastas antes de compartilhar."}
+        val uris=ArrayList(files.map{FileProvider.getUriForFile(activity,activity.packageName+".files",it)})
+        val types=files.map{MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.extension.lowercase())?:"application/octet-stream"}
+        val mime=if(types.distinct().size==1)types.first()else if(types.map{it.substringBefore('/')}.distinct().size==1)types.first().substringBefore('/')+"/*"else "*/*"
+        val intent=when{
+            mode=="open"->Intent(Intent.ACTION_VIEW).apply{setDataAndType(uris.first(),mime)}
+            uris.size==1->Intent(Intent.ACTION_SEND).apply{type=mime;putExtra(Intent.EXTRA_STREAM,uris.first())}
+            else->Intent(Intent.ACTION_SEND_MULTIPLE).apply{type=mime;putParcelableArrayListExtra(Intent.EXTRA_STREAM,uris)}
+        }
+        intent.clipData=android.content.ClipData.newRawUri("Pandora",uris.first()).apply{
+            for(uri in uris.drop(1))addItem(android.content.ClipData.Item(uri))
+        }
+        return intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    private fun chooserHandlers(intent:Intent):List<android.content.pm.ResolveInfo>{
+        val pm=activity.packageManager
+        return pm.queryIntentActivities(intent,android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+            .filter{it.activityInfo?.let{a->a.exported&&a.enabled&&a.packageName!=activity.packageName}==true}
+            .distinctBy{it.activityInfo.packageName+"/"+it.activityInfo.name}
+            .sortedBy{it.loadLabel(pm).toString().lowercase()}
+    }
     private fun executeAction(command: String, request: JSONObject): String = try {
         when (command) {
             "moduleIndex"->{
@@ -946,6 +973,33 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     val viaSaf=saf.useSaf(folder)
                     success(trash.restore(entry,if(viaSaf){source:File,dest:File->saf.copyOne(source,dest)}else null))
                 }else success(trash.eraseForever(entry))
+            }
+            "chooserTargets"->{
+                val intent=chooserIntent(request)
+                val pm=activity.packageManager
+                val result=JSONArray()
+                for(info in chooserHandlers(intent).take(250)){
+                    val a=info.activityInfo
+                    result.put(JSONObject().put("name",info.loadLabel(pm).toString())
+                        .put("package",a.packageName).put("component",a.name)
+                        .put("icon",registerAppIcon(a.packageName)))
+                }
+                JSONObject().put("ok",true).put("targets",result).toString()
+            }
+            "chooserLaunch"->{
+                val intent=chooserIntent(request)
+                val system=request.optBoolean("system",false)
+                if(!system){
+                    val pkg=request.getString("package");val component=request.getString("component")
+                    require(chooserHandlers(intent).any{it.activityInfo.packageName==pkg&&it.activityInfo.name==component}){"O aplicativo não está mais disponível para esta ação."}
+                    intent.component=android.content.ComponentName(pkg,component)
+                }
+                activity.runOnUiThread{
+                    try{
+                        activity.startActivity(if(system)Intent.createChooser(intent,if(request.getString("mode")=="share")"Compartilhar"else "Abrir com")else intent)
+                    }catch(e:Exception){Toast.makeText(activity,e.message?:"Não foi possível abrir o aplicativo.",Toast.LENGTH_LONG).show()}
+                }
+                success("Solicitação enviada ao Android.")
             }
             "open" -> {
                 val file = readFile(request.getJSONArray("path"))

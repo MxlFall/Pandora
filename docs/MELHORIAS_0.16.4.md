@@ -4,3 +4,5 @@
 - Ocultar de vários módulos em submenu de 3 colunas, aplicar/cancelar. Biblioteca duplicada da lista do PDF não repetida. Desmarcar não remove regra prévia; usar Gerenciar escondidos.
 - Renomeação remapeia regras de ocultação e filtros por caminho; atualização da Galeria após operações de arquivos, inclusive quando estiver em outro módulo.
 - Testes físicos pendentes.
+
+- Página 6: seletor próprio para Abrir como > Outro aplicativo e Compartilhar (arquivos). Consulta os handlers Android compatíveis com o MIME e a ação; usa ícones reais e concessões temporárias de leitura por FileProvider. Seletor do Android permanece disponível. Pastas devem ser compactadas antes de compartilhar; o compartilhamento de diretórios arbitrários não é nativo. A interface do aplicativo de destino continua sob controle dele.

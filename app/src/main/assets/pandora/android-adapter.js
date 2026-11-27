@@ -725,12 +725,38 @@
     run(0,0,0);
   };
 
+  let chooserContext=null;
+  function chooserDialog(payload){
+    const context={payload:{...payload},tab:current().id,targets:[]};
+    chooserContext=context;
+    const title=payload.mode==='share'?'Compartilhar':'Abrir com';
+    modal(title,'<p class="empty-message">Consultando aplicativos compatíveis…</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">'+iconLabel('close','Cancelar')+'</button></div>');
+    const accepted=perform('chooserTargets',payload,r=>{
+      if(chooserContext!==context||current().id!==context.tab||$('modal').classList.contains('hidden'))return;
+      context.targets=r.targets||[];
+      const cards=context.targets.map((target,i)=>'<button class="chooser-target" data-chooser-target="'+i+'">'+icon('app')+(target.icon?'<img loading="lazy" decoding="async" src="'+esc(target.icon)+'" alt="">':'')+'<span>'+esc(target.name)+'</span></button>').join('');
+      modal(title,(r.ok?(cards?'<div class="chooser-targets">'+cards+'</div>':'<p class="empty-message">Nenhum aplicativo compatível encontrado.</p>'):'<p class="note">'+esc(r.message||'Não foi possível consultar os aplicativos.')+'</p>')+
+        '<button class="action secondary" data-chooser-system>'+iconLabel('open','Usar seletor do Android')+'</button><button class="action secondary" data-modal-action="close">'+iconLabel('close','Cancelar')+'</button>');
+    });
+    if(!accepted){chooserContext=null;closeModal()}
+  }
+  $('modal').addEventListener('click',e=>{
+    const btn=e.target.closest('[data-chooser-target],[data-chooser-system]');
+    if(!btn)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    const c=chooserContext;if(!c||c.tab!==current().id)return;
+    const system=btn.hasAttribute('data-chooser-system'),target=c.targets[Number(btn.dataset.chooserTarget)];
+    if(!system&&!target)return;
+    if(perform('chooserLaunch',{...c.payload,system,...(target?{package:target.package,component:target.component}:{})},r=>{
+      if(!r.ok){toast(r.message);return}
+      if(chooserContext===c){chooserContext=null;closeModal()}
+    }))btn.disabled=true;
+  },true);
   shareDialog = function() {
     const t=current(),names=selectedNames(t);
-    if (!isNativeFolder(t.path)||!names.length) return;
-    perform('share',{folder:[...t.path],names},r=>{
-      if(!r.ok)toast(r.message);
-    });
+    if(!isNativeFolder(t.path)||!names.length)return;
+    if(chosenItems(t).some(([,type])=>type==='folder')){toast('Compacte as pastas antes de compartilhar.');return}
+    chooserDialog({mode:'share',folder:[...t.path],names});
   };
   // The original Hatchable dialogs are preserved visually. Only operations
   // implemented by the Android backend are enabled; no simulated success.
@@ -852,7 +878,7 @@
     }
     if(['openas:text','openas:audio','openas:pdf','openas:cbz','openas:hex','openas:other'].includes(action)){
       const t=current(),name=selectedNames(t)[0];hideMenu();if(!name)return;
-      if(action==='openas:other'){perform('open',{path:t.path[0]==='Lixeira'?trashNativePath(filePath(t.path,name)):filePath(t.path,name)},r=>{if(!r.ok)toast(r.message)});return}
+      if(action==='openas:other'){const path=t.path[0]==='Lixeira'?trashNativePath(filePath(t.path,name)):filePath(t.path,name);if(path)chooserDialog({mode:'open',path});else toast('Arquivo indisponível.');return}
       openDocument(name,classifiedType(name),t.path,action.split(':')[1]);return;
     }
     if (action==='install') {
@@ -1022,7 +1048,7 @@
   $('pages').addEventListener('error', event => {
     const image=event.target;
     if (image.tagName!=='IMG') return;
-    if(image.closest('.book-cover,.module-app-icon')){image.remove();return}
+    if(image.closest('.book-cover,.module-app-icon,.chooser-target')){image.remove();return}
     const container=image.closest('.file-media-thumb,.gallery-cover');
     if(!container) return;
     image.insertAdjacentHTML('afterend',
@@ -1315,7 +1341,7 @@
     if(d.moduleLocate!==undefined){closeModal();makeTab(r.folder.at(-1),r.folder);return}
     if(d.moduleFavorite!==undefined){if(!favorites.some(p=>pathKey(p)===pathKey(r.path))){favorites.push([...r.path]);saveFavorites()}closeModal();toast('Favorito salvo.');return}
     if(d.moduleHide!==undefined){closeModal();hideFromModule(r.kind,[r.path]);return}
-    if(d.moduleExternal!==undefined){closeModal();perform('open',{path:r.path},res=>{if(!res.ok)toast(res.message)});return}
+    if(d.moduleExternal!==undefined){closeModal();chooserDialog({mode:'open',path:r.path});return}
   },true);
   const moduleBaseRender=render;
   let lastModuleTab=null;
