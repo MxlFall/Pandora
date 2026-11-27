@@ -48,13 +48,13 @@ internal object PandoraDocumentFormats {
                 (bom[0].toInt() and 255)==254&&(bom[1].toInt() and 255)==255)){
             val charset=if((bom[0].toInt() and 255)==255)Charsets.UTF_16LE else Charsets.UTF_16BE
             val bytes=read(file,offset,TEXT_BYTES)
-            val start=if(page==0)minOf(2,bytes.size)else 0
+            val start=if(page==0L)minOf(2,bytes.size)else 0
             return String(bytes,start,bytes.size-start,charset)
         }
         val bytes=read(file,offset,TEXT_BYTES+3)
         fun continuation(v:Byte)=(v.toInt() and 0xc0)==0x80
         var start=0
-        if(page==0&&bytes.size>=3&&bytes[0]==0xef.toByte()&&bytes[1]==0xbb.toByte()&&bytes[2]==0xbf.toByte())start=3
+        if(page==0L&&bytes.size>=3&&bytes[0]==0xef.toByte()&&bytes[1]==0xbb.toByte()&&bytes[2]==0xbf.toByte())start=3
         else if(page>0)while(start<minOf(3,bytes.size)&&continuation(bytes[start]))start++
         var end=minOf(TEXT_BYTES,bytes.size)
         while(end<bytes.size&&continuation(bytes[end]))end++

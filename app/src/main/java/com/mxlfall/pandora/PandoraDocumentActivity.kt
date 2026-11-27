@@ -113,7 +113,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         stage=FrameLayout(this)
         root.addView(stage,LinearLayout.LayoutParams(-1,0,1f))
         textView=label("",textSize).apply{typeface=Typeface.MONOSPACE;setPadding(dp(12),dp(10),dp(12),dp(10));setTextIsSelectable(true)}
-        textScroll=ScrollView(this).apply{fillViewport=true;visibility=View.GONE}
+        textScroll=ScrollView(this).apply{setFillViewport(true);visibility=View.GONE}
         textScroll.addView(textView,FrameLayout.LayoutParams(-1,-2))
         stage.addView(textScroll,FrameLayout.LayoutParams(-1,-1))
         pageImage=MediaZoomView(this).apply{visibility=View.GONE;setBackgroundColor(surface)}
