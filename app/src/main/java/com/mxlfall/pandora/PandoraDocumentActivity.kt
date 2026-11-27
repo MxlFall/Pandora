@@ -63,6 +63,10 @@ class PandoraDocumentActivity:ComponentActivity(){
     private lateinit var audioTime:TextView
     private lateinit var play:Button
     private lateinit var audioName:TextView
+    private lateinit var audioArtist:TextView
+    private lateinit var artwork:ImageView
+    private lateinit var shuffle:Button
+    private lateinit var repeat:Button
     private var player:ExoPlayer?=null
     private var page=0L
     private var pages=1L
@@ -119,10 +123,12 @@ class PandoraDocumentActivity:ComponentActivity(){
         pageImage=MediaZoomView(this).apply{visibility=View.GONE;setBackgroundColor(surface)}
         stage.addView(pageImage,FrameLayout.LayoutParams(-1,-1))
         audioPanel=row(true).apply{gravity=Gravity.CENTER;setPadding(dp(20),dp(12),dp(20),dp(12));visibility=View.GONE}
-        val artwork=ImageView(this).apply{setImageResource(android.R.drawable.ic_media_play);setColorFilter(accent);scaleType=ImageView.ScaleType.CENTER_INSIDE}
-        audioPanel.addView(artwork,LinearLayout.LayoutParams(dp(100),dp(100)))
-        audioName=label("",18f).apply{gravity=Gravity.CENTER;maxLines=3}
+        artwork=ImageView(this).apply{setImageResource(android.R.drawable.ic_media_play);setColorFilter(accent);scaleType=ImageView.ScaleType.FIT_CENTER;setBackgroundColor(card);contentDescription="Capa do álbum"}
+        audioPanel.addView(artwork,LinearLayout.LayoutParams(-1,0,1f).apply{setMargins(0,0,0,dp(16))})
+        audioName=label("",21f).apply{gravity=Gravity.CENTER;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END;typeface=Typeface.DEFAULT_BOLD}
         audioPanel.addView(audioName,LinearLayout.LayoutParams(-1,-2))
+        audioArtist=label("",14f).apply{gravity=Gravity.CENTER;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END;setPadding(0,dp(4),0,0)}
+        audioPanel.addView(audioArtist,LinearLayout.LayoutParams(-1,-2))
         audioTime=label("0:00 / 0:00",13f).apply{gravity=Gravity.CENTER;setPadding(0,dp(14),0,0)}
         audioPanel.addView(audioTime)
         audioSeek=SeekBar(this).apply{max=1000;progressTintList=android.content.res.ColorStateList.valueOf(accent);contentDescription="Posição do áudio"
@@ -133,10 +139,20 @@ class PandoraDocumentActivity:ComponentActivity(){
             })}
         audioPanel.addView(audioSeek,LinearLayout.LayoutParams(-1,dp(42)))
         val transport=row()
-        transport.addWeighted(button("−10 s","Retroceder 10 segundos"){player?.seekBack()})
+        transport.addWeighted(button("‹","Faixa anterior"){move(-1)})
         play=button("Reproduzir"){val p=player?:return@button;if(p.playbackState==Player.STATE_ENDED){p.seekTo(0);p.play()}else if(p.playWhenReady)p.pause()else p.play()}
-        transport.addWeighted(play);transport.addWeighted(button("+10 s","Avançar 10 segundos"){player?.seekForward()})
-        audioPanel.addView(transport,LinearLayout.LayoutParams(-1,-2));stage.addView(audioPanel,FrameLayout.LayoutParams(-1,-1))
+        transport.addWeighted(play,56);transport.addWeighted(button("›","Próxima faixa"){move(1)})
+        audioPanel.addView(transport,LinearLayout.LayoutParams(-1,-2))
+        val extras=row()
+        extras.addWeighted(button("−10 s"){player?.seekBack()})
+        shuffle=button("Aleatório"){player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled;audioModes()}}
+        extras.addWeighted(shuffle)
+        repeat=button("Repetir"){player?.let{it.repeatMode=when(it.repeatMode){Player.REPEAT_MODE_OFF->Player.REPEAT_MODE_ALL;Player.REPEAT_MODE_ALL->Player.REPEAT_MODE_ONE;else->Player.REPEAT_MODE_OFF};audioModes()}}
+        extras.addWeighted(repeat)
+        extras.addWeighted(button("+10 s"){player?.seekForward()})
+        audioPanel.addView(extras)
+        audioPanel.addView(button("Fila de reprodução"){audioQueue()},LinearLayout.LayoutParams(-1,dp(44)))
+        stage.addView(audioPanel,FrameLayout.LayoutParams(-1,-1))
         message=label("",14f).apply{gravity=Gravity.CENTER;setPadding(dp(16),dp(10),dp(16),dp(10));setBackgroundColor(card);visibility=View.GONE}
         stage.addView(message,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
         val footer=row().apply{setBackgroundColor(card);setPadding(dp(3),dp(3),dp(3),dp(3))}
@@ -161,11 +177,11 @@ class PandoraDocumentActivity:ComponentActivity(){
         val position=if(audio)index.toLong()else page
         val count=if(audio)session.files.size.toLong()else pages
         counter.text=(position+1).toString()+" / "+count
-        previous.isEnabled=position>0;next.isEnabled=position+1<count
+        previous.isEnabled=if(audio)player?.hasPreviousMediaItem()==true else position>0;next.isEnabled=if(audio)player?.hasNextMediaItem()==true else position+1<count
         action.isEnabled=count>1
     }
     private fun move(delta:Int){
-        if(session.kind=="audio"){val target=index+delta;if(target in session.files.indices){index=target;openAudio()}}
+        if(session.kind=="audio"){player?.let{if(delta<0)it.seekToPreviousMediaItem()else it.seekToNextMediaItem()}}
         else{val target=page+delta;if(target in 0 until pages){page=target;load()}}
     }
     private fun jump(){
@@ -173,7 +189,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         val input=EditText(this).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER;hint="1 – $count"}
         AlertDialog.Builder(this).setTitle(if(session.kind=="audio")"Faixa"else "Página").setView(input).setNegativeButton("Cancelar",null)
             .setPositiveButton("Ir"){_,_->val n=input.text.toString().toLongOrNull();if(n!=null&&n in 1..count){
-                if(session.kind=="audio"){index=(n-1).toInt();openAudio()}else{page=n-1;load()}
+                if(session.kind=="audio"){player?.seekTo((n-1).toInt(),0L)}else{page=n-1;load()}
             }else toast("Posição inválida.")}.show()
     }
     private data class Rendered(val count:Long,val text:String?=null,val bitmap:Bitmap?=null,val names:List<String>?=null)
@@ -186,7 +202,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                 "text"->Rendered(PandoraDocumentFormats.count(source.length(),PandoraDocumentFormats.TEXT_BYTES),PandoraDocumentFormats.textPage(source,target))
                 "hex"->Rendered(PandoraDocumentFormats.count(source.length(),PandoraDocumentFormats.HEX_BYTES),PandoraDocumentFormats.hex(PandoraDocumentFormats.read(source,target*PandoraDocumentFormats.HEX_BYTES,PandoraDocumentFormats.HEX_BYTES),target*PandoraDocumentFormats.HEX_BYTES))
                 "pdf"->pdf(source,target)
-                "cbz"->comic(source,target,names)
+                "cbz"->if(source.extension.equals("cbr",true))rarComic(source,target)else comic(source,target,names)
                 else->error("Formato indisponível.")
             })}catch(e:Exception){Result.failure(e)}catch(e:OutOfMemoryError){Result.failure(IllegalStateException("Página grande demais."))}
             ui.post{
@@ -247,6 +263,37 @@ class PandoraDocumentActivity:ComponentActivity(){
         val b=BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})?:error("Página incompatível.")
         Rendered(names.size.toLong(),bitmap=b,names=names)
     }
+    private fun rarComic(source:File,index:Long):Rendered{
+        val options=com.github.junrar.ArchiveOptions.builder().maxDictionarySize(16L*1024*1024).build()
+        com.github.junrar.Archive(source,options).use{archive->
+            require(!archive.isEncrypted){"CBR protegido por senha não suportado."}
+            val headers=archive.fileHeaders
+            require(headers.size<=20000){"Quadrinho com entradas demais."}
+            val entries=headers.filter{!it.isDirectory&&PandoraDocumentFormats.comicPage(it.fileName.replace('\\','/'))}
+                .sortedBy{PandoraDocumentFormats.naturalKey(it.fileName)}
+            require(entries.isNotEmpty()&&entries.size<=5000){"Nenhuma página compatível ou páginas demais."}
+            val entry=entries[index.coerceIn(0,entries.lastIndex.toLong()).toInt()]
+            require(!entry.isEncrypted&&!entry.isSplitBefore&&!entry.isSplitAfter){"CBR protegido ou dividido em volumes."}
+            require(entry.fullUnpackSize in 1L..32L*1024*1024){"Página grande demais."}
+            val buffer=java.io.ByteArrayOutputStream()
+            val bounded=object:java.io.OutputStream(){
+                override fun write(value:Int){require(buffer.size()<32*1024*1024){"Página grande demais."};buffer.write(value)}
+                override fun write(bytes:ByteArray,offset:Int,length:Int){
+                    require(length<=32*1024*1024-buffer.size()){"Página grande demais."}
+                    buffer.write(bytes,offset,length)
+                }
+            }
+            archive.extractFile(entry,bounded)
+            val bytes=buffer.toByteArray()
+            val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+            BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
+            require(bounds.outWidth>0&&bounds.outHeight>0){"Imagem inválida."}
+            var sample=1
+            while(bounds.outWidth.toLong()*bounds.outHeight/(sample.toLong()*sample)>3_000_000L||max(bounds.outWidth,bounds.outHeight)/sample>2200)sample*=2
+            val b=BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})?:error("Página incompatível.")
+            return Rendered(entries.size.toLong(),bitmap=b)
+        }
+    }
     private fun showText(){
         textView.textSize=textSize
         textView.setHorizontallyScrolling(!wrap)
@@ -294,21 +341,52 @@ class PandoraDocumentActivity:ComponentActivity(){
         }
         return super.dispatchTouchEvent(event)
     }
+    private fun audioModes(){
+        val p=player?:return
+        shuffle.text=if(p.shuffleModeEnabled)"Aleatório ✓"else "Aleatório"
+        repeat.text=when(p.repeatMode){Player.REPEAT_MODE_ALL->"Repetir tudo";Player.REPEAT_MODE_ONE->"Repetir 1";else->"Repetir"}
+        nav()
+    }
+    private fun audioQueue(){
+        val p=player?:return
+        AlertDialog.Builder(this).setTitle("Fila de reprodução")
+            .setSingleChoiceItems(session.files.map{it.nameWithoutExtension}.toTypedArray(),p.currentMediaItemIndex){dialog,i->p.seekTo(i,0L);dialog.dismiss()}
+            .setNegativeButton("Voltar",null).show()
+    }
+    private fun audioMetadata(metadata:androidx.media3.common.MediaMetadata){
+        audioName.text=metadata.title?.toString()?.takeIf{it.isNotBlank()}?:file.nameWithoutExtension
+        audioArtist.text=listOfNotNull(metadata.artist?.toString(),metadata.albumTitle?.toString()).filter{it.isNotBlank()}.distinct().joinToString(" · ").ifBlank{file.extension.uppercase()}
+        artwork.setImageResource(android.R.drawable.ic_media_play);artwork.setColorFilter(accent)
+        val bytes=metadata.artworkData?:return
+        if(bytes.size>8*1024*1024)return
+        val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+        BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
+        if(bounds.outWidth<=0||bounds.outHeight<=0)return
+        var sample=1
+        while(max(bounds.outWidth,bounds.outHeight)/sample>1024)sample*=2
+        BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})?.let{
+            artwork.clearColorFilter();artwork.setImageBitmap(it)
+        }
+    }
     private fun openAudio(){
-        player?.release();player=null
-        val source=file;title.text=source.name;audioName.text=source.name;audioPanel.visibility=View.VISIBLE;status("");nav()
+        val source=file;title.text=source.name;audioName.text=source.nameWithoutExtension;audioPanel.visibility=View.VISIBLE;status("")
         try{
             val p=ExoPlayer.Builder(this).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build()
             player=p
+            p.setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(androidx.media3.common.C.USAGE_MEDIA).setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC).build(),true)
+            p.setHandleAudioBecomingNoisy(true)
             p.addListener(object:Player.Listener{
                 override fun onPlayerError(error:PlaybackException){if(player===p)status("Áudio incompatível ou arquivo inválido.")}
-                override fun onPlaybackStateChanged(state:Int){if(player===p&&state==Player.STATE_ENDED&&index<session.files.lastIndex){index++;openAudio()}}
-                override fun onMediaMetadataChanged(mediaMetadata:androidx.media3.common.MediaMetadata){
+                override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){
                     if(player!==p)return
-                    audioName.text=listOfNotNull(mediaMetadata.title?.toString()?.takeIf{it.isNotBlank()},mediaMetadata.artist?.toString()?.takeIf{it.isNotBlank()}).joinToString("\n").ifBlank{source.name}
+                    index=p.currentMediaItemIndex.coerceIn(session.files.indices);title.text=file.name;status("");audioMetadata(p.mediaMetadata);nav()
                 }
+                override fun onMediaMetadataChanged(mediaMetadata:androidx.media3.common.MediaMetadata){if(player===p)audioMetadata(mediaMetadata)}
+                override fun onShuffleModeEnabledChanged(shuffleModeEnabled:Boolean){audioModes()}
+                override fun onRepeatModeChanged(repeatMode:Int){audioModes()}
             })
-            p.setMediaItem(MediaItem.fromUri(Uri.fromFile(source)));p.prepare();p.playWhenReady=true
+            p.setMediaItems(session.files.map{MediaItem.fromUri(Uri.fromFile(it))},index,0L)
+            p.prepare();p.playWhenReady=true;audioModes()
         }catch(e:Exception){status(e.message?:"Áudio indisponível.")}
     }
     private fun time(ms:Long):String{val seconds=ms.coerceAtLeast(0)/1000;return "%d:%02d".format(seconds/60,seconds%60)}
@@ -356,7 +434,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                 val speeds=listOf(.5f,.75f,1f,1.25f,1.5f,2f)
                 AlertDialog.Builder(this).setTitle("Velocidade").setItems(speeds.map{"$it×"}.toTypedArray()){_,i->player?.setPlaybackSpeed(speeds[i])}.show()
             }
-            actions["Repetir faixa"]={player?.let{it.repeatMode=if(it.repeatMode==Player.REPEAT_MODE_ONE)Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE;toast(if(it.repeatMode==Player.REPEAT_MODE_ONE)"Repetição ativada"else "Repetição desativada")}}
+            actions["Fila de reprodução"]={audioQueue()}
         }
         AlertDialog.Builder(this).setTitle("Opções").setItems(actions.keys.toTypedArray()){_,i->actions.values.elementAt(i).invoke()}.setNegativeButton("Voltar",null).show()
     }

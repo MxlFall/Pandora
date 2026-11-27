@@ -11,7 +11,7 @@ internal object PandoraDocumentFormats {
         if(mode!="auto")return mode.takeIf{it in setOf("text","pdf","cbz","audio","hex")}
         val ext=name.substringAfterLast('.',"").lowercase(Locale.ROOT)
         return when(ext) {
-            "pdf"->"pdf";"cbz"->"cbz"
+            "pdf"->"pdf";"cbz","cbr"->"cbz"
             in text->"text";in audio->"audio"
             "bin","dat","hex","rom","rawbin","dump"->"hex"
             else->null

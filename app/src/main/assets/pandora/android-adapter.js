@@ -32,7 +32,8 @@
   const MAX_DIRECTORY_READS = 180;
   let counter = 0;
   const callbacks = new Map();
-  let working = false;
+  let quickWorking = false;
+  const progressJobs=new Map();
   const filePath = (folder, name) => [...folder, name];
   const selectedNames = (t=current()) => [...t.selected];
   const isNativeFolder = (path) =>
@@ -48,13 +49,21 @@
   const progressActions={transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',eraseBatch:'Apagando definitivamente'};
   const operationOverlay=document.createElement('div');
   operationOverlay.id='nativeOperationOverlay';operationOverlay.hidden=true;
-  operationOverlay.innerHTML='<section class="native-operation" role="dialog" aria-label="Progresso da operação"><h3></h3><div class="op-route"></div><div class="op-name"></div><div class="op-item-text"></div><progress class="op-item"></progress><div class="op-total-text"></div><progress class="op-total"></progress><div class="op-conflict" hidden></div><div class="op-buttons"><button data-op="cancel">Cancelar</button><button data-op="hide">Ocultar</button></div></section>';
+  operationOverlay.innerHTML='<section class="native-operation" role="dialog" aria-label="Progresso da operação"><h3></h3><div class="op-route"></div><div class="op-name"></div><div class="op-item-text"></div><progress class="op-item"></progress><div class="op-total-text"></div><progress class="op-total"></progress><div class="op-conflict" hidden></div><div class="op-buttons"><button data-op="switch">Outra tarefa</button><button data-op="cancel">Cancelar</button><button data-op="hide">Ocultar</button></div></section>';
   document.body.append(operationOverlay);
   const opBadge=document.createElement('button');opBadge.className='op-badge';opBadge.hidden=true;opBadge.textContent='Operação em andamento';document.body.append(opBadge);
   const op=(s)=>operationOverlay.querySelector(s);
   function pollOperation(){
-    const job=progressJob;if(!job)return;
+    let job=progressJob;if(!job)return;
+    for(const candidate of progressJobs.values()){
+      const state=asJson(android.operationStatus(candidate.id));
+      if(state.conflict&&candidate.conflict!==state.conflict+'|'+state.deadline){
+        progressJob=job=candidate;operationOverlay.hidden=false;opBadge.hidden=true;break;
+      }
+    }
     const d=asJson(android.operationStatus(job.id));
+    op('.op-route').textContent=job.route;
+    op('[data-op="switch"]').hidden=progressJobs.size<2;
     op('h3').textContent=job.title;
     op('.op-name').textContent=d.name||'Preparando…';
     op('.op-item-text').textContent=(d.phase||'Preparando')+(d.size>0?' · '+formatBytes(d.bytes||0)+' / '+formatBytes(d.size):'');
@@ -62,7 +71,7 @@
     if(d.size>0){item.max=d.size;item.value=Math.min(d.size,d.bytes||0)}else item.removeAttribute('value');
     op('.op-total-text').textContent=(d.done||0)+' / '+(d.total||job.total||'…')+' itens';
     const total=op('.op-total');if(d.total>0){total.max=d.total;total.value=Math.min(d.total,d.done||0)}else total.removeAttribute('value');
-    opBadge.textContent=job.title+' · '+(d.done||0)+'/'+(d.total||job.total||'…');
+    opBadge.textContent=progressJobs.size+' operação(ões) · '+job.title+' · '+(d.done||0)+'/'+(d.total||job.total||'…');
     if(d.conflict){
       const key=d.conflict+'|'+d.deadline;
       if(job.conflict!==key){job.conflict=key;operationOverlay.hidden=false;opBadge.hidden=true}
@@ -78,29 +87,36 @@
   }
   operationOverlay.addEventListener('click',e=>{
     const cmd=e.target.closest('[data-op]')?.dataset.op;if(!cmd||!progressJob)return;
-    if(cmd==='hide'){operationOverlay.hidden=true;opBadge.hidden=false}
+    if(cmd==='switch'){const list=[...progressJobs.values()];progressJob=list[(list.indexOf(progressJob)+1)%list.length];pollOperation()}
+    else if(cmd==='hide'){operationOverlay.hidden=true;opBadge.hidden=false}
     else if(cmd==='cancel'){android.cancelOperation(progressJob.id);op('[data-op="cancel"]').disabled=true}
     else if(cmd==='skip'||cmd==='keep'){android.resolveDuplicate(progressJob.id,cmd);op('.op-conflict').hidden=true}
   });
   opBadge.onclick=()=>{if(progressJob){operationOverlay.hidden=false;opBadge.hidden=true}};
+  let progressTimer=null;
   function beginOperation(id,command,payload){
     if(!progressActions[command])return;
-    progressJob={id,title:command==='transfer'?(payload.move?'Movendo':'Copiando'):progressActions[command],total:payload.names?.length||payload.ids?.length||0};
-    op('.op-route').textContent=[payload.folder?'De: '+payload.folder.join('/'):'',payload.destination?'Para: '+payload.destination.join('/'):''].filter(Boolean).join('\n');
+    progressJob={id,title:command==='transfer'?(payload.move?'Movendo':'Copiando'):progressActions[command],total:payload.names?.length||payload.ids?.length||0,
+      route:[payload.folder?'De: '+payload.folder.join('/'):'',payload.destination?'Para: '+payload.destination.join('/'):''].filter(Boolean).join('\n')};
+    progressJobs.set(id,progressJob);
     operationOverlay.hidden=false;opBadge.hidden=true;pollOperation();
-    progressJob.timer=setInterval(pollOperation,250);
+    if(!progressTimer)progressTimer=setInterval(pollOperation,250);
   }
   function endOperation(id){
-    if(progressJob?.id!==id)return;
-    clearInterval(progressJob.timer);progressJob=null;operationOverlay.hidden=true;opBadge.hidden=true;op('.op-conflict').hidden=true;
+    if(!progressJobs.delete(id))return;
+    if(progressJob?.id===id)progressJob=progressJobs.values().next().value||null;
+    if(!progressJobs.size){clearInterval(progressTimer);progressTimer=null;operationOverlay.hidden=true;opBadge.hidden=true;op('.op-conflict').hidden=true}
+    else pollOperation();
   }
   function perform(command, payload, onDone) {
-    if (working) { toast('Uma operação está em andamento.'); return; }
-    working = true;
+    const heavy=Boolean(progressActions[command]);
+    if(heavy&&progressJobs.size>=3){toast('Limite de 3 operações em andamento.');return false}
+    if(!heavy&&quickWorking){toast('Aguarde a operação rápida.');return false}
+    if(!heavy)quickWorking=true;
     const id = 'native' + (++counter);
     callbacks.set(id, response => {
       endOperation(id);
-      working = false;
+      if(!heavy)quickWorking=false;
       dirCache.clear();
       metadataCache.clear();
       if (onDone) onDone(response);
@@ -110,17 +126,23 @@
     try {
       android.submit(id, command, JSON.stringify(payload));
       beginOperation(id,command,payload);
+      return true;
     } catch (e) {
       callbacks.delete(id);
       endOperation(id);
-      working = false;
+      if(!heavy)quickWorking=false;
       toast('Falha na comunicação com o Android.');
+      return false;
     }
+  }
+  function trashNativePath(path){
+    if(path.length<2)return null;
+    const record=trashIds.get(path[1]);
+    return record?['Lixeira',record.id,record.name,...path.slice(2)]:null;
   }
   function getDirectory(path) {
     if (!Array.isArray(path) || !path.length) return [];
-    if (path[0] === 'Lixeira') {
-      if (path.length !== 1) return [];
+    if (path[0] === 'Lixeira' && path.length===1) {
       const raw = asJson(android.trashList());
       if (!raw.ok) return [];
       trashIds.clear();
@@ -129,18 +151,19 @@
         let name = entry.name;
         if (used.has(name)) name += ' [' + entry.id.slice(0,8) + ']';
         used.add(name);
-        trashIds.set(name, entry.id);
+        trashIds.set(name, {id:entry.id,name:entry.name});
         metadataCache.set(pathKey([...path,name]),{size:Number(entry.size)||0,originalName:entry.name,thumbUrl:entry.thumbUrl||'',date:entry.date,modified:entry.date,created:null});
         return [name, entry.type];
       });
     }
-    if (!isNativeFolder(path)) return [];
+    const nativePath=path[0]==='Lixeira'?trashNativePath(path):isNativeFolder(path)?path:null;
+    if (!nativePath) return [];
     const key = pathKey(path), cached = dirCache.get(key);
     if (cached && Date.now()-cached.timestamp < 4000) return cached.entries;
     // Some views recurse through many directories. Keep synchronous bridge
     // calls bounded; large media collections will use a MediaStore index later.
     if (readCount++ >= MAX_DIRECTORY_READS) return [];
-    const response = asJson(android.listDirectory(JSON.stringify(path)));
+    const response = asJson(android.listDirectory(JSON.stringify(nativePath)));
     if (!response.ok) return [];
     const entries = response.items.map(row => {
       const name = row[0], type = row[1];
@@ -451,7 +474,7 @@
   const documentAudioExtensions=new Set('mp3 wav flac ogg oga opus aac m4a m4b amr aiff aif wma ac3 eac3'.split(' '));
   function documentKind(name,type){
     const ext=name.split('.').pop().toLowerCase();
-    if(ext==='pdf')return 'pdf';if(ext==='cbz')return 'cbz';
+    if(ext==='pdf')return 'pdf';if(ext==='cbz'||ext==='cbr')return 'cbz';
     if(documentTextExtensions.has(ext)||type==='text'||type==='code')return 'text';
     if(documentAudioExtensions.has(ext)||type==='audio')return 'audio';
     if(['bin','dat','hex','rom','rawbin','dump'].includes(ext))return 'hex';
@@ -460,18 +483,19 @@
   function openDocument(name,type,path,mode='auto'){
     const kind=mode==='auto'?documentKind(name,type):mode;
     if(!kind)return false;
-    const full=path[0]==='Lixeira'?['Lixeira',trashIds.get(name)]:filePath(path,name);
+    const full=path[0]==='Lixeira'?trashNativePath(filePath(path,name)):filePath(path,name);
+    if(!full){toast('Item indisponível.');return true}
     const queue=kind==='audio'&&path[0]!=='Lixeira'?itemList(current()).filter(f=>documentKind(f.name,f.type)==='audio').slice(0,500).map(f=>filePath(path,f.name)):[];
     perform('documentViewer',{path:full,mode:kind,queue},r=>{if(!r.ok)toast(r.message||'Não foi possível abrir.')});
     return true;
   }
   openInternalFile = function(name, type, path) {
     if(path[0]==='Lixeira'){
-      const id=trashIds.get(name);if(!id){toast('Item indisponível.');return}
+      const full=trashNativePath(filePath(path,name));if(!full){toast('Item indisponível.');return}
       if(['image','video'].includes(type)){
-        const items=itemList(current()).filter(f=>['image','video'].includes(f.type)&&trashIds.has(f.name)).map(f=>['Lixeira',trashIds.get(f.name),metadataCache.get(pathKey(['Lixeira',f.name]))?.originalName||f.name]);
-        perform('mediaViewer',{items,index:Math.max(0,items.findIndex(p=>p[1]===id))},r=>{if(!r.ok)toast(r.message)});
-      }else if(!openDocument(name,type,path))perform('open',{path:['Lixeira',id]},r=>{if(!r.ok)toast(r.message)});
+        const items=itemList(current()).filter(f=>['image','video'].includes(f.type)).map(f=>trashNativePath(filePath(path,f.name))).filter(Boolean);
+        perform('mediaViewer',{items,index:Math.max(0,items.findIndex(p=>JSON.stringify(p)===JSON.stringify(full)))},r=>{if(!r.ok)toast(r.message)});
+      }else if(!openDocument(name,type,path))perform('open',{path:full},r=>{if(!r.ok)toast(r.message)});
       return;
     }
     if (!isNativeFolder(path)) {
@@ -525,16 +549,17 @@
     if (!clipboard || !isNativeFolder(t.path)) return;
     const clip=clipboard;
     const names=clip.items.map(([name])=>name);
-    perform('transfer',{
+    const accepted=perform('transfer',{
       folder:[...clip.sourcePath],
       names,
       destination:[...t.path],
       move:Boolean(clip.cut)
     }, response => {
-      if (response.ok || response.completed>0) clipboard=null;
+      if (clipboard===clip&&(response.ok || response.completed>0)) clipboard=null;
       render();
       toast(response.message || 'Não foi possível transferir.');
     });
+    if(accepted&&clipboard===clip){clipboard=null;render()}
   };
 
   applyRename = function() {
@@ -562,26 +587,28 @@
     if (!deleteContext || current().id!==deleteContext.tabId) return;
     const path=[...deleteContext.path], names=[...deleteContext.names];
     if (path[0]==='Lixeira') {
-      const ids=names.map(n=>trashIds.get(n)).filter(Boolean);
+      if(path.length!==1){toast('Volte à raiz da Lixeira para excluir o item completo.');return}
+      const ids=names.map(n=>trashIds.get(n)?.id).filter(Boolean);
       if (!ids.length) { toast('Seleção da Lixeira indisponível.'); return; }
-      closeModal();
-      perform('eraseBatch',{ids},r=>{exitSelection();render();toast(r.message||'Falha na exclusão.')});
+      closeModal();exitSelection();
+      perform('eraseBatch',{ids},r=>{render();toast(r.message||'Falha na exclusão.')});
       return;
     }
     if (!$('moveToTrash')?.checked) {
       toast('Exclusão definitiva disponível apenas na Lixeira.');
       return;
     }
-    closeModal();
+    closeModal();exitSelection();
     perform('trash', {folder:path,names}, response=>{
-      closeModal();exitSelection();render();
+      render();
       toast(response.message || 'Não foi possível mover para a Lixeira.');
     });
   };
 
   applyRestore = function() {
     if (!restoreContext || current().id!==restoreContext.id) return;
-    const ids=restoreContext.names.map(n=>trashIds.get(n)).filter(Boolean);
+    if(current().path.length!==1){toast('Volte à raiz da Lixeira para restaurar o item completo.');return}
+    const ids=restoreContext.names.map(n=>trashIds.get(n)?.id).filter(Boolean);
     if(!ids.length) { toast('Nenhum item recuperável selecionado.'); return; }
     const run=(i,done,errors)=>{
       if(i>=ids.length) {
@@ -657,9 +684,9 @@
       toast('A extração real disponível nesta versão é ZIP.');return;
     }
     const separate=Boolean($('extractFolders')?.checked);
-    closeModal();
+    closeModal();exitSelection();
     perform('archiveExtract',{folder:[...c.path],names,destination:[...c.path],separate},r=>{
-      if(r.ok){closeModal();exitSelection();render()}
+      render()
       toast(r.message||'Não foi possível descompactar.');
     });
   };
@@ -683,9 +710,9 @@
     if(!validItemName(name)){toast('Nome inválido.');return}
     const levels={'Guardar':0,'Rápido':1,'Standard':6,'Melhor':9};
     const level=levels[$('archiveLevel')?.value]??6;
-    closeModal();
+    closeModal();exitSelection();
     perform('archiveCreate',{folder:[...c.path],names:[...c.names],name,level},r=>{
-      if(r.ok){closeModal();exitSelection();render()}
+      render()
       toast(r.message||'Não foi possível compactar.');
     });
   },true);
@@ -704,11 +731,11 @@
     }
     if(action==='openas'){
       if(!selectedNames(current()).length)return;
-      showMenu([['Texto / código','openas:text'],['PDF','openas:pdf'],['Áudio','openas:audio'],['Quadrinhos CBZ','openas:cbz'],['Hexadecimal','openas:hex'],['Outro aplicativo','openas:other']],'Abrir como');return;
+      showMenu([['Texto / código','openas:text'],['PDF','openas:pdf'],['Áudio','openas:audio'],['Quadrinhos CBZ / CBR','openas:cbz'],['Hexadecimal','openas:hex'],['Outro aplicativo','openas:other']],'Abrir como');return;
     }
     if(['openas:text','openas:audio','openas:pdf','openas:cbz','openas:hex','openas:other'].includes(action)){
       const t=current(),name=selectedNames(t)[0];hideMenu();if(!name)return;
-      if(action==='openas:other'){perform('open',{path:t.path[0]==='Lixeira'?['Lixeira',trashIds.get(name)]:filePath(t.path,name)},r=>{if(!r.ok)toast(r.message)});return}
+      if(action==='openas:other'){perform('open',{path:t.path[0]==='Lixeira'?trashNativePath(filePath(t.path,name)):filePath(t.path,name)},r=>{if(!r.ok)toast(r.message)});return}
       openDocument(name,classifiedType(name),t.path,action.split(':')[1]);return;
     }
     if (action==='install') {

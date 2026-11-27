@@ -86,6 +86,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
     private val workers = Executors.newSingleThreadExecutor()
+    private val heavyWorkers = Executors.newFixedThreadPool(3)
+    private val pathLocks = PandoraPathLocks()
     // Large gallery indexing must never block real file operations or opening.
     private val mediaWorker = Executors.newSingleThreadExecutor()
     @Volatile private var responder: ((String, String) -> Unit)? = null
@@ -98,6 +100,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         responder = null
         jobs.values.forEach{it.cancel()}
         workers.shutdownNow()
+        heavyWorkers.shutdownNow()
         mediaWorker.shutdownNow()
         mediaFiles.clear()
         rpgSessionKeys.clear()
@@ -117,10 +120,16 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     internal fun isTrashPath(path:String):Boolean=runCatching{JSONArray(path).optString(0)=="Lixeira"}.getOrDefault(false)
     private fun trashFile(parts:JSONArray):File{
-        require(parts.length() in 2..3&&parts.optString(0)=="Lixeira"){"Item inválido."}
+        require(parts.length() in 2..64&&parts.optString(0)=="Lixeira"){"Item inválido."}
         val entry=trash.list().firstOrNull{it.id==parts.getString(1)}?:error("Item não encontrado na lixeira.")
-        require(parts.length()==2||parts.getString(2)==entry.name){"Nome do item inválido."}
-        return File(entry.storedPath).also{require(it.exists()&&it.canRead()){"Item indisponível."}}
+        val root=File(entry.storedPath)
+        var file=root
+        if(parts.length()>2)require(parts.getString(2)==entry.name){"Nome do item inválido."}
+        for(i in 3 until parts.length()){
+            file=File(file,checkName(parts.getString(i)))
+            require(PandoraPathPolicy.isChild(root.canonicalPath,file.canonicalPath)){"Caminho inválido."}
+        }
+        return file.also{require(it.exists()&&it.canRead()){"Item indisponível."}}
     }
     private fun readFile(parts:JSONArray):File=if(parts.optString(0)=="Lixeira")trashFile(parts)else resolve(parts)
     internal fun conversionFolder():File{
@@ -182,7 +191,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     internal fun viewerTrash(path: String): TrashReport {
         require(!isTrashPath(path)){"Use as operações da lixeira."}
-        val report = trash.moveToTrash(listOf(viewerFile(path)))
+        val source=viewerFile(path)
+        val report=pathLocks.withPaths(listOf(source.canonicalPath)){trash.moveToTrash(listOf(source))}
         if (report.succeeded > 0) (activity as? PandoraWebActivity)?.mediaViewerChanged = true
         return report
     }
@@ -204,13 +214,24 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     @JavascriptInterface
     fun submit(id: String, command: String, requestJson: String) {
         if (!id.matches(Regex("[a-zA-Z0-9_-]{1,40}"))) return
-        val queue = if (command == "mediaIndex" || command == "mediaIndexFull")
-            mediaWorker else workers
         val operation=if(command in setOf("transfer","trash","archiveCreate","archiveExtract","eraseBatch"))PandoraOperation(id)else null
-        if(operation!=null)jobs[id]=operation
+        if(operation!=null){
+            synchronized(jobs){
+                if(jobs.size>=3){
+                    activity.runOnUiThread{responder?.invoke(id,failureJson(IllegalStateException("Limite de 3 operações em andamento.")))}
+                    return
+                }
+                jobs[id]=operation
+            }
+        }
+        val queue=when{
+            command=="mediaIndex"||command=="mediaIndexFull"->mediaWorker
+            operation!=null->heavyWorkers
+            else->workers
+        }
         queue.execute {
             if(operation!=null)PandoraOperation.current.set(operation)
-            val answer=try{action(command,requestJson)}finally{PandoraOperation.current.remove();jobs.remove(id)}
+            val answer=try{operation?.check();action(command,requestJson)}catch(e:Exception){failureJson(e)}finally{PandoraOperation.current.remove();jobs.remove(id)}
             activity.runOnUiThread { responder?.invoke(id, answer) }
         }
     }
@@ -332,7 +353,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     @JavascriptInterface
     fun listDirectory(pathJson: String): String = try {
-        val path = resolve(JSONArray(pathJson))
+        val path = readFile(JSONArray(pathJson))
         require(path.isDirectory && path.canRead()) { "Pasta inacessível." }
         val children = path.listFiles() ?: error("Não foi possível ler esta pasta.")
         val items = JSONArray()
@@ -351,7 +372,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     @JavascriptInterface
     fun metadata(pathJson: String): String = try {
-        val file = resolve(JSONArray(pathJson))
+        val file = readFile(JSONArray(pathJson))
         require(file.exists() && file.canRead()) { "Arquivo inacessível." }
         JSONObject().put("ok", true)
             .put("name", file.name)
@@ -424,7 +445,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             runCatching {
                 PandoraPathPolicy.isChild(root.canonicalPath, file.canonicalPath)
             }.getOrDefault(false)
-        } || runCatching{trash.list().any{File(it.storedPath).canonicalPath==file.canonicalPath}}.getOrDefault(false))
+        } || runCatching{trash.list().any{PandoraPathPolicy.isInside(File(it.storedPath).canonicalPath,file.canonicalPath)}}.getOrDefault(false))
 
     internal fun thumbnailResponse(key: String): WebResourceResponse? {
         val file = mediaFiles[key] ?: return null
@@ -537,9 +558,37 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         } catch (_: Exception) { null }
     }
 
+    private fun mutationPaths(command:String,request:JSONObject):List<String>{
+        fun folder(key:String)=resolve(request.getJSONArray(key))
+        fun names()=selected(request).map{it.canonicalPath}
+        fun trashPaths(ids:List<String>)=trash.list().filter{it.id in ids}.flatMap{
+            listOf(File(it.storedPath).canonicalPath,File(it.originalPath).canonicalPath)
+        }
+        return when(command){
+            "create"->listOf(File(folder("folder"),checkName(request.getString("name"))).canonicalPath)
+            "rename"->{
+                val parent=folder("folder");val changes=request.getJSONArray("changes")
+                (0 until changes.length()).flatMap{i->
+                    val change=changes.getJSONObject(i)
+                    listOf("old","name").map{File(parent,checkName(change.getString(it))).canonicalPath}
+                }
+            }
+            "transfer","archiveExtract"->names()+folder("destination").canonicalPath
+            "archiveCreate"->names()+File(folder("folder"),checkName(request.getString("name"))).canonicalPath
+            "trash"->names()
+            "restore","erase"->trashPaths(listOf(request.getString("id")))
+            "eraseBatch"->{val ids=request.getJSONArray("ids");trashPaths((0 until ids.length()).map{ids.getString(it)})}
+            else->emptyList()
+        }
+    }
+
     @JavascriptInterface
-    fun action(command: String, requestJson: String): String = try {
-        val request = JSONObject(requestJson)
+    fun action(command:String,requestJson:String):String=try{
+        val request=JSONObject(requestJson)
+        pathLocks.withPaths(mutationPaths(command,request)){executeAction(command,request)}
+    }catch(e:Exception){failureJson(e)}
+
+    private fun executeAction(command: String, request: JSONObject): String = try {
         when (command) {
             "mediaIndex" -> PandoraMediaIndex.preview(activity, rootFiles, ::registerThumbnail)
             "mediaIndexFull" -> PandoraMediaIndex.full(
@@ -548,7 +597,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             )
             "create" -> {
                 val folder = resolve(request.getJSONArray("folder"))
-                require(folder.isDirectory && folder.canWrite()) { "Pasta sem permissão para escrita." }
+                require(folder.isDirectory && folder.canWrite()) { "Pasta sem permissão para escrita. Em cartão SD, o Android pode exigir acesso por seletor de pastas (SAF), ainda não integrado às operações do Pandora." }
                 val name = checkName(request.getString("name"))
                 val file = File(folder, name)
                 require(!file.exists()) { "Já existe um item com esse nome." }

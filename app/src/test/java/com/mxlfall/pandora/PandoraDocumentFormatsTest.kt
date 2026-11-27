@@ -7,7 +7,7 @@ class PandoraDocumentFormatsTest {
     @get:Rule val temp=TemporaryFolder()
     @Test fun routesFormats(){
         assertEquals("pdf",PandoraDocumentFormats.kind("a.PDF"));assertEquals("text",PandoraDocumentFormats.kind("a.json"))
-        assertEquals("audio",PandoraDocumentFormats.kind("a.flac"));assertEquals("cbz",PandoraDocumentFormats.kind("a.cbz"))
+        assertEquals("audio",PandoraDocumentFormats.kind("a.flac"));assertEquals("cbz",PandoraDocumentFormats.kind("a.cbz"));assertEquals("cbz",PandoraDocumentFormats.kind("a.CBR"))
         assertEquals("hex",PandoraDocumentFormats.kind("a.dat"));assertNull(PandoraDocumentFormats.kind("a.docx"))
     }
     @Test fun pageBoundariesAndUtf8(){
