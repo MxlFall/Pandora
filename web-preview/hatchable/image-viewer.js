@@ -33,7 +33,7 @@ function ivPreloadNeighbors(){
 let ivGesture=null,ivTap=null,ivTapTimer=null;
 const ivClamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const ivPrefs=Object.assign({background:'theme',pixels:false,deep:false},vpRead('pandora.image.settings.v1',{}));
-function ivMaxZoom(){return ivPrefs.deep?128:Math.max(5,1/(imageViewerState?.fit||1))}
+function ivMaxZoom(){const normal=Math.max(5,1/(imageViewerState?.fit||1));return ivPrefs.deep?Math.max(normal,128,Math.min(512,normal*8)):normal}
 function ivApplyPrefs(){
  const stage=$('imageViewerStage'),img=$('imageViewerImage');
  const backgrounds={theme:'var(--media-theme-bg,#dfbd85)',gray25:'#404040',gray50:'#808080',gray75:'#bfbfbf',black:'#000',white:'#fff',checker:'conic-gradient(#b5b5b5 25%,#eee 0 50%,#b5b5b5 0 75%,#eee 0) 0 0/24px 24px'};
@@ -124,11 +124,12 @@ function ivMenu(type,refresh=false){
  const rows=items=>items.map(([action,i,label])=>'<button data-iv-action="'+action+'">'+icon(i)+'<span>'+esc(label)+'</span></button>').join('');
  const rotations=rows([['right','rotatecw','Girar para direita'],['left','rotateccw','Girar para esquerda'],['180','restore','Girar 180°']]);
  const group=(label,body,open=false)=>'<details '+(open?'open':'')+'><summary>'+esc(label)+'</summary><div class="media-submenu">'+body+'</div></details>';
- const background=Object.entries({theme:'Tema atual',gray25:'Cinza 25%',gray50:'Cinza 50%',gray75:'Cinza 75%',checker:'Quadriculado',black:'Preto',white:'Branco'}).map(([v,label])=>['bg:'+v,ivPrefs.background===v?'check':'unchecked',label]);
+ const bgRows=values=>rows(values.map(([v,label])=>['bg:'+v,ivPrefs.background===v?'check':'unchecked',label]));
+ const background=bgRows([['theme','Tema atual']])+'<div class="iv-gray-options"><span>Cinza:</span>'+[25,50,75].map(n=>'<button data-iv-action="bg:gray'+n+'" aria-pressed="'+(ivPrefs.background==='gray'+n)+'">'+n+'%</button>').join('')+'</div>'+bgRows([['checker','Quadriculado'],['black','Preto'],['white','Branco']]);
  const zoom=[['pixels',ivPrefs.pixels?'check':'unchecked','Habilitar Zoom de pixels'],['deep',ivPrefs.deep?'check':'unchecked','Habilitar Zoom aprofundado']];
  if(type==='rotate')el.innerHTML=rotations;
  else {
-  el.innerHTML=group('Girar imagem',rotations)+rows([['properties','info','Propriedades'],['rename','edit','Renomear'],['share','share','Compartilhar'],['external','open','Abrir com'],['locate','folder','Localizar na pasta'],['delete','trash','Apagar'],['copy','copy','Copiar'],['cut','cut','Cortar']])+group('Melhorias',group('Fundo da imagem',rows(background))+group('Zoom',rows(zoom)))+group('Futuramente','<p class="media-pending">Imprimir · Definir como papel de parede</p>');
+  el.innerHTML=group('Girar imagem',rotations)+rows([['properties','info','Propriedades'],['rename','edit','Renomear'],['share','share','Compartilhar'],['external','open','Abrir com'],['locate','folder','Localizar na pasta'],['delete','trash','Apagar'],['copy','copy','Copiar'],['cut','cut','Cortar']])+group('Melhorias',group('Fundo da imagem',background)+group('Zoom',rows(zoom)))+group('Futuramente','<p class="media-pending">Imprimir · Definir como papel de parede</p>');
  }
  el.classList.remove('hidden')
 }
