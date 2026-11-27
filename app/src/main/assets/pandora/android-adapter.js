@@ -670,7 +670,7 @@
       vpBack();return true;
     }
     if (typeof imageViewerState!=='undefined'&&imageViewerState) {
-      ivClose();return true;
+      imageViewerKey({key:'Escape'});return true;
     }
     if (!$('modal').classList.contains('hidden')) { closeModal();return true; }
     if (!$('menu').classList.contains('hidden')) { hideMenu();return true; }
