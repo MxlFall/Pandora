@@ -82,6 +82,14 @@ class PandoraMediaActivity:ComponentActivity(){
     private lateinit var loadingPreview:ImageView
     private lateinit var unlock:Button
     private var locked=false
+    private var activeTrashOperation:PandoraOperation?=null
+    private data class ExportRequest(val path:String,val mime:String,val ext:String)
+    private var exportRequest:ExportRequest?=null
+    private val exportPicker=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
+        val request=exportRequest;exportRequest=null
+        val uri=result.data?.data
+        if(result.resultCode==android.app.Activity.RESULT_OK&&request!=null&&uri!=null)exportImage(request,uri)
+    }
     private var imageBackground="auto"
     private var pixelZoom=false
     private var imageDeepZoom=false
@@ -396,7 +404,7 @@ class PandoraMediaActivity:ComponentActivity(){
         video.player=null;player?.release();player=null;videoAngle=0f;resetVideoZoom()
     }
     private fun clearImage(){
-        (image.drawable as? Animatable)?.stop();image.setImageDrawable(null);image.reset()
+        (image.drawable as? Animatable)?.stop();image.setRegionFile(null);image.setImageDrawable(null);image.reset()
     }
     private fun load(key:String?=null){
         if(dead||paths.isEmpty()){finish();return}
@@ -443,6 +451,7 @@ class PandoraMediaActivity:ComponentActivity(){
                 }else if(movie&&f!=null)openVideo(f!!)
                 else if(drawable!=null){
                     image.setImageDrawable(drawable);image.visibility=View.VISIBLE;image.reset()
+                    image.setRegionFile(f)
                     applyImageBackground()
                     loadingPreview.visibility=View.GONE;loadingPreview.setImageDrawable(null)
                     (drawable as? Animatable)?.start()
@@ -522,6 +531,78 @@ class PandoraMediaActivity:ComponentActivity(){
         }catch(e:Exception){loadingPreview.visibility=View.GONE;releasePlayer();setStatus(e.message?:"Reprodução indisponível.",true)}
     }
     private fun themeImageColor()=if(lightTheme)0xffe9dfd1.toInt() else 0xffb59a76.toInt()
+    private fun showExport(){
+        val f=file?:return
+        if(isVideo||busy)return
+        choose("Salvar como",listOf("PNG · sem perdas","JPG · fundo branco","WebP · sem perdas")){i->
+            val ext=listOf("png","jpg","webp")[i]
+            val mime=listOf("image/png","image/jpeg","image/webp")[i]
+            exportRequest=ExportRequest(paths[index],mime,ext)
+            val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime)
+                .putExtra(Intent.EXTRA_TITLE,f.nameWithoutExtension+"."+ext)
+            exportPicker.launch(intent)
+        }
+    }
+    private fun exportImage(request:ExportRequest,uri:Uri){
+        if(busy)return
+        busy=true;updateNav();setStatus("Convertendo…")
+        executor.execute{
+            val result=runCatching{
+                val source=session.bridge.viewerFile(request.path)
+                val ext=source.extension.lowercase()
+                if(ext in setOf("rpgmvp","png_")&&request.ext=="png"){
+                    val bytes=session.bridge.viewerRpg(source)
+                    contentResolver.openOutputStream(uri,"w")?.use{it.write(bytes)}?:error("Destino indisponível.")
+                }else{
+                    val special=ext in setOf("svg","svgz","psd","psb","rpgmvp","png_","ipv")
+                    val bitmap=if(special){
+                        val d=decode(source,null)
+                        val w=d.intrinsicWidth;val h=d.intrinsicHeight
+                        require(w>0&&h>0&&w.toLong()*h<=16_000_000){"Imagem grande demais."}
+                        Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888).also{out->d.setBounds(0,0,w,h);d.draw(Canvas(out))}
+                    }else{
+                        ImageDecoder.decodeBitmap(ImageDecoder.createSource(source)){decoder,info,_->
+                            require(info.size.width.toLong()*info.size.height<=16_000_000){"Imagem grande demais para exportação integral nesta versão."}
+                            decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
+                        }
+                    }
+                    var output=bitmap
+                    try{
+                        if(request.ext=="jpg"){
+                            output=Bitmap.createBitmap(bitmap.width,bitmap.height,Bitmap.Config.ARGB_8888)
+                            Canvas(output).apply{drawColor(Color.WHITE);drawBitmap(bitmap,0f,0f,null)}
+                        }
+                        val format=when(request.ext){"jpg"->Bitmap.CompressFormat.JPEG;"webp"->if(android.os.Build.VERSION.SDK_INT>=30)Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP;else->Bitmap.CompressFormat.PNG}
+                        contentResolver.openOutputStream(uri,"w")?.use{check(output.compress(format,95,it)){"Falha ao codificar."}}?:error("Destino indisponível.")
+                    }finally{if(output!==bitmap)output.recycle();bitmap.recycle()}
+                }
+            }
+            runOnUiThread{
+                if(dead)return@runOnUiThread
+                busy=false;updateNav();setStatus("")
+                Toast.makeText(this,if(result.isSuccess)"Imagem exportada." else result.exceptionOrNull()?.message?:"Falha na conversão.",Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    private fun showExif(){
+        val f=file?:return
+        executor.execute{
+            val details=mutableListOf<Pair<String,String>>()
+            val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+            runCatching{BitmapFactory.decodeFile(f.absolutePath,bounds)}
+            if(bounds.outWidth>0&&bounds.outHeight>0)details.add("Resolução original" to (bounds.outWidth.toString()+" × "+bounds.outHeight))
+            runCatching{
+                val exif=android.media.ExifInterface(f.absolutePath)
+                val tags=listOf("Make" to "Fabricante","Model" to "Câmera","DateTimeOriginal" to "Data da captura","Orientation" to "Orientação","ExposureTime" to "Exposição","FNumber" to "Abertura","PhotographicSensitivity" to "ISO","FocalLength" to "Distância focal","Software" to "Software","WhiteBalance" to "Balanço de branco","Flash" to "Flash")
+                for((tag,label)in tags)exif.getAttribute(tag)?.takeIf{it.isNotBlank()}?.let{details.add(label to it)}
+            }
+            runOnUiThread{
+                if(dead||file!=f)return@runOnUiThread
+                val text=if(details.isEmpty())"Nenhum metadado compatível encontrado." else details.joinToString("\n\n"){it.first+": "+it.second}
+                AlertDialog.Builder(this).setTitle("Metadados da imagem").setMessage(text).setPositiveButton("Voltar",null).show()
+            }
+        }
+    }
     private fun applyImageBackground(){
         val d=image.drawable?:return
         val ext=file?.extension?.lowercase().orEmpty()
@@ -973,23 +1054,54 @@ class PandoraMediaActivity:ComponentActivity(){
         if(busy||selected.isEmpty())return
         val oldPath=paths[index];val oldIndex=index
         busy=true;++generation;releasePlayer();clearImage();updateNav();setStatus("Movendo para a lixeira…")
+        val operation=PandoraOperation("viewer-trash");operation.total=selected.distinct().size
+        activeTrashOperation=operation
+        val progress=showTrashProgress(operation)
         executor.execute{
             val removed=mutableSetOf<String>()
             var failures=0
             for(path in selected.distinct()){
-                val result=runCatching{session.bridge.viewerTrash(path)}
+                if(operation.cancelled)break
+                val count=operation.done;val total=operation.total
+                PandoraOperation.current.set(operation)
+                val result=try{runCatching{session.bridge.viewerTrash(path)}}finally{PandoraOperation.current.remove();operation.total=total;operation.done=count+1}
                 if(result.getOrNull()?.succeeded==1)removed.add(path)else failures++
             }
             runOnUiThread{
+                activeTrashOperation=null;progress.dismiss()
                 if(dead)return@runOnUiThread
                 paths.removeAll(removed)
                 busy=false
-                Toast.makeText(this,removed.size.toString()+" movido(s)"+if(failures>0)" · "+failures+" falha(s)"else "",Toast.LENGTH_LONG).show()
+                Toast.makeText(this,removed.size.toString()+" movido(s)"+(if(failures>0)" · "+failures+" falha(s)"else "")+(if(operation.cancelled)" · Cancelado"else ""),Toast.LENGTH_LONG).show()
                 if(paths.isEmpty()){finish();return@runOnUiThread}
                 index=paths.indexOf(oldPath).takeIf{it>=0}?:min(oldIndex,paths.lastIndex)
                 load()
             }
         }
+    }
+    private fun showTrashProgress(operation:PandoraOperation):AlertDialog{
+        val panel=row(false).apply{setPadding(dp(20),dp(12),dp(20),dp(12))}
+        val fg=if(lightTheme)0xff382e25.toInt()else ink
+        val name=label("Preparando…",14f).apply{setTextColor(fg);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
+        val item=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=1000}
+        val total=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=operation.total.coerceAtLeast(1)}
+        val count=label("",12f).apply{setTextColor(fg)}
+        panel.addView(name);panel.addView(item);panel.addView(count);panel.addView(total)
+        val dialog=AlertDialog.Builder(this).setTitle("Movendo para a lixeira").setView(panel)
+            .setNegativeButton("Cancelar",null).setPositiveButton("Ocultar"){_,_->setStatus("Movendo para a lixeira…")}
+            .setCancelable(false).create()
+        val update=object:Runnable{override fun run(){
+            if(activeTrashOperation!==operation||dead)return
+            name.text=if(operation.cancelled)"Cancelando…" else operation.name.ifBlank{"Preparando…"}
+            item.isIndeterminate=operation.size<=0
+            if(operation.size>0)item.progress=(operation.bytes.coerceIn(0L,operation.size)*1000/operation.size).toInt()
+            total.progress=operation.done;count.text=operation.done.toString()+" / "+operation.total+" itens"
+            ui.postDelayed(this,250)
+        }}
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener{operation.cancel();it.isEnabled=false}
+        ui.post(update)
+        return dialog
     }
     private fun showQueue(){
         if(busy)return
@@ -1012,23 +1124,7 @@ class PandoraMediaActivity:ComponentActivity(){
         AlertDialog.Builder(this).setTitle("Mover para a lixeira?")
             .setMessage(f.name+"\n\nO arquivo poderá ser restaurado na lixeira do Pandora.")
             .setNegativeButton("Cancelar",null).setPositiveButton("Mover"){_,_->
-                val path=paths[index];val oldIndex=index;busy=true;++generation
-                releasePlayer();clearImage();updateNav();setStatus("Movendo para a lixeira…")
-                executor.execute{
-                    val result=runCatching{session.bridge.viewerTrash(path)}
-                    runOnUiThread{
-                        if(dead)return@runOnUiThread
-                        busy=false
-                        if(result.getOrNull()?.succeeded==1){
-                            paths.removeAt(oldIndex)
-                            if(paths.isEmpty()){finish();return@runOnUiThread}
-                            index=min(oldIndex,paths.lastIndex);load()
-                        }else{
-                            Toast.makeText(this,result.getOrNull()?.summary("movido(s)")?:result.exceptionOrNull()?.message?:"Falha na lixeira.",Toast.LENGTH_LONG).show()
-                            load()
-                        }
-                    }
-                }
+                trashSelected(listOf(paths[index]))
             }.show()
     }
     private fun showInfo(){
@@ -1126,6 +1222,10 @@ class PandoraMediaActivity:ComponentActivity(){
             val background=group(improvements,"Fundo da imagem")
             val choices=listOf("theme" to "Tema atual","gray25" to "Cinza 25%","gray50" to "Cinza 50%","gray75" to "Cinza 75%","checker" to "Quadriculado","black" to "Preto","white" to "Branco")
             choices.forEach{(key,name)->item(background,(if(imageBackground==key)"✓ " else "")+name,R.drawable.mv_image){imageBackground=key;playbackPrefs.edit().putString("imageBackground",key).apply();applyImageBackground()}}
+            item(improvements,"Espelhar horizontalmente",R.drawable.mv_image){image.mirror(true)}
+            item(improvements,"Espelhar verticalmente",R.drawable.mv_image){image.mirror(false)}
+            item(panel,"Metadados EXIF",R.drawable.mv_info){showExif()}
+            item(panel,"Salvar como…",R.drawable.mv_copy){showExport()}
             val zoom=group(improvements,"Zoom")
             check(zoom,"Habilitar Zoom de pixels",pixelZoom){pixelZoom=it;image.forcePixels=it;playbackPrefs.edit().putBoolean("pixelZoom",it).apply()}
             check(zoom,"Habilitar Zoom aprofundado",imageDeepZoom){imageDeepZoom=it;image.deepZoom=it;playbackPrefs.edit().putBoolean("imageDeepZoom",it).apply()}
@@ -1234,15 +1334,82 @@ class PandoraMediaActivity:ComponentActivity(){
         if(::image.isInitialized&&!animationPaused)(image.drawable as? Animatable)?.start()
     }
     override fun onDestroy(){
-        dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow();previewWorker.shutdownNow();previewCache.evictAll()
+        activeTrashOperation?.cancel();dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow();previewWorker.shutdownNow();previewCache.evictAll()
         if(::video.isInitialized)releasePlayer()
-        if(::image.isInitialized)clearImage()
+        if(::image.isInitialized){clearImage();image.closeRegions()}
         super.onDestroy()
     }
 }
 
 private class MediaZoomView(context:android.content.Context):ImageView(context){
     private var zoom=1f;private var angle=0f;private var dx=0f;private var dy=0f
+    private var flipX=1f;private var flipY=1f
+    private var regionFile:File?=null
+    private var regionGeneration=0
+    private var regionBitmap:Bitmap?=null
+    private var regionRect:RectF?=null
+    private val regionWorker=Executors.newSingleThreadExecutor()
+    private val regionTask=Runnable{requestRegion()}
+    fun setRegionFile(f:File?){
+        regionFile=f?.takeIf{it.extension.lowercase() in setOf("jpg","jpeg","jpe","png")}
+        regionGeneration++;removeCallbacks(regionTask);regionBitmap=null;regionRect=null;invalidate()
+        scheduleRegion()
+    }
+    fun mirror(horizontal:Boolean){if(horizontal)flipX=-flipX else flipY=-flipY;resetZoom()}
+    private fun scheduleRegion(){
+        regionGeneration++;regionBitmap=null;regionRect=null
+        removeCallbacks(regionTask)
+        if(deepZoom&&zoom>1.5f&&regionFile!=null)postDelayed(regionTask,130)
+        invalidate()
+    }
+    private fun requestRegion(){
+        val f=regionFile?:return
+        val d=drawable?:return
+        // Only opaque images with normal EXIF orientation, avoiding double blending or wrong coordinates.
+        if((d as? BitmapDrawable)?.bitmap?.hasAlpha()!=false)return
+        val inverse=Matrix()
+        if(!imageMatrix.invert(inverse))return
+        val view=RectF(0f,0f,width.toFloat(),height.toFloat());inverse.mapRect(view)
+        val dw=d.intrinsicWidth.toFloat();val dh=d.intrinsicHeight.toFloat()
+        if(dw<=0||dh<=0||!view.intersect(0f,0f,dw,dh))return
+        val viewW=width;val viewH=height;val stamp=regionGeneration
+        regionWorker.execute{
+            var bitmap:Bitmap?=null;var rectangle:RectF?=null
+            try{
+                val orientation=runCatching{android.media.ExifInterface(f.absolutePath).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION,1)}.getOrDefault(1)
+                if(orientation!=1&&orientation!=0)return@execute
+                val decoder=BitmapRegionDecoder.newInstance(f.absolutePath,false)?:return@execute
+                try{
+                    val sw=decoder.width;val sh=decoder.height
+                    if(sw<=dw&&sh<=dh)return@execute
+                    val x=sw/dw;val y=sh/dh
+                    val region=Rect(floor(view.left*x).toInt().coerceIn(0,sw-1),floor(view.top*y).toInt().coerceIn(0,sh-1),
+                        ceil(view.right*x).toInt().coerceIn(1,sw),ceil(view.bottom*y).toInt().coerceIn(1,sh))
+                    if(region.width()<=0||region.height()<=0)return@execute
+                    var sample=1
+                    while(region.width().toLong()*region.height()/(sample.toLong()*sample)>3_000_000L ||
+                        (region.width()/sample>viewW*2&&region.height()/sample>viewH*2))sample*=2
+                    bitmap=decoder.decodeRegion(region,BitmapFactory.Options().apply{inSampleSize=sample;inPreferredConfig=Bitmap.Config.ARGB_8888})
+                    rectangle=RectF(region.left/x,region.top/y,region.right/x,region.bottom/y)
+                }finally{decoder.recycle()}
+            }catch(_:Exception){}catch(_:OutOfMemoryError){}
+            val result=bitmap
+            post{
+                if(stamp==regionGeneration&&regionFile==f){regionBitmap=result;regionRect=rectangle;invalidate()}
+                else result?.recycle()
+            }
+        }
+    }
+    override fun onDraw(canvas:Canvas){
+        super.onDraw(canvas)
+        val bitmap=regionBitmap?:return
+        val rect=regionRect?:return
+        canvas.save()
+        canvas.concat(imageMatrix)
+        canvas.drawBitmap(bitmap,null,rect,Paint().apply{isFilterBitmap=!forcePixels})
+        canvas.restore()
+    }
+    fun closeRegions(){setRegionFile(null);regionWorker.shutdownNow()}
     var forcePixels=false
         set(value){field=value;applyMatrix()}
     var deepZoom=false
@@ -1275,7 +1442,7 @@ private class MediaZoomView(context:android.content.Context):ImageView(context){
     init{scaleType=ScaleType.MATRIX;isClickable=true;contentDescription="Imagem; toque duplo ou pinça para ampliar"}
     override fun performClick():Boolean{super.performClick();onTap?.invoke();return true}
     fun resetZoom(){zoom=1f;dx=0f;dy=0f;applyMatrix()}
-    fun reset(){angle=0f;resetZoom()}
+    fun reset(){angle=0f;flipX=1f;flipY=1f;resetZoom()}
     fun rotateImage(degrees:Float=90f){angle=(angle+degrees+360f)%360f;resetZoom()}
     override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){super.onSizeChanged(w,h,oldw,oldh);applyMatrix()}
     override fun onTouchEvent(e:MotionEvent):Boolean{scaling.onTouchEvent(e);gestures.onTouchEvent(e);return true}
@@ -1288,7 +1455,8 @@ private class MediaZoomView(context:android.content.Context):ImageView(context){
         (d as? BitmapDrawable)?.isFilterBitmap=!(forcePixels&&scale>=1f)
         val mx=max(0f,(rw*scale-width)/2);val my=max(0f,(rh*scale-height)/2)
         dx=dx.coerceIn(-mx,mx);dy=dy.coerceIn(-my,my)
-        imageMatrix=Matrix().apply{postTranslate(-w/2,-h/2);postRotate(angle);postScale(scale,scale);postTranslate(width/2f+dx,height/2f+dy)}
+        imageMatrix=Matrix().apply{postTranslate(-w/2,-h/2);postScale(flipX,flipY);postRotate(angle);postScale(scale,scale);postTranslate(width/2f+dx,height/2f+dy)}
+        scheduleRegion()
     }
 }
 

@@ -57,3 +57,9 @@
 ## v0.14.9 — operações e transições
 - Progresso real de cópia/movimento, ZIP e lixeira no Explorador: bytes do arquivo atual, itens totais, ocultar/reabrir, cancelamento cooperativo. Concluídos não são desfeitos. Duplicatas em transferência: pular/manter ambos, 40 s sem resposta pula; nunca substitui. ZIP mantém política de não sobrescrever. Exclusão permanente apenas na lixeira, confirmada. Painel é interno ao app, não serviço Android em segundo plano.
 - Fundo selecionado aplicado também à prévia e à mídia vizinha durante swipe. Vídeo preto.
+
+### Lote 05
+- Cache de miniaturas local em disco (alvo 64 MiB/1800 itens, limpeza periódica) e memória, chave por versão do arquivo; mantém transparência de PNG/WebP/GIF. Não há benchmark físico.
+- Espelhamento horizontal/vertical apenas na visualização; metadados EXIF via Android, sem edição. Conversor individual PNG/JPG/WebP via seletor de destino; RPGMVP→PNG recupera bytes originais; imagens especiais usam prévia composta, animações viram quadro estático, limite de 16 MP para outras imagens. JPG fundo branco; Android 10 WebP legado. Sem ZIP de conversões ainda.
+- Zoom aprofundado: região de alta resolução carregada após gesto, somente JPEG/PNG opacos, orientação EXIF normal, quando prévia reduzida. Experimental; não é renderizador universal de tiles.
+- Lixeira do visualizador recebe progresso e cancelamento, lixeira do Explorador recebe painel com ocultar/reabrir e resultado. Cancelamento não desfaz arquivos já finalizados.

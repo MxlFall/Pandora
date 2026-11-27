@@ -67,7 +67,11 @@
       const key=d.conflict+'|'+d.deadline;
       if(job.conflict!==key){job.conflict=key;operationOverlay.hidden=false;opBadge.hidden=true}
       const c=op('.op-conflict');c.hidden=false;
-      c.innerHTML='<strong>Nome já existente</strong><p>'+esc(d.conflict)+'</p><small>Sem resposta, este item será ignorado em '+Math.max(0,Math.ceil((d.deadline-Date.now())/1000))+' s.</small><div class="op-buttons"><button data-op="skip">Pular</button><button data-op="keep">Manter ambos</button></div>';
+      if(c.dataset.conflict!==key){
+        c.dataset.conflict=key;
+        c.innerHTML='<strong>Nome já existente</strong><p>'+esc(d.conflict)+'</p><small></small><div class="op-buttons"><button data-op="skip">Pular</button><button data-op="keep">Manter ambos</button></div>';
+      }
+      c.querySelector('small').textContent='Sem resposta, este item será ignorado em '+Math.max(0,Math.ceil((d.deadline-Date.now())/1000))+' s.';
     }else{job.conflict=null;op('.op-conflict').hidden=true}
     op('[data-op="cancel"]').disabled=Boolean(d.cancelled);
     if(d.cancelled)op('.op-name').textContent='Cancelando com segurança…';

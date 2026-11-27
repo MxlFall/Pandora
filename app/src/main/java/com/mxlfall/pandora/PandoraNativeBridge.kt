@@ -53,6 +53,35 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         mediaFiles[key] = file
         return "$ORIGIN/thumb/$key"
     }
+    private val diskThumbnails by lazy { File(activity.cacheDir,"pandora-thumbs-v3").apply{mkdirs()} }
+    private val diskLock=Any()
+    private var diskWrites=0
+    private fun readThumb(key:String):ByteArray?=runCatching{
+        val f=File(diskThumbnails,key)
+        if(f.isFile&&f.length() in 1L..2_000_000L)f.readBytes()else null
+    }.getOrNull()
+    private fun saveThumb(key:String,bytes:ByteArray){
+        if(bytes.size>2_000_000)return
+        synchronized(thumbnails){thumbnails.put(key,bytes)}
+        runCatching{
+            synchronized(diskLock){
+                val file=File(diskThumbnails,key)
+                if(!file.exists()){
+                    val temp=File(diskThumbnails,key+".part")
+                    try{temp.writeBytes(bytes);temp.renameTo(file)}finally{temp.delete()}
+                    diskWrites++
+                }
+                if(diskWrites%32==1){
+                    val files=diskThumbnails.listFiles()?.filter{it.isFile&&!it.name.endsWith(".part")}?.sortedBy{it.lastModified()}.orEmpty()
+                    var size=files.sumOf{it.length()};var count=files.size
+                    for(f in files){
+                        if(size<=64L*1024*1024&&count<=1800)break
+                        val n=f.length();if(f.delete()){size-=n;count--}
+                    }
+                }
+            }
+        }
+    }
     private val thumbnails = object : LruCache<String, ByteArray>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
@@ -382,12 +411,13 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         if (!mediaAllowed(file)) return null
         try {
             val ext = file.extension.lowercase()
-            val png = ext in setOf("rpgmvp","png_","psd","psb","ipv")
+            val specialPng = ext in setOf("rpgmvp","png_","psd","psb","ipv")
+            val png = specialPng || ext in setOf("png","webp","gif","apng")
             val mime = if(png) "image/png" else "image/jpeg"
-            val cached = synchronized(thumbnails) { thumbnails.get(key) }
+            val cached = synchronized(thumbnails) { thumbnails.get(key) } ?: readThumb(key)?.also{bytes->synchronized(thumbnails){thumbnails.put(key,bytes)}}
             if (cached != null) return WebResourceResponse(mime, null, ByteArrayInputStream(cached))
             if (ext == "svg" || ext == "svgz") return PandoraSvgPreview.response(file)
-            if(png){
+            if(specialPng){
                 val bytes=if(ext=="psd"||ext=="psb") PandoraPsdPreview.png(file,288)
                 else if(ext=="ipv") {
                     val bitmap=android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(PandoraIpvPreview.read(file)))){decoder,info,_->
@@ -398,7 +428,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     try{ByteArrayOutputStream().use{bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it);it.toByteArray()}}finally{bitmap.recycle()}
                 }
                 else runCatching{PandoraRpgImage.thumbnail(file)}.getOrElse{PandoraRpgImage.thumbnail(file,rpgSessionKeys[rpgKeyScope(file)] ?: throw it)}
-                synchronized(thumbnails){thumbnails.put(key,bytes)}
+                saveThumb(key,bytes)
                 return WebResourceResponse(mime,null,ByteArrayInputStream(bytes))
             }
             val bitmap = when (file.extension.lowercase()) {
@@ -407,12 +437,12 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 else -> return null
             }
             val bytes = ByteArrayOutputStream().use { output ->
-                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 81, output)
+                bitmap.compress(if(png)android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG, 81, output)
                 output.toByteArray()
             }
             bitmap.recycle()
-            synchronized(thumbnails) { thumbnails.put(key, bytes) }
-            return WebResourceResponse("image/jpeg", null, ByteArrayInputStream(bytes))
+            saveThumb(key,bytes)
+            return WebResourceResponse(mime, null, ByteArrayInputStream(bytes))
         } catch (_: Exception) {
             return null
         }
