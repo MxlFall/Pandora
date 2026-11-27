@@ -477,3 +477,18 @@
 .vp-pip .vp-chrome,.vp-pip .vp-panel,.vp-pip .vp-unlock,.vp-pip .vp-retry,.vp-pip .vp-menu-outside{display:none!important}
 #app:has(.video-viewer:not(.hidden)){min-height:0;max-width:none}
 @media(max-width:340px){.video-header .icon-button{flex-basis:29px;width:29px;height:32px}.video-header .icon-button .p-icon{width:18px;height:18px}}
+
+/* Media viewer menu: compact nested groups, no layout change on toggle. */
+.iv-menu,.vp-panel{max-height:calc(100dvh - 90px);overflow:auto;overscroll-behavior:contain;user-select:none}
+.iv-menu details,.vp-panel details{border:0}
+.iv-menu summary,.vp-panel summary{cursor:pointer;padding:10px 12px;list-style:none;display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--ink)}
+.iv-menu summary::after,.vp-panel summary::after{content:'›';font-size:17px}
+.iv-menu details[open]>summary::after,.vp-panel details[open]>summary::after{transform:rotate(90deg)}
+.media-submenu{padding-left:10px;border-left:1px solid var(--line);margin-left:10px}
+.media-pending{font-size:12px;color:var(--muted,#b8a78e);padding:6px 12px;line-height:1.6}
+.iv-stage{background:var(--media-theme-bg,#dfbd85)}
+.iv-header .icon-button{flex-shrink:0}
+.vp-transport{gap:2px}
+.vp-transport .icon-button{flex:0 1 36px;width:36px;min-width:0}
+.vp-transport #videoToggle{flex-basis:40px}
+.vp-transport .p-icon{max-width:100%}
