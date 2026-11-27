@@ -191,6 +191,9 @@ class PandoraWebActivity : ComponentActivity() {
                 if (!key.matches(Regex("[a-f0-9-]{36}"))) null
                 else bridge.thumbnailResponse(key)
             })
+            .addPathHandler("/appicon/", WebViewAssetLoader.PathHandler { key ->
+                if (!key.matches(Regex("[a-f0-9-]{36}"))) null else bridge.appIconResponse(key)
+            })
             .addPathHandler("/media/", WebViewAssetLoader.PathHandler { key ->
                 if (!key.matches(Regex("[a-f0-9-]{36}"))) null
                 else bridge.mediaResponse(key)

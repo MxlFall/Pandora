@@ -236,10 +236,12 @@
     metadataCache.get(pathKey(filePath(f.path,f.name)))?.thumbUrl ||
     android.thumbnailUrl(JSON.stringify(filePath(f.path,f.name))) || '';
   window.PandoraFilePreview = (file, tab) => {
+    const apk=file.type==='app'&&file.name.toLowerCase().endsWith('.apk');
     if ((!isNativeFolder(tab.path)&&tab.path[0]!=='Lixeira') ||
-        !['image','video'].includes(file.type)) return iconFor(file.type);
+        (!['image','video'].includes(file.type)&&!apk)) return iconFor(file.type);
     const src=tab.path[0]==='Lixeira'?metadataCache.get(pathKey([...tab.path,file.name]))?.thumbUrl:thumbnailFor({...file,path:tab.path});
     if (!src) return iconFor(file.type);
+    if(apk)return '<span class="file-media-thumb module-app-icon">'+icon('app')+'<img loading="lazy" decoding="async" src="'+esc(src)+'" alt=""></span>';
     return '<span class="file-media-thumb"><img loading="lazy" decoding="async" src="' +
       esc(src)+'" alt="">'+(file.type==='video'?
       '<span class="gallery-video-badge">'+icon('play')+'</span>':'')+'</span>';
@@ -929,7 +931,7 @@
   $('pages').addEventListener('error', event => {
     const image=event.target;
     if (image.tagName!=='IMG') return;
-    if(image.closest('.book-cover')){image.remove();return}
+    if(image.closest('.book-cover,.module-app-icon')){image.remove();return}
     const container=image.closest('.file-media-thumb,.gallery-cover');
     if(!container) return;
     image.insertAdjacentHTML('afterend',
@@ -1003,7 +1005,29 @@
     callbacks.set(id,r=>{appState=r.ok?'ready':'failed';appRows=r.apps||[];appError=r.ok?'':r.message||'Aplicativos indisponíveis.';if(current()?.kind==='module')render()});
     try{android.submit(id,'moduleApps','{}')}catch(e){callbacks.delete(id);appState='failed';appError='Falha ao consultar aplicativos.'}
   }
+  const modulePrefKey='pandora.modules.v1';
+  let modulePrefs={};try{modulePrefs=JSON.parse(localStorage.getItem(modulePrefKey)||'{}')||{}}catch(_){}
+  function loadModulePrefs(t){
+    if(t._modulePrefsLoaded)return;
+    const p=modulePrefs[t.title]||{};
+    t.moduleMode=moduleOptions[t.title]?.includes(p.mode)?p.mode:undefined;
+    t.moduleHidden=p.hidden===undefined?Boolean(globalPrefs.hidden):Boolean(p.hidden);
+    t.moduleSort=['name','size','date','duration'].includes(p.sort)?p.sort:'name';
+    t.moduleView=['grid','list'].includes(p.view)?p.view:t.title==='Biblioteca'?'grid':'list';
+    t._modulePrefsLoaded=true;
+  }
+  function saveModulePrefs(t){
+    modulePrefs[t.title]={mode:moduleMode(t),hidden:!!t.moduleHidden,sort:t.moduleSort,view:t.moduleView};
+    try{localStorage.setItem(modulePrefKey,JSON.stringify(modulePrefs))}catch(_){}
+  }
   function moduleMode(t){return t.moduleMode||moduleOptions[t.title]?.[0]||''}
+  const moduleCategoryIcons={'Todos':'list','Músicas':'music','Álbum':'album','Artista':'artist','Gênero':'genre','Outros':'file','Pastas':'folder','Filmes':'video','Episódios':'playlist','Curtos':'play','Sem duração':'info','PDF':'text','E-books':'books','Quadrinhos':'books','Arquivos':'file','Instalados':'app','ZIP':'archive'};
+  function moduleToggleView(t){t.moduleView=t.moduleView==='grid'?'list':'grid';saveModulePrefs(t);render()}
+  function moduleSortDialog(t){
+    modal('Ordenar','<div class="module-dialog-actions">'+[['name','Nome'],['size','Tamanho'],['date','Modificação'],['duration','Duração']].filter(([v])=>v!=='duration'||['Música','Vídeo'].includes(t.title)).map(([v,label])=>'<button class="action secondary" data-module-sort-value="'+v+'">'+iconLabel(({name:'name',size:'size',date:'date',duration:'info'})[v],esc(label))+'</button>').join('')+'</div>');
+  }
+  function moduleLoadButton(){return '<button class="module-load" data-module-load>'+iconLabel('plus','Carregar mais')+'</button>'}
+  function appIconHTML(url){return '<span class="module-thumb module-app-icon">'+icon('app')+(url?'<img loading="lazy" decoding="async" src="'+esc(url)+'" alt="">':'')+'</span>'}
   function cleanTag(value,label){const s=String(value||'').trim();return !s||s==='<unknown>'||s==='Unknown'?label:s}
   const fmtDuration=ms=>{const n=Math.floor(Number(ms||0)/1000);return !n?'':(n>=3600?Math.floor(n/3600)+':':'')+String(Math.floor(n/60)%60).padStart(2,'0')+':'+String(n%60).padStart(2,'0')};
   function moduleVisible(t,group=true){
@@ -1048,10 +1072,11 @@
   }
   function moduleToolbar(t){
     const options=moduleOptions[t.title]||[];
-    return (options.length?'<nav class="module-filters" aria-label="Categorias">'+options.map(o=>'<button data-module-mode="'+esc(o)+'" aria-pressed="'+(moduleMode(t)===o)+'">'+esc(o)+'</button>').join('')+'</nav>':'')+
-      moduleSearchHTML(t)+'<div class="module-tools"><button data-module-refresh>'+icon('restore')+' Atualizar</button>'+((t.title==='Aplicativos'&&moduleMode(t)==='Instalados')?'':'<button data-module-sort>'+icon('sort')+' Ordenar</button><button data-module-hidden aria-pressed="'+Boolean(t.moduleHidden)+'">'+icon('eye')+' Ocultos</button>')+(['Música','Vídeo'].includes(t.title)?'<button data-module-metadata '+(metadataBusy?'disabled':'')+'>'+icon('info')+(metadataBusy?' Analisando…':' Analisar metadados')+'</button>':'')+'</div>';
+    return (options.length?'<nav class="module-filters" aria-label="Categorias">'+options.map(o=>'<button data-module-mode="'+esc(o)+'" aria-pressed="'+(moduleMode(t)===o)+'">'+iconLabel(moduleCategoryIcons[o]||'list',esc(o))+'</button>').join('')+'</nav>':'')+
+      moduleSearchHTML(t)+'<div class="module-tools"><button data-module-refresh>'+icon('refresh')+' Atualizar</button>'+((t.title==='Aplicativos'&&moduleMode(t)==='Instalados')?'':'<button data-module-sort>'+icon('sort')+' Ordenar</button><button data-module-hidden aria-pressed="'+Boolean(t.moduleHidden)+'">'+icon('eye')+' Ocultos</button>')+(['Música','Vídeo'].includes(t.title)?'<button data-module-metadata '+(metadataBusy?'disabled':'')+'>'+icon('info')+(metadataBusy?' Analisando…':' Analisar metadados')+'</button>':'')+'<button data-module-view>'+icon(t.moduleView==='grid'?'list':'grid')+' '+(t.moduleView==='grid'?'Lista':'Grade')+'</button></div>';
   }
   function moduleIcon(r){
+    if(r.kind==='app')return appIconHTML(r.thumb);
     if(r.kind==='video'&&r.thumb)return '<span class="module-thumb file-media-thumb"><img loading="lazy" decoding="async" src="'+esc(r.thumb)+'" alt=""></span>';
     return '<span class="module-thumb">'+icon(r.kind==='audio'?'music':r.kind==='book'?'books':r.kind==='archive'?'archive':r.kind==='app'?'app':'image')+'</span>';
   }
@@ -1074,7 +1099,7 @@
       if(appState==='loading'||appState==='idle')return html+'<p class="empty-message">Consultando aplicativos…</p></div>';
       if(appError)return html+'<p class="empty-message">'+esc(appError)+'</p></div>';
       const visible=rows.slice(0,t.moduleLimit||80);
-      return html+'<div class="module-summary">'+rows.length+' aplicativo(s)</div>'+visible.map(r=>'<article class="module-row"><button class="module-open" data-module-app="'+esc(r.package)+'" data-launch="'+r.launchable+'"><span class="module-thumb">'+icon('app')+'</span><span class="module-row-label"><strong>'+esc(r.name)+'</strong><small>'+esc(r.package)+'</small><small>'+esc((r.version||'')+(r.system?' · Sistema':''))+'</small></span></button><button class="module-more" data-module-appinfo="'+esc(r.package)+'" aria-label="Informações">'+icon('info')+'</button></article>').join('')+(rows.length>visible.length?'<button class="module-load" data-module-load>Carregar mais</button>':'')+'</div>';
+      return html+'<div class="module-summary">'+rows.length+' aplicativo(s)</div><div class="'+(t.moduleView==='grid'?'module-grid':'')+'">'+visible.map(r=>'<article class="module-row"><button class="module-open" data-module-app="'+esc(r.package)+'" data-launch="'+r.launchable+'">'+appIconHTML(r.icon)+'<span class="module-row-label"><strong>'+esc(r.name)+'</strong><small>'+esc(r.package)+'</small><small>'+esc((r.version||'')+(r.system?' · Sistema':''))+'</small></span></button><button class="module-more" data-module-appinfo="'+esc(r.package)+'" aria-label="Informações">'+icon('info')+'</button></article>').join('')+'</div>'+(rows.length>visible.length?moduleLoadButton():'')+'</div>';
     }
     if(t.title==='Compactados')html+='<p class="module-note">Extração em Documents/Pandora/Compactados. Apenas ZIP tem extração interna nesta versão.</p>';
     if(t.title==='Vídeo')html+='<p class="module-note">Filmes: acima de 1h15 · Episódios: 20min a 1h15 · Curtos: abaixo de 20min. Duração ausente fica separada.</p>';
@@ -1085,15 +1110,15 @@
     if(grouping&&t.moduleGroup==null){
       const groups=new Map();for(const r of rows){const key=moduleGroupKey(t,r);groups.set(key,(groups.get(key)||0)+1)}
       const entries=[...groups.entries()].sort((a,b)=>a[0].localeCompare(b[0],'pt-BR',{numeric:true}));const limit=t.moduleLimit||80;
-      return html+'<div class="module-summary">'+entries.length+' grupo(s)</div>'+entries.slice(0,limit).map(([key,n])=>'<button class="module-group" data-module-group="'+esc(key)+'">'+icon(mode==='Pastas'?'folder':mode==='Álbum'?'music':'list')+'<span><strong>'+esc(mode==='Pastas'?key.split('/').at(-1):key)+'</strong><small>'+esc(mode==='Pastas'?key+' · ':'')+n+' arquivo(s)</small></span>'+icon('chevron')+'</button>').join('')+(entries.length>limit?'<button class="module-load" data-module-load>Carregar mais</button>':'')+'</div>';
+      return html+'<div class="module-summary">'+entries.length+' grupo(s)</div>'+entries.slice(0,limit).map(([key,n])=>'<button class="module-group" data-module-group="'+esc(key)+'">'+icon(moduleCategoryIcons[mode]||'list')+'<span><strong>'+esc(mode==='Pastas'?key.split('/').at(-1):key)+'</strong><small>'+esc(mode==='Pastas'?key+' · ':'')+n+' arquivo(s)</small></span>'+icon('chevron')+'</button>').join('')+(entries.length>limit?moduleLoadButton():'')+'</div>';
     }
     if(grouping)html+='<button class="module-back" data-module-back>'+icon('back')+' '+esc(t.moduleGroup)+'</button>';
     html+='<div class="module-summary">'+rows.length+' arquivo(s)'+(moduleState==='loading'?' · Atualizando…':'')+'</div>';
     if(!rows.length)return html+'<p class="empty-message">Nenhum arquivo encontrado.</p></div>';
     if(t.title==='Música')html+='<button class="module-primary" data-module-play>'+icon('play')+' Reproduzir fila</button>';
     const visible=rows.slice(0,t.moduleLimit||80);
-    html+=t.title==='Biblioteca'?moduleBooks(visible,t):visible.map(r=>moduleRow(r,t)).join('');
-    if(rows.length>visible.length)html+='<button class="module-load" data-module-load>Carregar mais</button>';
+    html+=t.title==='Biblioteca'&&t.moduleView==='grid'?moduleBooks(visible,t):'<div class="'+(t.moduleView==='grid'?'module-grid':'')+'">'+visible.map(r=>moduleRow(r,t)).join('')+'</div>';
+    if(rows.length>visible.length)html+=moduleLoadButton();
     return html+'</div>';
   };
   function moduleOpen(r,t){
@@ -1123,16 +1148,17 @@
   }
   function moduleHandle(e){
     const t=current();if(t.kind!=='module')return;
-    const button=e.target.closest('[data-module-mode],[data-module-group],[data-module-back],[data-module-refresh],[data-module-sort],[data-module-hidden],[data-module-clear],[data-module-conversion],[data-module-open],[data-module-more],[data-module-load],[data-module-play],[data-module-app],[data-module-appinfo],[data-module-metadata]');
+    const button=e.target.closest('[data-module-mode],[data-module-group],[data-module-back],[data-module-refresh],[data-module-sort],[data-module-hidden],[data-module-clear],[data-module-conversion],[data-module-open],[data-module-more],[data-module-load],[data-module-play],[data-module-app],[data-module-appinfo],[data-module-metadata],[data-module-view]');
     if(!button)return;e.preventDefault();e.stopImmediatePropagation();
     const d=button.dataset;
-    if(d.moduleMode!==undefined){t.moduleMode=d.moduleMode;t.moduleGroup=null;t.moduleLimit=80;t.moduleSearch='';render();return}
+    if(d.moduleView!==undefined){moduleToggleView(t);return}
+    if(d.moduleMode!==undefined){t.moduleMode=d.moduleMode;t.moduleGroup=null;t.moduleLimit=80;t.moduleSearch='';saveModulePrefs(t);render();return}
     if(d.moduleGroup!==undefined){t.moduleGroup=d.moduleGroup;t.moduleLimit=80;render();return}
     if(d.moduleBack!==undefined){if(t.conversion)t.conversion=null;else t.moduleGroup=null;t.moduleSearch='';t.moduleLimit=80;render();return}
     if(d.moduleMetadata!==undefined){requestModuleMetadata(t);return}
     if(d.moduleRefresh!==undefined){if(t.title==='Aplicativos'&&moduleMode(t)==='Instalados')requestApps(true);else requestModuleIndex(true);render();return}
-    if(d.moduleSort!==undefined){modal('Ordenar','<div class="module-dialog-actions">'+[['name','Nome'],['size','Tamanho'],['date','Modificação'],['duration','Duração']].filter(([v])=>v!=='duration'||['Música','Vídeo'].includes(t.title)).map(([v,label])=>'<button class="action secondary" data-module-sort-value="'+v+'">'+label+'</button>').join('')+'</div>');return}
-    if(d.moduleHidden!==undefined){t.moduleHidden=!t.moduleHidden;t.moduleLimit=80;render();return}
+    if(d.moduleSort!==undefined){moduleSortDialog(t);return}
+    if(d.moduleHidden!==undefined){t.moduleHidden=!t.moduleHidden;t.moduleLimit=80;saveModulePrefs(t);render();return}
     if(d.moduleClear!==undefined){t.moduleSearch='';t.moduleLimit=80;render();return}
     if(d.moduleConversion!==undefined){t.conversion=d.moduleConversion;t.moduleSearch='';t.moduleLimit=80;render();return}
     if(d.moduleLoad!==undefined){t.moduleLimit=(t.moduleLimit||80)+80;render();return}
@@ -1150,7 +1176,7 @@
     const button=e.target.closest('[data-module-confirm-convert],[data-module-confirm-extract],[data-module-locate],[data-module-favorite],[data-module-external],[data-module-sort-value]');
     if(!button)return;e.preventDefault();e.stopImmediatePropagation();
     const d=button.dataset,t=current();
-    if(d.moduleSortValue!==undefined){t.moduleSort=d.moduleSortValue;closeModal();render();return}
+    if(d.moduleSortValue!==undefined){t.moduleSort=d.moduleSortValue;saveModulePrefs(t);closeModal();render();return}
     const idx=Number(d.moduleConfirmConvert??d.moduleConfirmExtract??d.moduleLocate??d.moduleFavorite??d.moduleExternal);
     const r=moduleDialogRow;
     if(!r||r.id!==idx){closeModal();toast('Arquivo indisponível.');return}
@@ -1164,6 +1190,7 @@
   render=function(...args){
     const t=current();
     if(t?.kind==='module'){
+      loadModulePrefs(t);
       if(t.title==='Aplicativos'&&moduleMode(t)==='Instalados'){if(appState==='idle')requestApps()}
       else if(moduleState==='idle'||moduleDirty&&moduleState==='ready')requestModuleIndex();
     }
@@ -1181,7 +1208,7 @@
   mainMenu=function(){
     if(current()?.kind==='module'){
       const t=current(),installed=t.title==='Aplicativos'&&moduleMode(t)==='Instalados';
-      showMenu(installed?[['Atualizar lista','module:refresh']]:[['Atualizar índice','module:refresh'],['Arquivos ocultos','module:hidden'],['Ordenar','module:sort'],...(['Música','Vídeo'].includes(t.title)?[['Analisar metadados','module:metadata']]:[])]);return
+      showMenu(installed?[['Atualizar lista','module:refresh'],['Visualização','module:view']]:[['Atualizar índice','module:refresh'],['Arquivos ocultos','module:hidden'],['Ordenar','module:sort'],['Visualização','module:view'],...(['Música','Vídeo'].includes(t.title)?[['Analisar metadados','module:metadata']]:[])]);return
     }
     return moduleMainMenu();
   };
@@ -1191,8 +1218,9 @@
       hideMenu();const t=current();
       if(action==='module:refresh'){if(t.title==='Aplicativos'&&moduleMode(t)==='Instalados')requestApps(true);else requestModuleIndex(true);render()}
       if(action==='module:metadata'){requestModuleMetadata(t)}
-      if(action==='module:hidden'){t.moduleHidden=!t.moduleHidden;render()}
-      if(action==='module:sort'){modal('Ordenar','<div class="module-dialog-actions"><button class="action secondary" data-module-sort-value="name">Nome</button><button class="action secondary" data-module-sort-value="size">Tamanho</button><button class="action secondary" data-module-sort-value="date">Modificação</button></div>')}
+      if(action==='module:hidden'){t.moduleHidden=!t.moduleHidden;saveModulePrefs(t);render()}
+      if(action==='module:view'){moduleToggleView(t)}
+      if(action==='module:sort'){moduleSortDialog(t)}
       return;
     }
     return moduleCommand(action);

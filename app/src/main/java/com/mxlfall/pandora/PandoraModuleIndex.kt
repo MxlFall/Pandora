@@ -140,6 +140,7 @@ internal object PandoraModuleIndex {
                     row.put("bookClass",when{ext=="pdf"->"pdf";models.any{it.viewer=="comic"}->"comic";else->"ebook"})
                     if(ext in setOf("pdf","cbz"))row.put("thumb",thumbnail(file,file.lastModified(),file.length()))
                 }
+                if(kind=="app"&&ext=="apk")row.put("thumb",thumbnail(file,file.lastModified(),file.length()))
                 output.put(row);counts[kind]=count+1
             }
         }

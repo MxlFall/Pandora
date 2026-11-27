@@ -33,6 +33,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
 
     private val mediaFiles = ConcurrentHashMap<String, File>()
+    private val appIconPackages=ConcurrentHashMap<String,String>()
+    private val appIcons=object:android.util.LruCache<String,ByteArray>(4*1024*1024){override fun sizeOf(key:String,value:ByteArray)=value.size}
     private val rpgSessionKeys = ConcurrentHashMap<String, String>()
     private fun rpgKeyScope(file: File): String {
         var parent = file.parentFile
@@ -483,16 +485,52 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }.getOrDefault(false)
         } || runCatching{trash.list().any{PandoraPathPolicy.isInside(File(it.storedPath).canonicalPath,file.canonicalPath)}}.getOrDefault(false))
 
+    private fun drawablePng(drawable:android.graphics.drawable.Drawable):ByteArray{
+        val size=80
+        val bitmap=android.graphics.Bitmap.createBitmap(size,size,android.graphics.Bitmap.Config.ARGB_8888)
+        try{
+            val old=android.graphics.Rect(drawable.bounds)
+            try{
+                drawable.setBounds(0,0,size,size);drawable.draw(android.graphics.Canvas(bitmap))
+                return ByteArrayOutputStream().use{bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it);it.toByteArray()}
+            }finally{drawable.bounds=old}
+        }finally{bitmap.recycle()}
+    }
+    private fun registerAppIcon(pkg:String):String{
+        val key=UUID.nameUUIDFromBytes(("app:"+pkg).toByteArray(Charsets.UTF_8)).toString()
+        appIconPackages[key]=pkg
+        return "$ORIGIN/appicon/$key"
+    }
+    internal fun appIconResponse(key:String):WebResourceResponse?{
+        val pkg=appIconPackages[key]?:return null
+        return runCatching{
+            val bytes=synchronized(appIcons){appIcons.get(key)}?:drawablePng(activity.packageManager.getApplicationIcon(pkg)).also{
+                synchronized(appIcons){appIcons.put(key,it)}
+            }
+            WebResourceResponse("image/png",null,ByteArrayInputStream(bytes))
+        }.getOrNull()
+    }
+    private fun apkIcon(file:File):ByteArray?{
+        val pm=activity.packageManager
+        val info=pm.getPackageArchiveInfo(file.absolutePath,0)?.applicationInfo?:return null
+        info.sourceDir=file.absolutePath;info.publicSourceDir=file.absolutePath
+        return drawablePng(info.loadIcon(pm))
+    }
     internal fun thumbnailResponse(key: String): WebResourceResponse? {
         val file = mediaFiles[key] ?: return null
         if (!mediaAllowed(file)) return null
         try {
             val ext = file.extension.lowercase()
             val specialPng = ext in setOf("rpgmvp","png_","psd","psb","ipv")
-            val png = specialPng || ext in setOf("png","webp","gif","apng")
+            val png = specialPng || ext in setOf("png","webp","gif","apng","apk")
             val mime = if(png) "image/png" else "image/jpeg"
             val cached = synchronized(thumbnails) { thumbnails.get(key) } ?: readThumb(key)?.also{bytes->synchronized(thumbnails){thumbnails.put(key,bytes)}}
             if (cached != null) return WebResourceResponse(mime, null, ByteArrayInputStream(cached))
+            if(ext=="apk"){
+                val bytes=apkIcon(file)?:return null
+                saveThumb(key,bytes)
+                return WebResourceResponse("image/png",null,ByteArrayInputStream(bytes))
+            }
             if (ext == "svg" || ext == "svgz") return PandoraSvgPreview.response(file)
             if(specialPng){
                 val bytes=if(ext=="psd"||ext=="psb") PandoraPsdPreview.png(file,288)
@@ -679,13 +717,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             "moduleApps"->{
                 val pm=activity.packageManager
                 val apps=JSONArray()
+                appIconPackages.clear();synchronized(appIcons){appIcons.evictAll()}
                 val visible=pm.getInstalledApplications(0).sortedBy{pm.getApplicationLabel(it).toString().lowercase()}
                 for(app in visible.take(3000)){
                     val label=pm.getApplicationLabel(app).toString()
                     val version=runCatching{pm.getPackageInfo(app.packageName,0).versionName}.getOrNull().orEmpty()
                     apps.put(JSONObject().put("package",app.packageName).put("name",label).put("version",version)
                         .put("system",(app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM)!=0)
-                        .put("launchable",pm.getLaunchIntentForPackage(app.packageName)!=null))
+                        .put("launchable",pm.getLaunchIntentForPackage(app.packageName)!=null).put("icon",registerAppIcon(app.packageName)))
                 }
                 JSONObject().put("ok",true).put("apps",apps).toString()
             }
@@ -764,7 +803,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     if(raw!=null)for(i in 0 until minOf(raw.length(),500)){
                         val candidate=runCatching{readFile(raw.getJSONArray(i))}.getOrNull()
                         if(candidate!=null&&candidate.isFile&&candidate.canRead()&&
-                            PandoraDocumentFormats.kind(candidate.name)=="audio")paths.add(candidate)
+                            (PandoraDocumentFormats.kind(candidate.name)=="audio"||fileType(candidate)=="audio"))paths.add(candidate)
                     }
                     if(file !in paths)paths.add(0,file)
                     paths.distinct()
