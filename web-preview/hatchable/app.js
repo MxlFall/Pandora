@@ -594,15 +594,15 @@ function vpZoomReset(){const s=videoViewerState;if(!s)return;s.zoom=1;s.x=0;s.y=
 function vpRotate(deg){const s=videoViewerState;if(!s)return;s.angle=((s.angle||0)+deg+360)%360;vpZoomReset();vpClosePanel()}
 async function vpCapture(){
  const s=videoViewerState,f=vpCurrent();if(!s?.ready||vpMedia.readyState<2||!vpMedia.videoWidth||s.capturing)return;
- s.capturing=true;
+ s.capturing=true;let pendingNative=false;
  try{
   const canvas=document.createElement('canvas');canvas.width=vpMedia.videoWidth;canvas.height=vpMedia.videoHeight;
   const ctx=canvas.getContext('2d');if(!ctx)throw Error('Captura indisponível.');ctx.drawImage(vpMedia,0,0);
   const name='Quadro_'+new Date().toISOString().replace(/[:.]/g,'-')+'.png';
-  if(window.PandoraSaveVideoFrame){const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw Error('Quadro indisponível.');window.PandoraSaveVideoFrame(name,data.slice(22),message=>{if(videoViewerState===s)vpNotice(message);s.capturing=false});return}
+  if(window.PandoraSaveVideoFrame){const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw Error('Quadro indisponível.');pendingNative=true;window.PandoraSaveVideoFrame(name,data.slice(22),message=>{if(videoViewerState===s){vpNotice(message);vpShow(true)}s.capturing=false});return}
   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw Error('Não foi possível gerar o quadro.');
   const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);vpNotice('Captura enviada para download.');
- }catch(e){vpNotice(e.message||'Não foi possível capturar o quadro.')}finally{s.capturing=false;vpShow(true)}
+ }catch(e){pendingNative=false;vpNotice(e.message||'Não foi possível capturar o quadro.')}finally{if(!pendingNative)s.capturing=false;vpShow(true)}
 }
 function vpPip(){
  const s=videoViewerState;if(!s?.ready)return;vpClosePanel();vpZoomReset();
@@ -675,10 +675,17 @@ function openVideoQueue(queue,index=0){
  vpRoot.classList.remove('hidden');loadVideoViewer();vpApplyOrientation();
 }
 function openVideoViewer(name,path){
- const entries=itemsAt(path).filter(([n,t])=>classifiedType(n,t)==='video').map(([n])=>({name:n,path:[...path]}));
- let index=entries.findIndex(f=>f.name===name);
- if(index<0){index=entries.length;entries.push({name,path:[...path]})}
- openVideoQueue(entries,index);
+ const t=current(),key=pathKey([...path,name]);let entries=[];
+ if(t.kind==='gallery'){
+  const q=searchKey(searchQuery(t)),p=galleryPrefs(t);
+  entries=gallerySort(galleryMedia(t).media.filter(f=>f.type==='video'&&(t.galleryFlat||q||pathKey(f.path)===pathKey(path))&&(!q||searchKey(f.name).includes(q)||searchKey(f.path.join('/')).includes(q))),p)
+ }else{
+  const p=prefs(t);
+  if(searchQuery(t))entries=gallerySort(recursiveSearch(searchRoots(t),searchQuery(t),p.hidden).filter(f=>f.type==='video'),p);
+  else entries=gallerySort(itemsAt(path).filter(([n,type])=>classifiedType(n,type)==='video'&&(p.hidden||!n.startsWith('.'))).map(([name,type])=>({name,type:'video',path:[...path],...meta(name,type,path)})),p);
+ }
+ if(!entries.some(f=>galleryFileKey(f)===key))entries.push({name,type:'video',path:[...path],...meta(name,'video',path)});
+ openVideoQueue(entries,entries.findIndex(f=>galleryFileKey(f)===key));
 }
 function openStandaloneVideo(file){openVideoQueue([{name:file.name,path:[],local:file}])}
 function vpSelect(index,automatic=false){
@@ -720,7 +727,11 @@ function vpOpenPanel(kind){
  }else if(kind==='info'){
   const f=vpCurrent();row('Nome',f.name);row('Formato',f.name.split('.').pop().toUpperCase());
   row('Duração',s.ready?vpTime(vpMedia.duration):'Indisponível');row('Resolução',vpMedia.videoWidth?vpMedia.videoWidth+' × '+vpMedia.videoHeight:'Indisponível');
-  if(f.path.length)row('Pasta',displayPath(f.path));if(f.local)row('Tamanho',compactBytes(f.local.size));
+  const m=f.local?{size:f.local.size,modified:f.local.lastModified}:meta(f.name,'video',f.path);
+  row('Pasta',f.path.length?displayPath(f.path):'Arquivo selecionado');
+  if(Number.isFinite(m.size))row('Tamanho',compactBytes(m.size));
+  if(Number.isFinite(m.created))row('Data de criação',new Date(m.created).toLocaleString('pt-BR'));
+  if(Number.isFinite(m.modified))row('Modificação',new Date(m.modified).toLocaleString('pt-BR'));
  }else{
   const group=(label,parent=vpPanel)=>{const d=document.createElement('details'),title=document.createElement('summary'),body=document.createElement('div');title.textContent=label;body.className='media-submenu';d.append(title,body);parent.append(d);return body};
   const rotate=group('Girar vídeo');button('Girar para direita','rotatecw',()=>vpRotate(90),false,rotate);button('Girar para esquerda','rotateccw',()=>vpRotate(-90),false,rotate);button('Girar 180°','restore',()=>vpRotate(180),false,rotate);
@@ -741,7 +752,7 @@ function vpOpenPanel(kind){
  if(['speed','fit','repeat'].includes(kind))button('Voltar','back',()=>vpOpenPanel('settings'));
 }
 for(const [id,key] of [['videoBack','back'],['videoDelete','trash'],['videoCapture','camera'],['videoInfo','info'],['videoOptions','more'],['videoRotate','rotatecw'],['videoPip','window'],['videoQueue','list'],['videoPrevious','previous'],['videoNext','next'],['videoLock','lock'],['videoUnlock','lock']])$(id).innerHTML=icon(key);
-vpMenuOutside.onclick=vpClosePanel;$('videoRotate').onclick=()=>vpOpenPanel('rotate');$('videoDelete').onclick=()=>mediaFileAction(vpCurrent(),'delete',closeVideoViewer,vpNotice);$('videoCapture').onclick=vpCapture;$('videoPip').onclick=vpPip;$('videoRetry').onclick=()=>{if(!videoViewerState)return;const at=vpMedia.currentTime;videoViewerState.retryAt=Number.isFinite(at)?at:0;loadVideoViewer()};
+vpMenuOutside.onclick=vpClosePanel;$('videoRotate').onclick=()=>vpOpenPanel('rotate');$('videoDelete').onclick=()=>mediaFileAction(vpCurrent(),'delete',closeVideoViewer,vpNotice);$('videoCapture').onclick=vpCapture;$('videoPip').onclick=vpPip;$('videoRetry').onclick=()=>{if(!videoViewerState)return;const at=vpMedia.currentTime;videoViewerState.retryAt=Number.isFinite(at)?at:0;loadVideoViewer(true)};
 $('videoBack').onclick=vpBack;$('videoPrevious').onclick=()=>vpStep(-1);$('videoNext').onclick=()=>vpStep(1);
 $('videoToggle').onclick=vpToggle;$('videoRewind').onclick=()=>vpSeek(-10);$('videoForward').onclick=()=>vpSeek(10);
 $('videoMute').onclick=()=>{vpMedia.muted=!vpMedia.muted;vpUpdate();vpShow(true)};
