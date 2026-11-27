@@ -1,0 +1,29 @@
+package com.mxlfall.pandora
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+class PandoraDocumentFormatsTest {
+    @get:Rule val temp=TemporaryFolder()
+    @Test fun routesFormats(){
+        assertEquals("pdf",PandoraDocumentFormats.kind("a.PDF"));assertEquals("text",PandoraDocumentFormats.kind("a.json"))
+        assertEquals("audio",PandoraDocumentFormats.kind("a.flac"));assertEquals("cbz",PandoraDocumentFormats.kind("a.cbz"))
+        assertEquals("hex",PandoraDocumentFormats.kind("a.dat"));assertNull(PandoraDocumentFormats.kind("a.docx"))
+    }
+    @Test fun pageBoundariesAndUtf8(){
+        val f=temp.newFile()
+        val prefix="a".repeat(PandoraDocumentFormats.TEXT_BYTES-1)
+        f.writeText(prefix+"😀"+"end")
+        assertEquals(prefix+"😀",PandoraDocumentFormats.textPage(f,0))
+        assertEquals("end",PandoraDocumentFormats.textPage(f,1))
+        assertEquals(2L,PandoraDocumentFormats.count(f.length(),PandoraDocumentFormats.TEXT_BYTES))
+    }
+    @Test fun hexAndComicSafety(){
+        val result=PandoraDocumentFormats.hex(byteArrayOf(65,0,127),16)
+        assertTrue(result.startsWith("00000010  41 00 7F"));assertTrue(result.contains("|A..|"))
+        assertTrue(PandoraDocumentFormats.comicPage("chapter/002.jpg"))
+        assertFalse(PandoraDocumentFormats.comicPage("../002.jpg"))
+        assertFalse(PandoraDocumentFormats.comicPage("chapter/script.js"))
+        assertTrue(PandoraDocumentFormats.naturalKey("2.png")<PandoraDocumentFormats.naturalKey("10.png"))
+    }
+}

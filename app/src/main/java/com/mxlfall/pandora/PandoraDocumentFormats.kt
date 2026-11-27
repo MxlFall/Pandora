@@ -1,0 +1,69 @@
+package com.mxlfall.pandora
+
+import java.io.File
+import java.io.RandomAccessFile
+import java.util.Locale
+
+internal object PandoraDocumentFormats {
+    private val text="txt log md markdown csv tsv json jsonl xml html htm css js jsx ts tsx py lua kt kts java c h cpp hpp cs rs go rb php sh bash bat cmd ini cfg conf yaml yml toml sql srt vtt ass ssa properties gradle gitignore env".split(' ').toSet()
+    private val audio="mp3 wav flac ogg oga opus aac m4a m4b amr aiff aif wma ac3 eac3".split(' ').toSet()
+    fun kind(name:String,mode:String="auto"):String? {
+        if(mode!="auto")return mode.takeIf{it in setOf("text","pdf","cbz","audio","hex")}
+        val ext=name.substringAfterLast('.',"").lowercase(Locale.ROOT)
+        return when(ext) {
+            "pdf"->"pdf";"cbz"->"cbz"
+            in text->"text";in audio->"audio"
+            "bin","dat","hex","rom","rawbin","dump"->"hex"
+            else->null
+        }
+    }
+    const val TEXT_BYTES=32768
+    const val HEX_BYTES=4096
+    fun count(length:Long,size:Int):Long=if(length<=0)1 else (length-1)/size+1
+    fun read(file:File,offset:Long,size:Int):ByteArray{
+        require(offset>=0&&size in 1..TEXT_BYTES+4)
+        return RandomAccessFile(file,"r").use{raf->
+            if(offset>=raf.length())ByteArray(0)else{
+                raf.seek(offset);ByteArray(minOf(size.toLong(),raf.length()-offset).toInt()).also{raf.readFully(it)}
+            }
+        }
+    }
+    fun hex(bytes:ByteArray,offset:Long):String=buildString{
+        for(start in bytes.indices step 16){
+            append(java.lang.Long.toHexString(offset+start).uppercase(Locale.ROOT).padStart(8,'0'));append("  ")
+            for(i in 0..15){
+                if(start+i<bytes.size)append((bytes[start+i].toInt() and 255).toString(16).uppercase(Locale.ROOT).padStart(2,'0'))else append("  ")
+                append(' ');if(i==7)append(' ')
+            }
+            append(" |")
+            for(i in start until minOf(start+16,bytes.size)){val n=bytes[i].toInt() and 255;append(if(n in 32..126)n.toChar()else '.')}
+            append("|\n")
+        }
+    }
+    // UTF-8 chunks align at code point boundaries. UTF-16 BOM is handled separately.
+    fun textPage(file:File,page:Long):String {
+        val offset=page*TEXT_BYTES
+        val bom=read(file,0,3)
+        if(bom.size>=2&&((bom[0].toInt() and 255)==255&&(bom[1].toInt() and 255)==254||
+                (bom[0].toInt() and 255)==254&&(bom[1].toInt() and 255)==255)){
+            val charset=if((bom[0].toInt() and 255)==255)Charsets.UTF_16LE else Charsets.UTF_16BE
+            val bytes=read(file,offset,TEXT_BYTES)
+            val start=if(page==0)minOf(2,bytes.size)else 0
+            return String(bytes,start,bytes.size-start,charset)
+        }
+        val bytes=read(file,offset,TEXT_BYTES+3)
+        fun continuation(v:Byte)=(v.toInt() and 0xc0)==0x80
+        var start=0
+        if(page==0&&bytes.size>=3&&bytes[0]==0xef.toByte()&&bytes[1]==0xbb.toByte()&&bytes[2]==0xbf.toByte())start=3
+        else if(page>0)while(start<minOf(3,bytes.size)&&continuation(bytes[start]))start++
+        var end=minOf(TEXT_BYTES,bytes.size)
+        while(end<bytes.size&&continuation(bytes[end]))end++
+        return String(bytes,start,(end-start).coerceAtLeast(0),Charsets.UTF_8)
+    }
+    fun comicPage(name:String):Boolean{
+        val normalized=name.replace('\\','/')
+        return !normalized.startsWith("/")&&!normalized.split('/').any{it==".."||it.startsWith(".")}&&
+            normalized.substringAfterLast('.',"").lowercase(Locale.ROOT) in setOf("jpg","jpeg","png","webp","bmp")
+    }
+    fun naturalKey(name:String)=Regex("\\d+").replace(name.lowercase(Locale.ROOT)){it.value.padStart(20,'0')}
+}

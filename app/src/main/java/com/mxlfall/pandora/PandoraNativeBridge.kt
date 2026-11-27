@@ -588,6 +588,32 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     .put("completed", report.completed)
                     .put("message", report.summary()).toString()
             }
+            "documentViewer" -> {
+                val requested = request.getJSONArray("path")
+                val file = readFile(requested)
+                require(file.isFile && file.canRead()) { "Arquivo inacessível." }
+                val mode = request.optString("mode","auto")
+                val kind = PandoraDocumentFormats.kind(file.name, mode)
+                    ?: error("Formato sem visualizador interno.")
+                val queue = if(kind=="audio" && requested.optString(0)!="Lixeira"){
+                    val raw=request.optJSONArray("queue")
+                    val paths=mutableListOf<File>()
+                    if(raw!=null)for(i in 0 until minOf(raw.length(),500)){
+                        val candidate=runCatching{readFile(raw.getJSONArray(i))}.getOrNull()
+                        if(candidate!=null&&candidate.isFile&&candidate.canRead()&&
+                            candidate.parentFile?.canonicalPath==file.parentFile?.canonicalPath&&PandoraDocumentFormats.kind(candidate.name)=="audio")paths.add(candidate)
+                    }
+                    if(file !in paths)paths.add(0,file)
+                    paths.distinct()
+                }else listOf(file)
+                val token=PandoraDocumentSessions.put(PandoraDocumentSession(queue,queue.indexOf(file).coerceAtLeast(0),kind))
+                activity.runOnUiThread{
+                    if(!activity.isFinishing&&!activity.isDestroyed)
+                        activity.startActivity(Intent(activity,PandoraDocumentActivity::class.java).putExtra("session",token))
+                    else PandoraDocumentSessions.take(token)
+                }
+                success("Abrindo visualizador.")
+            }
             "mediaViewer" -> {
                 val items = request.getJSONArray("items")
                 require(items.length() in 1..20000) { "Lista de mídia muito grande." }

@@ -447,13 +447,31 @@
   // Index once on opening the application, then reuse the result for all albums.
   requestMediaIndex();
 
+  const documentTextExtensions=new Set('txt log md markdown csv tsv json jsonl xml html htm css js jsx ts tsx py lua kt kts java c h cpp hpp cs rs go rb php sh bash bat cmd ini cfg conf yaml yml toml sql srt vtt ass ssa svgcode properties gradle gitignore env'.split(' '));
+  const documentAudioExtensions=new Set('mp3 wav flac ogg oga opus aac m4a m4b amr aiff aif wma ac3 eac3'.split(' '));
+  function documentKind(name,type){
+    const ext=name.split('.').pop().toLowerCase();
+    if(ext==='pdf')return 'pdf';if(ext==='cbz')return 'cbz';
+    if(documentTextExtensions.has(ext)||type==='text'||type==='code')return 'text';
+    if(documentAudioExtensions.has(ext)||type==='audio')return 'audio';
+    if(['bin','dat','hex','rom','rawbin','dump'].includes(ext))return 'hex';
+    return null;
+  }
+  function openDocument(name,type,path,mode='auto'){
+    const kind=mode==='auto'?documentKind(name,type):mode;
+    if(!kind)return false;
+    const full=path[0]==='Lixeira'?['Lixeira',trashIds.get(name)]:filePath(path,name);
+    const queue=kind==='audio'&&path[0]!=='Lixeira'?itemList(current()).filter(f=>documentKind(f.name,f.type)==='audio').slice(0,500).map(f=>filePath(path,f.name)):[];
+    perform('documentViewer',{path:full,mode:kind,queue},r=>{if(!r.ok)toast(r.message||'Não foi possível abrir.')});
+    return true;
+  }
   openInternalFile = function(name, type, path) {
     if(path[0]==='Lixeira'){
       const id=trashIds.get(name);if(!id){toast('Item indisponível.');return}
       if(['image','video'].includes(type)){
         const items=itemList(current()).filter(f=>['image','video'].includes(f.type)&&trashIds.has(f.name)).map(f=>['Lixeira',trashIds.get(f.name),metadataCache.get(pathKey(['Lixeira',f.name]))?.originalName||f.name]);
         perform('mediaViewer',{items,index:Math.max(0,items.findIndex(p=>p[1]===id))},r=>{if(!r.ok)toast(r.message)});
-      }else perform('open',{path:['Lixeira',id]},r=>{if(!r.ok)toast(r.message)});
+      }else if(!openDocument(name,type,path))perform('open',{path:['Lixeira',id]},r=>{if(!r.ok)toast(r.message)});
       return;
     }
     if (!isNativeFolder(path)) {
@@ -463,6 +481,7 @@
     if(name.toLowerCase().endsWith('.zip')) { nativeArchiveList(path,name);return; }
     const mediaType=PandoraFormats.identify(name,type).type;
     if(mediaType==='image'||mediaType==='video'){nativeFolderMedia(name,path,mediaType);return}
+    if(openDocument(name,mediaType,path))return;
     perform('open',{path:filePath(path,name)},r=>{
       if (!r.ok) toast(r.message);
     });
@@ -682,6 +701,11 @@
       const t=current(),name=selectedNames(t)[0];
       if(name)nativeArchiveList(t.path,name);
       hideMenu();return;
+    }
+    if(action==='openas:text'||action==='openas:audio'||action==='openas:hex'||action==='openas:other'){
+      const t=current(),name=selectedNames(t)[0];hideMenu();if(!name)return;
+      if(action==='openas:other'){perform('open',{path:t.path[0]==='Lixeira'?['Lixeira',trashIds.get(name)]:filePath(t.path,name)},r=>{if(!r.ok)toast(r.message)});return}
+      openDocument(name,classifiedType(name),t.path,action.split(':')[1]);return;
     }
     if (action==='openas' || action==='install') {
       const t=current(),name=selectedNames(t)[0];
