@@ -606,7 +606,7 @@ async function vpCapture(){
 }
 function vpPip(){
  const s=videoViewerState;if(!s?.ready)return;vpClosePanel();vpZoomReset();
- if(typeof window.PandoraVideoPip==='function'){vpShow(false);window.PandoraVideoPip(vpMedia.videoWidth,vpMedia.videoHeight);return}
+ if(typeof window.PandoraVideoPip==='function'){vpShow(false);const turned=(s.angle||0)%180!==0;window.PandoraVideoPip(turned?vpMedia.videoHeight:vpMedia.videoWidth,turned?vpMedia.videoWidth:vpMedia.videoHeight);return}
  if(document.pictureInPictureEnabled&&vpMedia.requestPictureInPicture){vpMedia.requestPictureInPicture().catch(()=>vpNotice('Janela pequena indisponível neste navegador.'));return}
  vpNotice('Janela pequena indisponível neste dispositivo.');
 }
