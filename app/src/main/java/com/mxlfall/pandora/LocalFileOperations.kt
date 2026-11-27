@@ -24,6 +24,7 @@ internal object LocalFileOperations {
         for (source in sources) {
             if(PandoraOperation.current.get()?.cancelled==true)break
             try {
+                require(!java.nio.file.Files.isSymbolicLink(source.toPath())){"Links simbólicos não são permitidos."}
                 require(source.exists() && source.canRead()) { "Origem inacessível." }
                 val sourcePath = source.canonicalPath
                 val destPath = destination.canonicalPath

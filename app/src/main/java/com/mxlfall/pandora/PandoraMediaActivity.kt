@@ -83,6 +83,7 @@ class PandoraMediaActivity:ComponentActivity(){
     private lateinit var unlock:Button
     private var locked=false
     private var activeTrashOperation:PandoraOperation?=null
+    private var trashProgressDialog:AlertDialog?=null
     private data class ExportRequest(val path:String,val mime:String,val ext:String)
     private var exportRequest:ExportRequest?=null
     private val exportPicker=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
@@ -296,7 +297,10 @@ class PandoraMediaActivity:ComponentActivity(){
         videoTouch.tag="videoTouch"
         status=row(false).apply{gravity=Gravity.CENTER;setPadding(dp(24),dp(16),dp(24),dp(16))}
         message=label("",14f).apply{gravity=Gravity.CENTER}
-        retry=button("Tentar novamente"){if(needsKey)askKey() else load()}
+        retry=button("Tentar novamente"){
+            if(activeTrashOperation!=null){trashProgressDialog?.show();retry.visibility=View.GONE}
+            else if(!busy){if(needsKey)askKey() else load()}
+        }
         status.addView(message);status.addView(retry)
         stage.addView(status,FrameLayout.LayoutParams(-1,-2,Gravity.CENTER))
         feedback=label("",15f).apply{gravity=Gravity.CENTER;setPadding(dp(16),dp(10),dp(16),dp(10));visibility=View.GONE
@@ -483,6 +487,7 @@ class PandoraMediaActivity:ComponentActivity(){
             else->ImageDecoder.createSource(f)
         }
         return ImageDecoder.decodeDrawable(src){decoder,metadata,_->
+            if(!metadata.isAnimated)decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
             val w=metadata.size.width;val h=metadata.size.height
             val limit=if(metadata.isAnimated)1920 else 4096
             val factor=min(1.0,min(limit.toDouble()/max(w,h),sqrt(12_000_000.0/(w.toDouble()*h))))
@@ -1057,6 +1062,7 @@ class PandoraMediaActivity:ComponentActivity(){
         val operation=PandoraOperation("viewer-trash");operation.total=selected.distinct().size
         activeTrashOperation=operation
         val progress=showTrashProgress(operation)
+        trashProgressDialog=progress
         executor.execute{
             val removed=mutableSetOf<String>()
             var failures=0
@@ -1068,7 +1074,7 @@ class PandoraMediaActivity:ComponentActivity(){
                 if(result.getOrNull()?.succeeded==1)removed.add(path)else failures++
             }
             runOnUiThread{
-                activeTrashOperation=null;progress.dismiss()
+                activeTrashOperation=null;trashProgressDialog=null;progress.dismiss()
                 if(dead)return@runOnUiThread
                 paths.removeAll(removed)
                 busy=false
@@ -1088,7 +1094,7 @@ class PandoraMediaActivity:ComponentActivity(){
         val count=label("",12f).apply{setTextColor(fg)}
         panel.addView(name);panel.addView(item);panel.addView(count);panel.addView(total)
         val dialog=AlertDialog.Builder(this).setTitle("Movendo para a lixeira").setView(panel)
-            .setNegativeButton("Cancelar",null).setPositiveButton("Ocultar"){_,_->setStatus("Movendo para a lixeira…")}
+            .setNegativeButton("Cancelar",null).setPositiveButton("Ocultar",null)
             .setCancelable(false).create()
         val update=object:Runnable{override fun run(){
             if(activeTrashOperation!==operation||dead)return
@@ -1100,6 +1106,9 @@ class PandoraMediaActivity:ComponentActivity(){
         }}
         dialog.show()
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener{operation.cancel();it.isEnabled=false}
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+            dialog.hide();setStatus("Movendo para a lixeira…",true);retry.text="Mostrar progresso"
+        }
         ui.post(update)
         return dialog
     }
@@ -1334,7 +1343,7 @@ class PandoraMediaActivity:ComponentActivity(){
         if(::image.isInitialized&&!animationPaused)(image.drawable as? Animatable)?.start()
     }
     override fun onDestroy(){
-        activeTrashOperation?.cancel();dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow();previewWorker.shutdownNow();previewCache.evictAll()
+        activeTrashOperation?.cancel();trashProgressDialog?.dismiss();trashProgressDialog=null;dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow();previewWorker.shutdownNow();previewCache.evictAll()
         if(::video.isInitialized)releasePlayer()
         if(::image.isInitialized){clearImage();image.closeRegions()}
         super.onDestroy()

@@ -30,7 +30,7 @@ internal class PandoraOperation(val id:String) {
         check()
         return decision=="keep"
     }
-    @Synchronized fun reply(value:String){if(conflictName!=null&&gate!=null&&System.currentTimeMillis()<deadline){decision=if(value=="keep")"keep"else "skip";gate?.countDown()}}
+    @Synchronized fun reply(value:String){if(conflictName!=null&&gate?.count==1L&&System.currentTimeMillis()<deadline){decision=if(value=="keep")"keep"else "skip";gate?.countDown()}}
     fun cancel(){cancelled=true;gate?.countDown()}
     fun json():String=JSONObject().put("name",name).put("done",done).put("total",total)
         .put("bytes",bytes).put("size",size).put("phase",phase).put("cancelled",cancelled)

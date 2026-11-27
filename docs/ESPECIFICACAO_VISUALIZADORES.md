@@ -63,3 +63,5 @@
 - Espelhamento horizontal/vertical apenas na visualização; metadados EXIF via Android, sem edição. Conversor individual PNG/JPG/WebP via seletor de destino; RPGMVP→PNG recupera bytes originais; imagens especiais usam prévia composta, animações viram quadro estático, limite de 16 MP para outras imagens. JPG fundo branco; Android 10 WebP legado. Sem ZIP de conversões ainda.
 - Zoom aprofundado: região de alta resolução carregada após gesto, somente JPEG/PNG opacos, orientação EXIF normal, quando prévia reduzida. Experimental; não é renderizador universal de tiles.
 - Lixeira do visualizador recebe progresso e cancelamento, lixeira do Explorador recebe painel com ocultar/reabrir e resultado. Cancelamento não desfaz arquivos já finalizados.
+
+- Testes de regressão: duplicata ignorada preserva origem/destino e continua transferência; cancelamento prévio não remove origem. Lixeira do visualizador: ocultar e reabrir pelo botão de status.

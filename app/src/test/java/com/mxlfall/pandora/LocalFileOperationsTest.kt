@@ -56,6 +56,44 @@ class LocalFileOperationsTest {
         assertEquals("x", File(other, "sub/x.txt").readText())
     }
 
+    @Test fun duplicateSkipPreservesBothExistingFilesAndContinues() {
+        val origin=temp.newFolder("duplicateOrigin")
+        val dest=temp.newFolder("duplicateDest")
+        val duplicate=File(origin,"same.txt").apply{writeText("new")}
+        val existing=File(dest,"same.txt").apply{writeText("old")}
+        val next=File(origin,"next.txt").apply{writeText("next")}
+        val job=PandoraOperation("skip")
+        val worker=java.util.concurrent.Executors.newSingleThreadExecutor()
+        try{
+            val future=worker.submit<LocalFileOperations.Report>{
+                PandoraOperation.current.set(job)
+                try{LocalFileOperations.transfer(listOf(duplicate,next),dest,true)}
+                finally{PandoraOperation.current.remove()}
+            }
+            val until=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
+            while(job.conflictName==null&&System.nanoTime()<until)Thread.sleep(5)
+            assertEquals("same.txt",job.conflictName)
+            job.reply("skip")
+            val report=future.get(3,java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals(1,report.completed)
+            assertEquals("old",existing.readText());assertEquals("new",duplicate.readText())
+            assertFalse(next.exists());assertEquals("next",File(dest,"next.txt").readText())
+        }finally{job.cancel();worker.shutdownNow()}
+    }
+
+    @Test fun cancellationBeforeTransferPreservesSource(){
+        val origin=temp.newFolder("cancelOrigin")
+        val dest=temp.newFolder("cancelDest")
+        val source=File(origin,"keep.txt").apply{writeText("keep")}
+        val job=PandoraOperation("cancel");job.cancel()
+        PandoraOperation.current.set(job)
+        try{
+            val report=LocalFileOperations.transfer(listOf(source),dest,true)
+            assertEquals(0,report.completed);assertTrue(report.errors.isNotEmpty())
+            assertTrue(source.exists());assertFalse(File(dest,source.name).exists())
+        }finally{PandoraOperation.current.remove()}
+    }
+
     @Test fun rejectsCopyingFolderIntoItself() {
         val folder = temp.newFolder("inside")
         val child = File(folder, "child").apply { mkdir() }
