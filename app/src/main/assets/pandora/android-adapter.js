@@ -46,7 +46,7 @@
     callback(asJson(raw));
   };
   let progressJob=null;
-  const progressActions={transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',eraseBatch:'Apagando definitivamente'};
+  const progressActions={transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',eraseBatch:'Apagando definitivamente',moduleConvert:'Convertendo',moduleExtract:'Descompactando'};
   const operationOverlay=document.createElement('div');
   operationOverlay.id='nativeOperationOverlay';operationOverlay.hidden=true;
   operationOverlay.innerHTML='<section class="native-operation" role="dialog" aria-label="Progresso da operação"><h3></h3><div class="op-route"></div><div class="op-name"></div><div class="op-item-text"></div><progress class="op-item"></progress><div class="op-total-text"></div><progress class="op-total"></progress><div class="op-conflict" hidden></div><div class="op-buttons"><button data-op="switch">Outra tarefa</button><button data-op="cancel">Cancelar</button><button data-op="hide">Ocultar</button></div></section>';
@@ -122,6 +122,9 @@
       if (onDone) onDone(response);
       else { toast(response.message || 'Operação concluída.'); render(); }
       if (response.ok && current()?.kind==='gallery') requestMediaIndex(true);
+      if((response.ok||response.completed>0)&&['create','rename','transfer','trash','archiveCreate','archiveExtract','restore','moduleConvert','moduleExtract'].includes(command)){
+        moduleDirty=true;if(current()?.kind==='module')requestModuleIndex(true);
+      }
       if(Array.isArray(response.safRequired))android.requestSaf(JSON.stringify(response.safRequired));
     });
     try {
@@ -579,6 +582,11 @@
       changes:names.map((old,i)=>({old,name:targets[i]}))
     }, response => {
       if (!response.ok) { renameError(response.message); return; }
+      const folder=[...t.path];
+      favorites=favorites.map(path=>{
+        if(path.length<=folder.length||!folder.every((n,i)=>n===path[i]))return path;
+        const index=names.indexOf(path[folder.length]);return index<0?path:[...folder,targets[index],...path.slice(folder.length+1)]
+      });saveFavorites();
       closeModal();
       exitSelection();
       toast(response.message);
@@ -928,6 +936,230 @@
       icon(container.querySelector('.gallery-video-badge')?'video':'image'));
     image.remove();
   }, true);
+
+
+  // Native module catalogue: one bounded background scan, shared by all tabs.
+  let moduleRows=[],moduleState='idle',moduleDirty=true,moduleRevision=0,moduleError='';
+  let appRows=[],appState='idle',appError='';
+  const moduleOptions={
+    'Música':['Todos','Músicas','Álbum','Artista','Gênero','Outros'],
+    'Vídeo':['Todos','Pastas','Filmes','Episódios','Curtos','Sem duração'],
+    'Biblioteca':['Todos','PDF','E-books','Quadrinhos'],
+    'Aplicativos':['Arquivos','Instalados'],
+    'Compactados':['Todos','ZIP','Outros'],
+    'Conversor':[]
+  };
+  const conversions=[
+    {id:'rpgmvp-png',from:'RPGMVP',to:'PNG',ext:['rpgmvp'],note:'RPG Maker MV · imagem original'},
+    {id:'mz-png',from:'PNG_',to:'PNG',ext:['png_'],note:'RPG Maker MZ · imagem original'},
+    {id:'jpg-png',from:'JPG / JPEG',to:'PNG',ext:['jpg','jpeg'],note:'Imagem sem perdas adicionais'},
+    {id:'png-jpg',from:'PNG',to:'JPG',ext:['png'],note:'Fundo branco em áreas transparentes'},
+    {id:'webp-png',from:'WebP',to:'PNG',ext:['webp'],note:'Primeiro quadro se animado'}
+  ];
+  function requestModuleIndex(force=false){
+    if(moduleState==='loading'||(!force&&!moduleDirty&&moduleState==='ready'))return;
+    moduleState='loading';moduleDirty=false;moduleError='';
+    const id='catalog'+(++counter),revision=++moduleRevision;
+    callbacks.set(id,r=>{
+      if(revision!==moduleRevision)return;
+      if(r.ok){moduleRows=(r.items||[]).map((row,i)=>({...row,id:i,name:row.name||row.path.at(-1),folder:row.path.slice(0,-1)}));moduleState='ready';moduleError=r.truncated?'Índice limitado: algumas pastas ou arquivos podem não aparecer.':''}
+      else{moduleState='failed';moduleError=r.message||'Não foi possível indexar o armazenamento.';moduleDirty=true}
+      if(current()?.kind==='module')render();
+    });
+    try{android.submit(id,'moduleIndex','{}')}catch(e){callbacks.delete(id);moduleState='failed';moduleError='Falha na indexação.';moduleDirty=true}
+  }
+  function requestApps(force=false){
+    if(appState==='loading'||(!force&&appState==='ready'))return;
+    appState='loading';appError='';const id='apps'+(++counter);
+    callbacks.set(id,r=>{appState=r.ok?'ready':'failed';appRows=r.apps||[];appError=r.ok?'':r.message||'Aplicativos indisponíveis.';if(current()?.kind==='module')render()});
+    try{android.submit(id,'moduleApps','{}')}catch(e){callbacks.delete(id);appState='failed';appError='Falha ao consultar aplicativos.'}
+  }
+  function moduleMode(t){return t.moduleMode||moduleOptions[t.title]?.[0]||''}
+  function cleanTag(value,label){const s=String(value||'').trim();return !s||s==='<unknown>'||s==='Unknown'?label:s}
+  const fmtDuration=ms=>{const n=Math.floor(Number(ms||0)/1000);return !n?'':(n>=3600?Math.floor(n/3600)+':':'')+String(Math.floor(n/60)%60).padStart(2,'0')+':'+String(n%60).padStart(2,'0')};
+  function moduleVisible(t,group=true){
+    const mode=moduleMode(t),kind=({'Música':'audio','Vídeo':'video','Biblioteca':'book','Aplicativos':'app','Compactados':'archive','Conversor':'convert'})[t.title];
+    let rows=moduleRows.filter(r=>r.kind===kind);
+    if(!t.moduleHidden)rows=rows.filter(r=>!r.path.some(s=>s.startsWith('.')));
+    if(t.title==='Música'){
+      if(mode==='Músicas')rows=rows.filter(r=>r.music);
+      if(mode==='Outros')rows=rows.filter(r=>!r.music);
+    }
+    if(t.title==='Vídeo'){
+      const k=({'Filmes':'film','Episódios':'episode','Curtos':'short','Sem duração':'unknown'})[mode];
+      if(k)rows=rows.filter(r=>r.videoClass===k);
+    }
+    if(t.title==='Biblioteca'){
+      const k=({'PDF':'pdf','E-books':'ebook','Quadrinhos':'comic'})[mode];if(k)rows=rows.filter(r=>r.bookClass===k);
+    }
+    if(t.title==='Compactados'&&mode!=='Todos')rows=rows.filter(r=>mode==='ZIP'?r.ext==='zip':r.ext!=='zip');
+    if(t.title==='Conversor'){
+      const c=conversions.find(c=>c.id===t.conversion);rows=rows.filter(r=>c?.ext.includes(r.ext));
+    }
+    const q=String(t.moduleSearch||'').toLocaleLowerCase('pt-BR').trim();
+    if(q)rows=rows.filter(r=>[r.name,r.title,r.artist,r.album,r.genre,...r.path].some(v=>String(v||'').toLocaleLowerCase('pt-BR').includes(q)));
+    if(group&&t.moduleGroup!==undefined&&t.moduleGroup!==null)rows=rows.filter(r=>moduleGroupKey(t,r)===t.moduleGroup);
+    return rows.sort((a,b)=>{
+      if(t.moduleSort==='size')return b.size-a.size||a.name.localeCompare(b.name,'pt-BR',{numeric:true});
+      if(t.moduleSort==='date')return b.modified-a.modified;
+      if(t.moduleSort==='duration')return (b.duration||0)-(a.duration||0);
+      return (a.title||a.name).localeCompare(b.title||b.name,'pt-BR',{numeric:true});
+    });
+  }
+  function moduleGroupKey(t,r){
+    const mode=moduleMode(t);
+    if(mode==='Álbum')return cleanTag(r.album,'Sem álbum');
+    if(mode==='Artista')return cleanTag(r.artist,'Sem artista');
+    if(mode==='Gênero')return cleanTag(r.genre,'Sem gênero');
+    if(mode==='Pastas')return r.folder.join('/');
+    return '';
+  }
+  function moduleSearchHTML(t){
+    return '<form class="module-search" data-module-search-form><input name="q" value="'+esc(t.moduleSearch||'')+'" placeholder="Pesquisar neste módulo" aria-label="Pesquisar neste módulo"><button type="submit" aria-label="Pesquisar">'+icon('search')+'</button>'+(t.moduleSearch?'<button type="button" data-module-clear aria-label="Limpar pesquisa">'+icon('close')+'</button>':'')+'</form>';
+  }
+  function moduleToolbar(t){
+    const options=moduleOptions[t.title]||[];
+    return (options.length?'<nav class="module-filters" aria-label="Categorias">'+options.map(o=>'<button data-module-mode="'+esc(o)+'" aria-pressed="'+(moduleMode(t)===o)+'">'+esc(o)+'</button>').join('')+'</nav>':'')+
+      moduleSearchHTML(t)+'<div class="module-tools"><button data-module-refresh>'+icon('restore')+' Atualizar</button><button data-module-sort>'+icon('sort')+' Ordenar</button><button data-module-hidden aria-pressed="'+Boolean(t.moduleHidden)+'">'+icon('eye')+' Ocultos</button></div>';
+  }
+  function moduleIcon(r){
+    if(r.kind==='video'&&r.thumb)return '<span class="module-thumb file-media-thumb"><img loading="lazy" decoding="async" src="'+esc(r.thumb)+'" alt=""></span>';
+    return '<span class="module-thumb">'+icon(r.kind==='audio'?'music':r.kind==='book'?'books':r.kind==='archive'?'archive':r.kind==='app'?'app':'image')+'</span>';
+  }
+  function moduleRow(r,t){
+    const title=r.kind==='audio'?cleanTag(r.title,r.name):r.name;
+    const extra=r.kind==='audio'?[cleanTag(r.artist,'Artista desconhecido'),cleanTag(r.album,'Sem álbum')].join(' · '):displayPath(r.folder);
+    const secondary=[r.ext.toUpperCase(),compactBytes(r.size),fmtDuration(r.duration)].filter(Boolean).join(' · ');
+    return '<article class="module-row"><button class="module-open" data-module-open="'+r.id+'">'+moduleIcon(r)+'<span class="module-row-label"><strong>'+esc(title)+'</strong><small>'+esc(extra)+'</small><small>'+esc(secondary)+'</small></span></button><button class="module-more" data-module-more="'+r.id+'" aria-label="Opções de '+esc(r.name)+'">'+icon('more')+'</button></article>';
+  }
+  function moduleBooks(rows,t){
+    return '<div class="module-books">'+rows.map(r=>'<article class="module-book"><button data-module-open="'+r.id+'"><span class="book-cover">'+icon('books')+'<strong>'+esc(r.name.replace(/\.[^.]+$/,''))+'</strong><small>'+esc(r.ext.toUpperCase())+'</small></span><span class="book-caption">'+esc(r.name)+'</span></button><button class="book-options" data-module-more="'+r.id+'" aria-label="Opções">'+icon('more')+'</button></article>').join('')+'</div>';
+  }
+  window.PandoraModuleHTML=function(t){
+    const mode=moduleMode(t);
+    if(t.title==='Conversor'&&!t.conversion)return '<div class="module-page"><h2>Conversores disponíveis</h2><p class="module-note">A cópia será salva em Documents/Pandora/Cópia de Conversão. O original será mantido.</p><div class="conversion-list">'+conversions.map(c=>'<button data-module-conversion="'+c.id+'"><span class="conversion-icon">'+icon('convert')+'</span><span><strong>'+esc(c.from)+' → '+esc(c.to)+'</strong><small>'+esc(c.note)+'</small></span>'+icon('chevron')+'</button>').join('')+'</div></div>';
+    let html='<div class="module-page">'+(t.conversion?'<button class="module-back" data-module-back>'+icon('back')+' Conversores</button><h2>'+esc(conversions.find(c=>c.id===t.conversion)?.from||'')+' → PNG/JPG</h2>':'')+moduleToolbar(t);
+    if(t.title==='Aplicativos'&&mode==='Instalados'){
+      const q=String(t.moduleSearch||'').toLowerCase(),rows=appRows.filter(r=>[r.name,r.package].some(x=>String(x).toLowerCase().includes(q)));
+      html+='<p class="module-note">Aplicativos visíveis ao Pandora pelo Android.</p>';
+      if(appState==='loading'||appState==='idle')return html+'<p class="empty-message">Consultando aplicativos…</p></div>';
+      if(appError)return html+'<p class="empty-message">'+esc(appError)+'</p></div>';
+      const visible=rows.slice(0,t.moduleLimit||80);
+      return html+'<div class="module-summary">'+rows.length+' aplicativo(s)</div>'+visible.map(r=>'<article class="module-row"><button class="module-open" data-module-app="'+esc(r.package)+'" data-launch="'+r.launchable+'"><span class="module-thumb">'+icon('app')+'</span><span class="module-row-label"><strong>'+esc(r.name)+'</strong><small>'+esc(r.package)+'</small><small>'+esc((r.version||'')+(r.system?' · Sistema':''))+'</small></span></button><button class="module-more" data-module-appinfo="'+esc(r.package)+'" aria-label="Informações">'+icon('info')+'</button></article>').join('')+(rows.length>visible.length?'<button class="module-load" data-module-load>Carregar mais</button>':'')+'</div>';
+    }
+    if(t.title==='Compactados')html+='<p class="module-note">Extração em Documents/Pandora/Compactados. Apenas ZIP tem extração interna nesta versão.</p>';
+    if(t.title==='Vídeo')html+='<p class="module-note">Filmes: acima de 1h15 · Episódios: 20min a 1h15 · Curtos: abaixo de 20min. Duração ausente fica separada.</p>';
+    if(moduleState==='idle'||moduleState==='loading'&&!moduleRows.length)return html+'<p class="empty-message">Indexando armazenamento interno e cartão SD…</p></div>';
+    if(moduleError)html+='<p class="module-note">'+esc(moduleError)+'</p>';
+    const rows=moduleVisible(t);
+    const grouping=['Álbum','Artista','Gênero','Pastas'].includes(mode);
+    if(grouping&&t.moduleGroup==null){
+      const groups=new Map();for(const r of rows){const key=moduleGroupKey(t,r);groups.set(key,(groups.get(key)||0)+1)}
+      const entries=[...groups.entries()].sort((a,b)=>a[0].localeCompare(b[0],'pt-BR',{numeric:true}));const limit=t.moduleLimit||80;
+      return html+'<div class="module-summary">'+entries.length+' grupo(s)</div>'+entries.slice(0,limit).map(([key,n])=>'<button class="module-group" data-module-group="'+esc(key)+'">'+icon(mode==='Pastas'?'folder':mode==='Álbum'?'music':'list')+'<span><strong>'+esc(mode==='Pastas'?key.split('/').at(-1):key)+'</strong><small>'+esc(mode==='Pastas'?key+' · ':'')+n+' arquivo(s)</small></span>'+icon('chevron')+'</button>').join('')+(entries.length>limit?'<button class="module-load" data-module-load>Carregar mais</button>':'')+'</div>';
+    }
+    if(grouping)html+='<button class="module-back" data-module-back>'+icon('back')+' '+esc(t.moduleGroup)+'</button>';
+    html+='<div class="module-summary">'+rows.length+' arquivo(s)'+(moduleState==='loading'?' · Atualizando…':'')+'</div>';
+    if(!rows.length)return html+'<p class="empty-message">Nenhum arquivo encontrado.</p></div>';
+    if(t.title==='Música')html+='<button class="module-primary" data-module-play>'+icon('play')+' Reproduzir fila</button>';
+    const visible=rows.slice(0,t.moduleLimit||80);
+    html+=t.title==='Biblioteca'?moduleBooks(visible,t):visible.map(r=>moduleRow(r,t)).join('');
+    if(rows.length>visible.length)html+='<button class="module-load" data-module-load>Carregar mais</button>';
+    return html+'</div>';
+  };
+  function moduleOpen(r,t){
+    if(!r)return;
+    if(t.title==='Conversor'){
+      const c=conversions.find(x=>x.id===t.conversion);if(!c)return;
+      modal('Converter arquivo','<p>'+esc(r.name)+'</p><p>Salvar cópia em Documents/Pandora/Cópia de Conversão.</p><p class="note">'+esc(c.note)+'</p><button class="action" data-module-confirm-convert="'+r.id+'" data-conversion="'+c.id+'">Converter para '+esc(c.to)+'</button>');return;
+    }
+    if(t.title==='Compactados'){
+      if(r.ext!=='zip'){modal('Compactado','<p>'+esc(r.name)+'</p><p>A extração interna deste formato ainda não está disponível.</p><button class="action" data-module-external="'+r.id+'">Abrir com outro aplicativo</button>');return}
+      modal('Descompactar','<p>'+esc(r.name)+'</p><p>Destino: Documents/Pandora/Compactados/'+esc(r.name.replace(/\.zip$/i,''))+'</p><label class="delete-check"><input id="moduleTrashOriginal" type="checkbox"> Enviar o original à Lixeira após extrair</label><button class="action" data-module-confirm-extract="'+r.id+'">Descompactar</button>');return;
+    }
+    if(r.kind==='audio'){
+      const rows=moduleVisible(t),found=rows.findIndex(x=>x.id===r.id),start=Math.max(0,Math.min(rows.length-500,Math.max(0,found-250)));
+      perform('documentViewer',{path:r.path,mode:'audio',queue:rows.slice(start,start+500).map(x=>x.path)},result=>{if(!result.ok)toast(result.message)});return;
+    }
+    if(r.kind==='video'){
+      const rows=moduleVisible(t).map(x=>({name:x.name,path:x.folder,type:'video'}));const index=rows.findIndex(x=>pathKey([...x.path,x.name])===pathKey(r.path));openNativeMedia(rows,Math.max(0,index));return;
+    }
+    openInternalFile(r.name,r.type,r.folder);
+  }
+  function moduleOptionsDialog(r){
+    if(!r)return;
+    modal('Opções','<p>'+esc(r.name)+'</p><div class="module-dialog-actions"><button class="action" data-module-locate="'+r.id+'">'+icon('folder')+' Localizar na pasta</button><button class="action secondary" data-module-favorite="'+r.id+'">'+icon('star')+' Adicionar aos favoritos</button><button class="action secondary" data-module-external="'+r.id+'">'+icon('open')+' Abrir com</button></div>');
+  }
+  function moduleHandle(e){
+    const t=current();if(t.kind!=='module')return;
+    const button=e.target.closest('[data-module-mode],[data-module-group],[data-module-back],[data-module-refresh],[data-module-sort],[data-module-hidden],[data-module-clear],[data-module-conversion],[data-module-open],[data-module-more],[data-module-load],[data-module-play],[data-module-app],[data-module-appinfo]');
+    if(!button)return;e.preventDefault();e.stopImmediatePropagation();
+    const d=button.dataset;
+    if(d.moduleMode!==undefined){t.moduleMode=d.moduleMode;t.moduleGroup=null;t.moduleLimit=80;t.moduleSearch='';render();return}
+    if(d.moduleGroup!==undefined){t.moduleGroup=d.moduleGroup;t.moduleLimit=80;render();return}
+    if(d.moduleBack!==undefined){if(t.conversion)t.conversion=null;else t.moduleGroup=null;t.moduleSearch='';t.moduleLimit=80;render();return}
+    if(d.moduleRefresh!==undefined){if(t.title==='Aplicativos'&&moduleMode(t)==='Instalados')requestApps(true);else requestModuleIndex(true);render();return}
+    if(d.moduleSort!==undefined){modal('Ordenar','<div class="module-dialog-actions">'+[['name','Nome'],['size','Tamanho'],['date','Modificação'],['duration','Duração']].filter(([v])=>v!=='duration'||['Música','Vídeo'].includes(t.title)).map(([v,label])=>'<button class="action secondary" data-module-sort-value="'+v+'">'+label+'</button>').join('')+'</div>');return}
+    if(d.moduleHidden!==undefined){t.moduleHidden=!t.moduleHidden;t.moduleLimit=80;render();return}
+    if(d.moduleClear!==undefined){t.moduleSearch='';t.moduleLimit=80;render();return}
+    if(d.moduleConversion!==undefined){t.conversion=d.moduleConversion;t.moduleSearch='';t.moduleLimit=80;render();return}
+    if(d.moduleLoad!==undefined){t.moduleLimit=(t.moduleLimit||80)+80;render();return}
+    if(d.moduleMore!==undefined){moduleOptionsDialog(moduleRows[Number(d.moduleMore)]);return}
+    if(d.moduleOpen!==undefined){moduleOpen(moduleRows[Number(d.moduleOpen)],t);return}
+    if(d.modulePlay!==undefined){moduleOpen(moduleVisible(t)[0],t);return}
+    if(d.moduleApp!==undefined||d.moduleAppinfo!==undefined){perform(d.moduleAppinfo!==undefined||d.launch==='false'?'moduleAppInfo':'moduleAppOpen',{package:d.moduleAppinfo||d.moduleApp},r=>{if(!r.ok)toast(r.message)});return}
+  }
+  $('pages').addEventListener('click',moduleHandle,true);
+  $('pages').addEventListener('submit',e=>{
+    if(!e.target.matches('[data-module-search-form]'))return;
+    e.preventDefault();const t=current();t.moduleSearch=e.target.elements.q.value;t.moduleGroup=null;t.moduleLimit=80;render();
+  },true);
+  $('modal').addEventListener('click',e=>{
+    const button=e.target.closest('[data-module-confirm-convert],[data-module-confirm-extract],[data-module-locate],[data-module-favorite],[data-module-external],[data-module-sort-value]');
+    if(!button)return;e.preventDefault();e.stopImmediatePropagation();
+    const d=button.dataset,t=current();
+    if(d.moduleSortValue!==undefined){t.moduleSort=d.moduleSortValue;closeModal();render();return}
+    const idx=Number(d.moduleConfirmConvert??d.moduleConfirmExtract??d.moduleLocate??d.moduleFavorite??d.moduleExternal);
+    const r=moduleRows[idx];if(!r){closeModal();toast('Arquivo indisponível.');return}
+    if(d.moduleConfirmConvert!==undefined){if(perform('moduleConvert',{path:r.path,conversion:d.conversion},res=>{toast(res.message);render()}))closeModal();return}
+    if(d.moduleConfirmExtract!==undefined){if(perform('moduleExtract',{path:r.path,trashOriginal:Boolean($('moduleTrashOriginal')?.checked)},res=>{toast(res.message);render()}))closeModal();return}
+    if(d.moduleLocate!==undefined){closeModal();makeTab(r.folder.at(-1),r.folder);return}
+    if(d.moduleFavorite!==undefined){if(!favorites.some(p=>pathKey(p)===pathKey(r.path))){favorites.push([...r.path]);saveFavorites()}closeModal();toast('Favorito salvo.');return}
+    if(d.moduleExternal!==undefined){closeModal();perform('open',{path:r.path},res=>{if(!res.ok)toast(res.message)});return}
+  },true);
+  const moduleBaseRender=render;
+  render=function(...args){
+    const t=current();
+    if(t?.kind==='module'){
+      if(t.title==='Aplicativos'&&moduleMode(t)==='Instalados'){if(appState==='idle')requestApps()}
+      else if(moduleState==='idle'||moduleDirty&&moduleState==='ready')requestModuleIndex();
+    }
+    const result=moduleBaseRender(...args);
+    if(t?.kind==='module')$('searchBtn').style.visibility='hidden';else $('searchBtn').style.visibility='';
+    return result;
+  };
+  const moduleParent=parent;
+  parent=function(){
+    const t=current();
+    if(t?.kind==='module'&&(t.moduleGroup!=null||t.conversion)){t.moduleGroup=null;t.conversion=null;t.moduleSearch='';t.moduleLimit=80;render();return}
+    return moduleParent();
+  };
+  const moduleMainMenu=mainMenu;
+  mainMenu=function(){
+    if(current()?.kind==='module'){showMenu([['Atualizar índice','module:refresh'],['Arquivos ocultos','module:hidden'],['Ordenar','module:sort']]);return}
+    return moduleMainMenu();
+  };
+  const moduleCommand=command;
+  command=function(action){
+    if(action.startsWith('module:')){
+      hideMenu();const t=current();
+      if(action==='module:refresh'){if(t.title==='Aplicativos'&&moduleMode(t)==='Instalados')requestApps(true);else requestModuleIndex(true);render()}
+      if(action==='module:hidden'){t.moduleHidden=!t.moduleHidden;render()}
+      if(action==='module:sort'){modal('Ordenar','<div class="module-dialog-actions"><button class="action secondary" data-module-sort-value="name">Nome</button><button class="action secondary" data-module-sort-value="size">Tamanho</button><button class="action secondary" data-module-sort-value="date">Modificação</button></div>')}
+      return;
+    }
+    return moduleCommand(action);
+  };
 
   // The initial HTML was rendered with demo roots by app.js. Immediately
   // replace it with actual device roots, before the user interacts.

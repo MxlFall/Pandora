@@ -492,3 +492,58 @@
 #modal,#modal *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #modal input:not([type=radio]):not([type=checkbox]),#modal textarea{-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default;touch-action:auto}
 #modal button{touch-action:manipulation}
+
+/* v0.16.0: coherent native modules, using the existing Pandora theme tokens. */
+.home-section-heading{display:flex;align-items:center;justify-content:space-between;margin:5px 0 11px}
+.home-section-heading h2{font:600 16px Georgia,serif;color:var(--ink);margin:0}
+.home-storage{margin-bottom:20px;gap:12px}
+.home-section{margin-bottom:21px}
+.module-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr));max-width:none;gap:8px}
+.module-shortcut{aspect-ratio:auto;min-height:83px;display:grid;grid-template-columns:33px minmax(0,1fr);grid-template-rows:auto auto;align-content:center;justify-content:stretch;text-align:left;padding:10px 12px;gap:3px 9px;border:1px solid var(--line);border-radius:11px;color:var(--ink);background:var(--card)}
+.module-shortcut .p-icon{grid-row:1/3;width:29px;height:29px;color:var(--ink)}
+.module-shortcut strong{font:600 14px Georgia,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.module-shortcut small{font:11px/1.3 Arial,sans-serif;color:var(--muted);font-style:normal;overflow:hidden;text-overflow:ellipsis}
+.module-page{font:13px/1.45 Arial,sans-serif;color:var(--ink);padding:4px 0 20px}
+.module-page h2{font:600 19px Georgia,serif;color:var(--ink);margin:8px 0 13px}
+.module-note{font-size:12px;color:var(--muted);margin:8px 0 13px;overflow-wrap:anywhere}
+.module-filters{display:flex;gap:5px;overflow:auto;scrollbar-width:none;padding:3px 0 10px}
+.module-filters button,.module-tools button,.module-back,.module-load,.module-primary{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:8px 10px;font:12px Arial,sans-serif;white-space:nowrap}
+.module-filters button[aria-pressed=true],.module-tools button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.module-search{display:flex;align-items:center;gap:5px;background:var(--card2);border:1px solid var(--line);border-radius:9px;padding:3px 5px 3px 10px}
+.module-search input{min-width:0;flex:1;border:0;background:transparent;color:var(--ink);font:13px Arial,sans-serif;padding:9px 0;outline:0;user-select:text;-webkit-user-select:text}
+.module-search input::placeholder{color:var(--muted)}
+.module-search button,.module-more,.book-options{background:transparent;border:0;color:var(--ink);display:grid;place-items:center;padding:8px;min-width:34px;min-height:36px}
+.module-tools{display:flex;gap:5px;flex-wrap:wrap;margin:9px 0}
+.module-tools button{display:flex;align-items:center;gap:4px;padding:6px 8px}
+.module-tools .p-icon{width:15px;height:15px}
+.module-summary{color:var(--muted);font-size:12px;margin:10px 0}
+.module-row{display:flex;align-items:center;border-bottom:1px solid var(--line);gap:3px;padding:5px 0}
+.module-open{flex:1;min-width:0;display:flex;align-items:center;text-align:left;gap:10px;padding:4px;border:0;background:transparent;color:var(--ink)}
+.module-thumb{flex:none;width:49px;height:49px;display:grid;place-items:center;border-radius:7px;overflow:hidden;background:var(--card);color:var(--ink)}
+.module-thumb img{width:100%;height:100%;object-fit:cover}
+.module-thumb .p-icon{width:26px;height:26px}
+.module-row-label{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.module-row-label strong,.module-row-label small,.module-group strong,.module-group small,.conversion-list strong,.conversion-list small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.module-row-label strong{font-size:13px;font-weight:600}
+.module-row-label small,.module-group small,.conversion-list small{font-size:11px;color:var(--muted)}
+.module-group,.conversion-list>button{width:100%;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;padding:12px;display:flex;align-items:center;gap:10px;text-align:left;margin-bottom:7px}
+.module-group>span,.conversion-list>button>span:nth-child(2){min-width:0;flex:1}
+.conversion-icon{width:35px;height:35px;display:grid;place-items:center;background:var(--card2);border-radius:7px}
+.module-primary,.module-load{display:block;width:100%;margin:9px 0;padding:11px}
+.module-primary{background:var(--ink);color:var(--bg);font-weight:600}
+.module-back{max-width:100%;overflow:hidden;text-overflow:ellipsis;margin:5px 0;display:block}
+.module-books{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px 8px}
+.module-book{position:relative;min-width:0}
+.module-book>button:first-child{width:100%;border:0;padding:0;background:transparent;color:var(--ink);display:flex;flex-direction:column;text-align:left;gap:4px}
+.book-cover{width:100%;aspect-ratio:2/3;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--ink);border-radius:3px 8px 8px 3px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:9px;text-align:center;overflow:hidden}
+.book-cover strong{font:600 12px/1.3 Georgia,serif;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.book-cover small{font:10px Arial,sans-serif;color:var(--muted)}
+.book-cover .p-icon{width:24px;height:24px;color:var(--ink)}
+.book-caption{width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}
+.book-options{position:absolute;right:2px;top:2px;background:var(--card2);border-radius:5px;min-width:25px;min-height:25px;padding:3px}
+.book-options .p-icon{width:17px;height:17px}
+.module-dialog-actions{display:flex;flex-direction:column;gap:4px}
+.module-dialog-actions .action{display:flex;align-items:center;justify-content:center;gap:7px}
+.module-page button,.module-shortcut{-webkit-user-select:none;user-select:none;touch-action:manipulation}
+@media(min-width:620px){.module-shortcuts{grid-template-columns:repeat(3,minmax(0,1fr))}.module-books{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:350px){.module-shortcut{grid-template-columns:24px minmax(0,1fr);padding:9px 6px}.module-shortcut .p-icon{width:23px;height:23px}.module-shortcut strong{font-size:12px}.module-shortcut small{font-size:10px}}

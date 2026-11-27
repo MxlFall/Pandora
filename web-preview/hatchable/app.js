@@ -45,14 +45,16 @@ function selectionActions(){
  if(uniformSelection('audio',2))options.push(['Reproduzir playlist','playlist']);
  if(uniformSelection('image',2))options.push(['Reproduzir slide','slideshow']);
  options.push(['Compartilhar','share']);
- if(folderSelection())options.push(['Adicionar aos favoritos','favorite']);
+ if(items.length)options.push(['Adicionar aos favoritos','favorite']);
  options.push(['Compactar','archiveSelection']);
  if(uniformSelection('archive')){options.push(['Extrair','extract']);if(singleFile)options.push(['Abrir','openarchive'])}
  options.push(['Propriedades','properties']);return options
 }
 function displayPath(parts){if(!parts.length)return '/';const root=parts[0]==='Armazenamento interno'?'0':parts[0]==='Cartão SD'?'SD':parts[0];return [root,...parts.slice(1)].join('/')}
-function addFavorites(){const t=current();let added=0;for(const [name,type] of chosenItems(t)){if(type!=='folder')continue;const path=[...t.path,name];if(!favorites.some(x=>JSON.stringify(x)===JSON.stringify(path))){favorites.push(path);added++}}saveFavorites();hideMenu();exitSelection();toast(added?added+' pasta(s) adicionada(s) aos favoritos':'As pastas já estão nos favoritos')}
-function favoriteHTML(){return favorites.length?'<div class="favorite-list">'+favorites.map((path,i)=>'<div class="favorite-row"><button data-favorite-open="'+i+'" class="favorite-open">'+icon('folder')+'<span><strong>'+esc(path.at(-1))+'</strong><small>'+esc(displayPath(path))+'</small></span></button><button data-favorite-remove="'+i+'" class="favorite-remove" aria-label="Remover dos favoritos">'+icon('close')+'</button></div>').join('')+'</div>':'<p class="empty-message">Nenhuma pasta favorita. Selecione uma pasta e toque em Adicionar aos favoritos.</p>'}
+function addFavorites(){const t=current();let added=0;for(const [name,type] of chosenItems(t)){const path=[...t.path,name];if(!favorites.some(x=>JSON.stringify(x)===JSON.stringify(path))){favorites.push(path);added++}}saveFavorites();hideMenu();exitSelection();toast(added?added+' item(ns) adicionado(s) aos favoritos':'Os itens já estão nos favoritos')}
+function favoriteType(path){if(path.length===1)return 'folder';return itemsAt(path.slice(0,-1)).find(x=>x[0]===path.at(-1))?.[1]||null}
+function favoriteHTML(){return favorites.length?'<div class="favorite-list">'+favorites.map((path,i)=>{const type=favoriteType(path);return '<div class="favorite-row"><button data-favorite-open="'+i+'" class="favorite-open">'+icon(type==='folder'?'folder':type==='audio'?'music':type==='video'?'video':type==='image'?'image':'file')+'<span><strong>'+esc(path.at(-1))+'</strong><small>'+esc(displayPath(path)+(type?'':' · Indisponível'))+'</small></span></button><button data-favorite-remove="'+i+'" class="favorite-remove" aria-label="Remover dos favoritos">'+icon('close')+'</button></div>'}).join('')+'</div>':'<p class="empty-message">Nenhum favorito. Selecione uma pasta ou arquivo e use Adicionar aos favoritos.</p>'}
+
 
 const defaultPrefs={view:'grade',size:'medium',sort:'Nome',ascending:true,hidden:false};
 let pandoraTheme='dark';
@@ -151,7 +153,7 @@ camera:'<path d="M4 7h4l2-3h4l2 3h4v13H4z"/><circle cx="12" cy="13" r="4"/>',fil
  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/>'
 };
 function icon(name){return '<svg class="p-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(ICONS[name]||ICONS.file)+'</svg>'}
-const shortcutIcons={'pendrive usb':'usb','favoritos':'star','música':'music','vídeos':'video','galeria':'image','biblioteca':'books','conversor':'convert','aplicativo':'app','compactar descompactar':'archive','nuvens':'cloud','lixeira':'trash','backup':'backup','config.':'settings','configurações':'settings','utilidades':'utilities','armazenamento interno':'storage','cartão sd':'sd','compactar / descompactar':'archive','início':'home','aplicativos':'app'};
+const shortcutIcons={'pendrive usb':'usb','favoritos':'star','música':'music','vídeos':'video','galeria':'image','biblioteca':'books','conversor':'convert','aplicativo':'app','compactar descompactar':'archive','nuvens':'cloud','lixeira':'trash','backup':'backup','config.':'settings','configurações':'settings','utilidades':'utilities','armazenamento interno':'storage','cartão sd':'sd','compactar / descompactar':'archive','início':'home','aplicativos':'app','vídeo':'video','compactados':'archive','nuvem':'cloud'};
 const actionIcons={'galleryslide':'slides','galleryfilter':'filter','gallerycreate':'folder','galleryhidden':'eye','selectextension':'check','openas':'open','openas:text':'text','openas:audio':'music','openas:video':'video','openas:image':'image','openas:other':'file','extract':'extract','openarchive':'open','install':'install','playsequence':'play','playlist':'playlist','slideshow':'slides','restore':'restore','emptytrash':'trash','trashproperties':'info','share':'share','favorite':'star','archiveSelection':'archive','properties':'info','new':'window','newmenu':'plus','main':'back','visual':'eye','select':'check','settings':'settings','create:folder':'folder','create:text':'text','create:file':'file','copy':'copy','cut':'cut','delete':'trash','rename':'edit','paste':'paste','cancelpaste':'close'};
 const prefIcons={'Modificação':'date',grade:'grid',compactar:'compact',lista:'list',large:'large',medium:'medium',small:'small',Nome:'name',Tipo:'type',Tamanho:'size',Data:'date',true:'asc',false:'desc'};
 function labelIcon(key){return shortcutIcons[String(key).toLocaleLowerCase('pt-BR')]||'folder'}
@@ -471,7 +473,7 @@ function storageCard(d){
  const amount=(cls,label,n)=>'<span class="storage-amount '+cls+'"><span>'+label+'</span><strong>'+storageGB(n)+'</strong></span>';
  return '<button class="storage-tile storage-meter" data-open="'+esc(d.name)+'" aria-label="'+esc(d.label+', '+m.percent+'% restante, '+storageGB(m.free)+' livres, '+storageGB(m.used)+' ocupados, '+storageGB(m.total)+' no total')+'"><span class="storage-heading">'+icon(d.icon)+'<span>'+esc(d.label)+'</span></span><span class="storage-ring-wrap"><span class="storage-ring" style="--free:'+m.ratio+'%"><span class="storage-ring-inner"><strong>'+m.percent+'%</strong><span>restante</span></span></span><span class="storage-values">'+amount('free','Restante',m.free)+amount('used','Ocupado',m.used)+amount('total','Total',m.total)+'</span></span></button>';
 }
-function utilitiesHTML(){return '<div class="tool-page utilities-page"><h2>'+iconLabel('utilities','Utilidades')+'</h2><div class="utility-storage-heading">'+iconLabel('usb','Dispositivos USB / OTG')+'</div><div class="utility-storage">'+DEMO_STORAGE.slice(2).map(storageCard).join('')+'</div><div class="utility-actions"><button data-action="localfile">'+iconLabel('open','Abrir arquivo do dispositivo')+'</button><button data-action="formatcatalog">'+iconLabel('list','Formatos de arquivos')+'</button><button data-shortcut="Conversor">'+iconLabel('convert','Conversor')+'</button><button data-shortcut="Compactar Descompactar">'+iconLabel('archive','Compactar / Descompactar')+'</button></div></div>'}
+function utilitiesHTML(){return '<div class="tool-page utilities-page"><h2>'+iconLabel('utilities','Utilidades')+'</h2><div class="utility-storage-heading">'+iconLabel('usb','Dispositivos USB / OTG')+'</div><div class="utility-storage">'+DEMO_STORAGE.slice(2).map(storageCard).join('')+'</div><div class="utility-actions"><button data-action="localfile">'+iconLabel('open','Abrir arquivo do dispositivo')+'</button><button data-action="formatcatalog">'+iconLabel('list','Formatos de arquivos')+'</button><button data-shortcut="Conversor">'+iconLabel('convert','Conversor')+'</button><button data-shortcut="Compactados">'+iconLabel('archive','Compactados')+'</button></div></div>'}
 function searchKey(value){return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR').trim()}
 function searchRoots(t){return t.kind==='home'?DEMO_STORAGE.map(d=>[d.name]):t.kind==='folder'?[t.path]:[]}
 function canSearch(t){return t.kind==='home'||t.kind==='folder'||t.kind==='gallery'}
@@ -765,9 +767,13 @@ function vpKeydown(e){
  if(e.key==='Escape'){e.preventDefault();vpBack();return}if(videoViewerState?.locked||e.target.closest('button,input,select,textarea'))return;
  if(e.code==='Space'){e.preventDefault();vpToggle()}else if(e.key==='ArrowRight'){e.preventDefault();vpSeek(10)}else if(e.key==='ArrowLeft'){e.preventDefault();vpSeek(-10)}
 }
-function homeHTML(){const tiles=['música','vídeos','galeria','biblioteca','biblioteca','favoritos', 'Conversor','aplicativo','Compactar<br>Descompactar','','','','nuvens','','','','','lixeira','',''];
-return '<div class="home-storage">'+DEMO_STORAGE.slice(0,2).map(storageCard).join('')+'</div><div class="shortcuts">'+tiles.map((name,i)=>name?'<button class="shortcut '+(name.includes('Compactar')?'long':'')+'" data-shortcut="'+esc(name.replace(/<br>/g,' '))+'">'+iconLabel(labelIcon(name.replace(/<br>/g,' ')),name)+'</button>':'<div class="shortcut empty"></div>').join('')+'</div>'}
+function homeHTML(){
+ const sections=[['Mídias',[['Música','Faixas, álbuns e artistas'],['Vídeo','Vídeos e pastas'],['Galeria','Imagens e vídeos'],['Biblioteca','Livros e quadrinhos']]],['Arquivos e ferramentas',[['Favoritos','Seus atalhos'],['Conversor','Converter formatos'],['Aplicativos','Pacotes e instalados'],['Compactados','Arquivos e extração'],['Nuvem','Em desenvolvimento'],['Lixeira','Itens removidos']]]];
+ return '<div class="home-section-heading"><h2>Armazenamento</h2></div><div class="home-storage">'+DEMO_STORAGE.slice(0,2).map(storageCard).join('')+'</div>'+sections.map(([title,items])=>'<section class="home-section"><div class="home-section-heading"><h2>'+title+'</h2></div><div class="shortcuts module-shortcuts">'+items.map(([name,desc])=>'<button class="shortcut module-shortcut" data-shortcut="'+esc(name)+'">'+icon(labelIcon(name))+'<strong>'+esc(name)+'</strong><small>'+esc(desc)+'</small></button>').join('')+'</div></section>').join('')
+}
+
 function browserHTML(t){
+ if(t.kind==='module')return typeof window.PandoraModuleHTML==='function'?window.PandoraModuleHTML(t):'<p class="empty-message">Este módulo usa os arquivos do dispositivo no aplicativo Android.</p>';
  const all=itemList(t),p=prefs(t),selecting=selectionMode&&t.id===active;
  if(t.kind==='favorites')return favoriteHTML();
  if(t.kind==='tool'&&t.title==='Configurações')return settingsHTML();
@@ -968,7 +974,7 @@ function command(action){const t=current();
  if(['extract','openarchive','install','playsequence','playlist','slideshow'].includes(action)){if(selectionActions().some(x=>x[1]===action))specialSelectionAction(action);return}
  if(action==='emptytrash'){if(isTrash(t))emptyTrashDialog();return}
  if(action==='share'){if(sharedSelectionOptions())shareDialog();return}
- if(action==='favorite'){if(folderSelection())addFavorites();return}
+ if(action==='favorite'){if(chosenItems().length)addFavorites();return}
  if(action==='archiveSelection'){if(sharedSelectionOptions())archiveDialog();return}
  if(action==='properties'){if(sharedSelectionOptions())detail();return}
  if(action==='new'){hideMenu();clearSearch();current().selected.clear();selectionMode=false;const tab={id:next++,title:'Início',path:[],kind:'home',selected:new Set()};tabs.push(tab);active=tab.id;render();return}
@@ -982,7 +988,7 @@ function command(action){const t=current();
  if(action==='settings'){makeTab('Configurações',['Configurações'],'tool');return}
  if(action==='compress'){makeTab('Compactar / Descompactar',['Compactar / Descompactar'],'tool');return}
 }
-const toolDescriptions={'Configurações':'Preferências e permissões','Backup':'Backup e restauração','Utilidades':'Conversor, compactação, análise de armazenamento e acesso a USB.','Nuvens':'Armazenamento em nuvem','Conversor':'Conversão de arquivos','Compactar / Descompactar':'Arquivos compactados'};
+const toolDescriptions={'Configurações':'Preferências e permissões','Backup':'Backup e restauração','Utilidades':'Conversor, compactação, análise de armazenamento e acesso a USB.','Nuvens':'Armazenamento em nuvem','Nuvem':'Módulo reservado para uma próxima atualização.','Conversor':'Conversão de arquivos','Compactar / Descompactar':'Arquivos compactados'};
 function mutableFolder(t){const k=pathKey(t.path);if(!folderOverrides.has(k))folderOverrides.set(k,itemsAt(t.path).map(x=>[...x]));return folderOverrides.get(k)}
 let renameContext=null;
 function validItemName(n){return typeof n==='string'&&n.trim().length>0&&n.length<=255&&n!=='.'&&n!=='..'&&!/[\/\\\u0000]/.test(n)}
@@ -1238,7 +1244,7 @@ function operation(action){
 }
 
 function showSettings(){modal('Configurações','<p><b>Pandora</b></p><p>Paleta: marrom escuro, bege e sépia.</p><p>Navegação: abas e gestos horizontais.</p>')}
-function shortcut(s){const a=s.toLocaleLowerCase('pt-BR');if(a==='galeria'){makeTab('Galeria',[],'gallery');return}if(a==='favoritos'){makeTab('Favoritos',['Favoritos'],'favorites');return}if(a==='lixeira'){makeTab('Lixeira',['Lixeira']);return}
+function shortcut(s){const a=s.toLocaleLowerCase('pt-BR');if(['música','vídeo','vídeos','biblioteca','conversor','aplicativos','aplicativo','compactados'].includes(a)){const title=({'vídeos':'Vídeo','vídeo':'Vídeo','aplicativo':'Aplicativos','aplicativos':'Aplicativos','música':'Música','biblioteca':'Biblioteca','conversor':'Conversor','compactados':'Compactados'})[a];makeTab(title,[title],'module');return}if(a==='nuvem'){makeTab('Nuvem',['Nuvem'],'tool');return}if(a==='galeria'){makeTab('Galeria',[],'gallery');return}if(a==='favoritos'){makeTab('Favoritos',['Favoritos'],'favorites');return}if(a==='lixeira'){makeTab('Lixeira',['Lixeira']);return}
  if(a==='nuvens'){makeTab('Nuvens',['Nuvens'],'tool');return}
  if(a.includes('compactar')){command('compress');return}
  if(a==='conversor'){makeTab('Conversor',['Conversor'],'tool');return}
@@ -1252,7 +1258,7 @@ $('pages').addEventListener('click',e=>{
   const album=e.target.closest('[data-gallery-album]'),media=e.target.closest('[data-gallery-media]');if(album){if(!selectionMode)galleryNavigate(JSON.parse(album.dataset.galleryAlbum));return}if(media){if(selectionMode){const t=current(),k=media.dataset.galleryMedia;t.selected.has(k)?t.selected.delete(k):t.selected.add(k);render();return}galleryOpenMedia(JSON.parse(media.dataset.galleryMedia));return}if(e.target.closest('[data-gallery-root]')){galleryNavigate([]);return}
  const resultLocation=e.target.closest('[data-search-location]'),resultOpen=e.target.closest('[data-search-open]');if(resultLocation||resultOpen){handleSearchResult(resultLocation||resultOpen,Boolean(resultLocation));return}
  const fav=e.target.closest('[data-favorite-open]'),remove=e.target.closest('[data-favorite-remove]');
- if(fav){const path=favorites[Number(fav.dataset.favoriteOpen)];if(path)makeTab(path.at(-1),path);return}
+ if(fav){const path=favorites[Number(fav.dataset.favoriteOpen)];if(path){const type=favoriteType(path);if(type==='folder')makeTab(path.at(-1),path);else if(type)openInternalFile(path.at(-1),type,path.slice(0,-1));else toast('Item favorito indisponível.')}return}
  if(remove){favorites.splice(Number(remove.dataset.favoriteRemove),1);saveFavorites();render();return}
  const tile=e.target.closest('[data-open]');if(tile){makeTab(tile.dataset.open,[tile.dataset.open]);return}
  const browse=e.target.closest('[data-archive-browse]');if(browse){

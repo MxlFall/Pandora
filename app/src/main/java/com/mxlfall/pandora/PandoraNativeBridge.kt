@@ -90,6 +90,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     private val pathLocks = PandoraPathLocks()
     // Large gallery indexing must never block real file operations or opening.
     private val mediaWorker = Executors.newSingleThreadExecutor()
+    private val catalogueWorker=Executors.newSingleThreadExecutor()
     @Volatile private var responder: ((String, String) -> Unit)? = null
 
     internal fun setResponder(callback: (String, String) -> Unit) {
@@ -102,6 +103,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         workers.shutdownNow()
         heavyWorkers.shutdownNow()
         mediaWorker.shutdownNow()
+        catalogueWorker.shutdownNow()
         mediaFiles.clear()
         rpgSessionKeys.clear()
         thumbnails.evictAll()
@@ -217,7 +219,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     @JavascriptInterface
     fun submit(id: String, command: String, requestJson: String) {
         if (!id.matches(Regex("[a-zA-Z0-9_-]{1,40}"))) return
-        val operation=if(command in setOf("transfer","trash","archiveCreate","archiveExtract","eraseBatch"))PandoraOperation(id)else null
+        val operation=if(command in setOf("transfer","trash","archiveCreate","archiveExtract","eraseBatch","moduleConvert","moduleExtract"))PandoraOperation(id)else null
         if(operation!=null){
             synchronized(jobs){
                 if(jobs.size>=3){
@@ -229,6 +231,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         }
         val queue=when{
             command=="mediaIndex"||command=="mediaIndexFull"->mediaWorker
+            command=="moduleIndex"->catalogueWorker
             operation!=null->heavyWorkers
             else->workers
         }
@@ -591,6 +594,15 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         } catch (_: Exception) { null }
     }
 
+    private fun moduleFolder(name:String):File{
+        val root=rootFiles["Armazenamento interno"]?:error("Armazenamento interno indisponível.")
+        val folder=File(root,"Documents/Pandora/"+name)
+        require(PandoraPathPolicy.isChild(root.canonicalPath,folder.canonicalPath)){"Destino inválido."}
+        return folder
+    }
+    private fun prepareModuleFolder(name:String):File=moduleFolder(name).also{
+        require(it.isDirectory||it.mkdirs()){"Não foi possível preparar Documents/Pandora/"+name}
+    }
     private fun mutationPaths(command:String,request:JSONObject):List<String>{
         fun folder(key:String)=resolve(request.getJSONArray(key))
         fun names()=selected(request).map{it.canonicalPath}
@@ -608,6 +620,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             "transfer","archiveExtract"->names()+folder("destination").canonicalPath
             "archiveCreate"->names()+File(folder("folder"),checkName(request.getString("name"))).canonicalPath
+            "moduleConvert"->listOf(resolve(request.getJSONArray("path")).canonicalPath,moduleFolder("Cópia de Conversão").canonicalPath)
+            "moduleExtract"->listOf(resolve(request.getJSONArray("path")).canonicalPath,moduleFolder("Compactados").canonicalPath)
             "trash"->names()
             "restore","erase"->trashPaths(listOf(request.getString("id")))
             "eraseBatch"->{val ids=request.getJSONArray("ids");trashPaths((0 until ids.length()).map{ids.getString(it)})}
@@ -623,6 +637,50 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     private fun executeAction(command: String, request: JSONObject): String = try {
         when (command) {
+            "moduleIndex"->PandoraModuleIndex.scan(activity,rootFiles,::registerThumbnail)
+            "moduleConvert"->{
+                val file=resolve(request.getJSONArray("path"))
+                PandoraOperation.total(1)
+                val target=PandoraModuleConversion.convert(file,prepareModuleFolder("Cópia de Conversão"),request.getString("conversion")){viewerRpg(it)}
+                PandoraOperation.next()
+                success("Convertido: "+target.name+" · Documents/Pandora/Cópia de Conversão")
+            }
+            "moduleExtract"->{
+                val source=resolve(request.getJSONArray("path"))
+                require(source.isFile&&source.extension.equals("zip",true)){"Extração interna disponível para ZIP nesta versão."}
+                val remove=request.optBoolean("trashOriginal",false)
+                val viaSaf=if(remove)saf.useSaf(source.parentFile?:error("Origem inválida."))else false
+                val dest=prepareModuleFolder("Compactados")
+                val result=PandoraZipOperations.extract(listOf(source),dest,true)
+                if(remove&&result.optBoolean("ok")){
+                    val trashResult=runCatching{trash.moveToTrash(listOf(source),if(viaSaf){f:File->saf.delete(f)}else null)}
+                    val removed=trashResult.getOrNull()?.succeeded==1
+                    result.put("message",result.optString("message")+if(removed)" Original enviado à Lixeira."else " Original mantido ou parcialmente removido; confira a Lixeira.")
+                }
+                result.toString()
+            }
+            "moduleApps"->{
+                val pm=activity.packageManager
+                val apps=JSONArray()
+                val visible=pm.getInstalledApplications(0).sortedBy{pm.getApplicationLabel(it).toString().lowercase()}
+                for(app in visible.take(3000)){
+                    val label=pm.getApplicationLabel(app).toString()
+                    val version=runCatching{pm.getPackageInfo(app.packageName,0).versionName}.getOrNull().orEmpty()
+                    apps.put(JSONObject().put("package",app.packageName).put("name",label).put("version",version)
+                        .put("system",(app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM)!=0)
+                        .put("launchable",pm.getLaunchIntentForPackage(app.packageName)!=null))
+                }
+                JSONObject().put("ok",true).put("apps",apps).toString()
+            }
+            "moduleAppOpen","moduleAppInfo"->{
+                val pkg=request.getString("package")
+                require(pkg.length<=255&&pkg.matches(Regex("[A-Za-z0-9_.]+"))){"Pacote inválido."}
+                activity.packageManager.getApplicationInfo(pkg,0)
+                val intent=if(command=="moduleAppOpen")activity.packageManager.getLaunchIntentForPackage(pkg)?:error("Aplicativo sem tela de abertura.")
+                    else Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+pkg))
+                activity.runOnUiThread{runCatching{activity.startActivity(intent)}.onFailure{Toast.makeText(activity,"Não foi possível abrir.",Toast.LENGTH_SHORT).show()}}
+                success("Abrindo aplicativo.")
+            }
             "mediaIndex" -> PandoraMediaIndex.preview(activity, rootFiles, ::registerThumbnail)
             "mediaIndexFull" -> PandoraMediaIndex.full(
                 activity, rootFiles, ::registerThumbnail,
@@ -689,7 +747,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     if(raw!=null)for(i in 0 until minOf(raw.length(),500)){
                         val candidate=runCatching{readFile(raw.getJSONArray(i))}.getOrNull()
                         if(candidate!=null&&candidate.isFile&&candidate.canRead()&&
-                            candidate.parentFile?.canonicalPath==file.parentFile?.canonicalPath&&PandoraDocumentFormats.kind(candidate.name)=="audio")paths.add(candidate)
+                            PandoraDocumentFormats.kind(candidate.name)=="audio")paths.add(candidate)
                     }
                     if(file !in paths)paths.add(0,file)
                     paths.distinct()
