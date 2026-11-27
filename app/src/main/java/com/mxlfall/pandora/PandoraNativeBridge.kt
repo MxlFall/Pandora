@@ -231,7 +231,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         }
         val queue=when{
             command=="mediaIndex"||command=="mediaIndexFull"->mediaWorker
-            command=="moduleIndex"->catalogueWorker
+            command=="moduleIndex"||command=="moduleMetadata"->catalogueWorker
             operation!=null->heavyWorkers
             else->workers
         }
@@ -509,6 +509,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 return WebResourceResponse(mime,null,ByteArrayInputStream(bytes))
             }
             val bitmap = when (file.extension.lowercase()) {
+                "pdf","cbz" -> PandoraBookCover.render(file)?:return null
                 in videoExtensions -> ThumbnailUtils.createVideoThumbnail(file, Size(192, 192), null)
                 in imageExtensions -> ThumbnailUtils.createImageThumbnail(file, Size(192, 192), null)
                 else -> return null
@@ -638,6 +639,22 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     private fun executeAction(command: String, request: JSONObject): String = try {
         when (command) {
             "moduleIndex"->PandoraModuleIndex.scan(activity,rootFiles,::registerThumbnail)
+            "moduleMetadata"->{
+                val paths=request.getJSONArray("paths")
+                require(paths.length() in 1..60){"Selecione até 60 mídias para análise."}
+                val result=JSONArray()
+                for(i in 0 until paths.length()){
+                    if(Thread.currentThread().isInterrupted)break
+                    val path=paths.getJSONArray(i)
+                    val metadata=runCatching{
+                        val file=resolve(path)
+                        require(file.isFile&&file.canRead()&&fileType(file) in setOf("audio","video"))
+                        PandoraModuleIndex.inspect(file)
+                    }.getOrNull()
+                    result.put(JSONObject().put("path",path).put("metadata",metadata?:JSONObject.NULL))
+                }
+                JSONObject().put("ok",true).put("items",result).toString()
+            }
             "moduleConvert"->{
                 val file=resolve(request.getJSONArray("path"))
                 PandoraOperation.total(1)

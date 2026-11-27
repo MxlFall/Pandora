@@ -547,3 +547,8 @@
 .module-page button,.module-shortcut{-webkit-user-select:none;user-select:none;touch-action:manipulation}
 @media(min-width:620px){.module-shortcuts{grid-template-columns:repeat(3,minmax(0,1fr))}.module-books{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:350px){.module-shortcut{grid-template-columns:24px minmax(0,1fr);padding:9px 6px}.module-shortcut .p-icon{width:23px;height:23px}.module-shortcut strong{font-size:12px}.module-shortcut small{font-size:10px}}
+
+.book-cover{position:relative}
+.book-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--card)}
+.module-tools button:disabled{opacity:.55}
+.module-thumb.file-media-thumb{width:49px;height:49px;aspect-ratio:1}

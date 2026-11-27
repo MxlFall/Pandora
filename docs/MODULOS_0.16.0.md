@@ -9,3 +9,5 @@
 - Aplicativos: pacotes locais e aplicativos instalados visíveis ao Android; abrir e detalhes do sistema. Instalação via confirmação do Android, sem instalação silenciosa; visibilidade de pacotes restrita.
 - Compactados: lista formatos do catálogo, extrai ZIP individual para Documents/Pandora/Compactados/nome-do-ZIP, opção de enviar original à lixeira só após êxito. Outros formatos: abertura externa. CBR é leitor de quadrinhos, não extrator geral.
 - Nuvem reservada. Lixeira, armazenamento e Galeria preservam mecanismos existentes, inclusive SAF. Testes físicos e revisão visual completos pendentes.
+
+- Revisão: miniaturas reais para PDF/CBZ (primeira página, limites de memória), demais capas tipográficas; análise de tags/duração ausentes em lotes explícitos de até 60 via MediaMetadataRetriever. Permissão QUERY_ALL_PACKAGES para lista local de apps, sujeita às regras de distribuição Google Play e perfil Android. Ações de módulo usam o arquivo capturado ao abrir o diálogo. Lixeira: corrigidos botões Selecionar/Esvaziar quando não há seleção; subpastas permanecem em modo de leitura.

@@ -66,6 +66,19 @@ internal object PandoraModuleIndex {
         }
         return result
     }
+    fun inspect(file:File):JSONObject{
+        val retriever=android.media.MediaMetadataRetriever()
+        try{
+            retriever.setDataSource(file.absolutePath)
+            fun value(key:Int)=retriever.extractMetadata(key).orEmpty()
+            val duration=value(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION).toLongOrNull()?.coerceAtLeast(0)?:0L
+            return JSONObject().put("duration",duration).put("videoClass",videoClass(duration))
+                .put("title",value(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE))
+                .put("artist",value(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST))
+                .put("album",value(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM))
+                .put("genre",value(android.media.MediaMetadataRetriever.METADATA_KEY_GENRE))
+        }finally{runCatching{retriever.release()}}
+    }
     fun scan(context:Context,roots:Map<String,File>,thumbnail:(File,Long,Long)->String):String{
         val catalogue=PandoraFileCatalog(context)
         val metadata=tags(context)
@@ -123,7 +136,10 @@ internal object PandoraModuleIndex {
                 }
                 if(kind=="video")row.put("duration",tag.duration).put("videoClass",videoClass(tag.duration))
                     .put("thumb",thumbnail(file,file.lastModified(),file.length()))
-                if(kind=="book")row.put("bookClass",when{ext=="pdf"->"pdf";models.any{it.viewer=="comic"}->"comic";else->"ebook"})
+                if(kind=="book"){
+                    row.put("bookClass",when{ext=="pdf"->"pdf";models.any{it.viewer=="comic"}->"comic";else->"ebook"})
+                    if(ext in setOf("pdf","cbz"))row.put("thumb",thumbnail(file,file.lastModified(),file.length()))
+                }
                 output.put(row);counts[kind]=count+1
             }
         }

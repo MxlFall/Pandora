@@ -525,6 +525,10 @@
       toast('Abra um armazenamento real para esta operação.');
       return;
     }
+    if(action==='trashselect'){command('select');return}
+    if(action==='trashall'){command('selectall');return}
+    if(action==='trashcancel'){exitSelection();return}
+    if(action==='trashempty'){if(t.path.length===1)emptyTrashDialog();return}
     const names=selectedNames(t);
     if (!names.length) return;
     if (action==='copy'||action==='cut') {
@@ -539,10 +543,6 @@
       toast(action==='copy'?'Escolha a pasta de destino.':'Escolha a pasta para mover.');
       return;
     }
-    if(action==='trashselect'){command('select');return}
-    if(action==='trashall'){command('selectall');return}
-    if(action==='trashcancel'){exitSelection();return}
-    if(action==='trashempty'){emptyTrashDialog();return}
     if (action==='delete') { deleteDialog(); return; }
     if (action==='rename') { renameDialog(); return; }
     if (action==='restore') { restoreDialog(); return; }
@@ -576,13 +576,12 @@
     if (targets.length!==names.length || targets.some(n=>!validItemName(n))) {
       renameError('Informe nomes válidos.'); return;
     }
-    const t=current();
+    const t=current(),folder=[...t.path];
     perform('rename', {
-      folder:[...t.path],
+      folder,
       changes:names.map((old,i)=>({old,name:targets[i]}))
     }, response => {
       if (!response.ok) { renameError(response.message); return; }
-      const folder=[...t.path];
       favorites=favorites.map(path=>{
         if(path.length<=folder.length||!folder.every((n,i)=>n===path[i]))return path;
         const index=names.indexOf(path[folder.length]);return index<0?path:[...folder,targets[index],...path.slice(folder.length+1)]
@@ -930,6 +929,7 @@
   $('pages').addEventListener('error', event => {
     const image=event.target;
     if (image.tagName!=='IMG') return;
+    if(image.closest('.book-cover')){image.remove();return}
     const container=image.closest('.file-media-thumb,.gallery-cover');
     if(!container) return;
     image.insertAdjacentHTML('afterend',
@@ -941,6 +941,8 @@
   // Native module catalogue: one bounded background scan, shared by all tabs.
   let moduleRows=[],moduleState='idle',moduleDirty=true,moduleRevision=0,moduleError='';
   let appRows=[],appState='idle',appError='';
+  let moduleDialogRow=null,metadataBusy=false;
+  const metadataAttempts=new Set(),metadataCacheLocal=new Map();
   const moduleOptions={
     'Música':['Todos','Músicas','Álbum','Artista','Gênero','Outros'],
     'Vídeo':['Todos','Pastas','Filmes','Episódios','Curtos','Sem duração'],
@@ -962,11 +964,38 @@
     const id='catalog'+(++counter),revision=++moduleRevision;
     callbacks.set(id,r=>{
       if(revision!==moduleRevision)return;
-      if(r.ok){moduleRows=(r.items||[]).map((row,i)=>({...row,id:i,name:row.name||row.path.at(-1),folder:row.path.slice(0,-1)}));moduleState='ready';moduleError=r.truncated?'Índice limitado: algumas pastas ou arquivos podem não aparecer.':''}
+      if(r.ok){moduleRows=(r.items||[]).map((row,i)=>({...row,...(metadataCacheLocal.get(pathKey(row.path)+'|'+row.modified)||{}),id:i,name:row.name||row.path.at(-1),folder:row.path.slice(0,-1)}));moduleState='ready';moduleError=r.truncated?'Índice limitado: algumas pastas ou arquivos podem não aparecer.':''}
       else{moduleState='failed';moduleError=r.message||'Não foi possível indexar o armazenamento.';moduleDirty=true}
       if(current()?.kind==='module')render();
     });
     try{android.submit(id,'moduleIndex','{}')}catch(e){callbacks.delete(id);moduleState='failed';moduleError='Falha na indexação.';moduleDirty=true}
+  }
+  function requestModuleMetadata(t){
+    if(metadataBusy||moduleState==='loading'){toast('Aguarde a indexação.');return}
+    const kind=t.title==='Música'?'audio':t.title==='Vídeo'?'video':null;
+    if(!kind)return;
+    const rows=moduleRows.filter(r=>r.kind===kind&&(t.moduleHidden||!r.path.some(s=>s.startsWith('.')))&&
+      (kind==='video'?!r.duration:!r.duration||!r.artist||!r.album||!r.genre)&&!metadataAttempts.has(pathKey(r.path)+'|'+r.modified)).slice(0,60);
+    if(!rows.length){toast('Nenhum metadado pendente nesta sessão.');return}
+    metadataBusy=true;
+    const id='tags'+(++counter);const expected=new Map(rows.map(r=>[pathKey(r.path),r.modified]));
+    callbacks.set(id,r=>{
+      metadataBusy=false;let done=0;
+      if(r.ok)for(const entry of r.items||[]){
+        const key=pathKey(entry.path),modified=expected.get(key);if(modified===undefined)continue;
+        const cacheKey=key+'|'+modified;metadataAttempts.add(cacheKey);
+        if(!entry.metadata)continue;
+        const row=moduleRows.find(x=>pathKey(x.path)===key&&x.modified===modified);if(!row)continue;
+        const fields={};const m=entry.metadata;
+        if(m.duration){fields.duration=m.duration;fields.videoClass=m.videoClass}
+        for(const field of ['title','artist','album','genre'])if(m[field])fields[field]=m[field];
+        Object.assign(row,fields);metadataCacheLocal.set(cacheKey,fields);done++;
+      }
+      toast(r.ok?done+' arquivo(s) com metadados analisados.':r.message||'Falha na análise.');
+      if(current()?.kind==='module')render();
+    });
+    try{android.submit(id,'moduleMetadata',JSON.stringify({paths:rows.map(r=>r.path)}));render()}
+    catch(e){callbacks.delete(id);metadataBusy=false;toast('Falha ao iniciar análise.')}
   }
   function requestApps(force=false){
     if(appState==='loading'||(!force&&appState==='ready'))return;
@@ -1020,7 +1049,7 @@
   function moduleToolbar(t){
     const options=moduleOptions[t.title]||[];
     return (options.length?'<nav class="module-filters" aria-label="Categorias">'+options.map(o=>'<button data-module-mode="'+esc(o)+'" aria-pressed="'+(moduleMode(t)===o)+'">'+esc(o)+'</button>').join('')+'</nav>':'')+
-      moduleSearchHTML(t)+'<div class="module-tools"><button data-module-refresh>'+icon('restore')+' Atualizar</button><button data-module-sort>'+icon('sort')+' Ordenar</button><button data-module-hidden aria-pressed="'+Boolean(t.moduleHidden)+'">'+icon('eye')+' Ocultos</button></div>';
+      moduleSearchHTML(t)+'<div class="module-tools"><button data-module-refresh>'+icon('restore')+' Atualizar</button>'+((t.title==='Aplicativos'&&moduleMode(t)==='Instalados')?'':'<button data-module-sort>'+icon('sort')+' Ordenar</button><button data-module-hidden aria-pressed="'+Boolean(t.moduleHidden)+'">'+icon('eye')+' Ocultos</button>')+(['Música','Vídeo'].includes(t.title)?'<button data-module-metadata '+(metadataBusy?'disabled':'')+'>'+icon('info')+(metadataBusy?' Analisando…':' Analisar metadados')+'</button>':'')+'</div>';
   }
   function moduleIcon(r){
     if(r.kind==='video'&&r.thumb)return '<span class="module-thumb file-media-thumb"><img loading="lazy" decoding="async" src="'+esc(r.thumb)+'" alt=""></span>';
@@ -1033,15 +1062,15 @@
     return '<article class="module-row"><button class="module-open" data-module-open="'+r.id+'">'+moduleIcon(r)+'<span class="module-row-label"><strong>'+esc(title)+'</strong><small>'+esc(extra)+'</small><small>'+esc(secondary)+'</small></span></button><button class="module-more" data-module-more="'+r.id+'" aria-label="Opções de '+esc(r.name)+'">'+icon('more')+'</button></article>';
   }
   function moduleBooks(rows,t){
-    return '<div class="module-books">'+rows.map(r=>'<article class="module-book"><button data-module-open="'+r.id+'"><span class="book-cover">'+icon('books')+'<strong>'+esc(r.name.replace(/\.[^.]+$/,''))+'</strong><small>'+esc(r.ext.toUpperCase())+'</small></span><span class="book-caption">'+esc(r.name)+'</span></button><button class="book-options" data-module-more="'+r.id+'" aria-label="Opções">'+icon('more')+'</button></article>').join('')+'</div>';
+    return '<div class="module-books">'+rows.map(r=>'<article class="module-book"><button data-module-open="'+r.id+'"><span class="book-cover">'+icon('books')+'<strong>'+esc(r.name.replace(/\.[^.]+$/,''))+'</strong><small>'+esc(r.ext.toUpperCase())+'</small>'+(r.thumb?'<img loading="lazy" decoding="async" src="'+esc(r.thumb)+'" alt="">':'')+'</span><span class="book-caption">'+esc(r.name)+'</span></button><button class="book-options" data-module-more="'+r.id+'" aria-label="Opções">'+icon('more')+'</button></article>').join('')+'</div>';
   }
   window.PandoraModuleHTML=function(t){
     const mode=moduleMode(t);
     if(t.title==='Conversor'&&!t.conversion)return '<div class="module-page"><h2>Conversores disponíveis</h2><p class="module-note">A cópia será salva em Documents/Pandora/Cópia de Conversão. O original será mantido.</p><div class="conversion-list">'+conversions.map(c=>'<button data-module-conversion="'+c.id+'"><span class="conversion-icon">'+icon('convert')+'</span><span><strong>'+esc(c.from)+' → '+esc(c.to)+'</strong><small>'+esc(c.note)+'</small></span>'+icon('chevron')+'</button>').join('')+'</div></div>';
-    let html='<div class="module-page">'+(t.conversion?'<button class="module-back" data-module-back>'+icon('back')+' Conversores</button><h2>'+esc(conversions.find(c=>c.id===t.conversion)?.from||'')+' → PNG/JPG</h2>':'')+moduleToolbar(t);
+    let html='<div class="module-page">'+(t.conversion?'<button class="module-back" data-module-back>'+icon('back')+' Conversores</button><h2>'+esc(conversions.find(c=>c.id===t.conversion)?.from||'')+' → '+esc(conversions.find(c=>c.id===t.conversion)?.to||'')+'</h2>':'')+moduleToolbar(t);
     if(t.title==='Aplicativos'&&mode==='Instalados'){
       const q=String(t.moduleSearch||'').toLowerCase(),rows=appRows.filter(r=>[r.name,r.package].some(x=>String(x).toLowerCase().includes(q)));
-      html+='<p class="module-note">Aplicativos visíveis ao Pandora pelo Android.</p>';
+      html+='<p class="module-note">Aplicativos instalados disponíveis neste perfil do Android.</p>';
       if(appState==='loading'||appState==='idle')return html+'<p class="empty-message">Consultando aplicativos…</p></div>';
       if(appError)return html+'<p class="empty-message">'+esc(appError)+'</p></div>';
       const visible=rows.slice(0,t.moduleLimit||80);
@@ -1070,10 +1099,12 @@
   function moduleOpen(r,t){
     if(!r)return;
     if(t.title==='Conversor'){
+      moduleDialogRow=r;
       const c=conversions.find(x=>x.id===t.conversion);if(!c)return;
       modal('Converter arquivo','<p>'+esc(r.name)+'</p><p>Salvar cópia em Documents/Pandora/Cópia de Conversão.</p><p class="note">'+esc(c.note)+'</p><button class="action" data-module-confirm-convert="'+r.id+'" data-conversion="'+c.id+'">Converter para '+esc(c.to)+'</button>');return;
     }
     if(t.title==='Compactados'){
+      moduleDialogRow=r;
       if(r.ext!=='zip'){modal('Compactado','<p>'+esc(r.name)+'</p><p>A extração interna deste formato ainda não está disponível.</p><button class="action" data-module-external="'+r.id+'">Abrir com outro aplicativo</button>');return}
       modal('Descompactar','<p>'+esc(r.name)+'</p><p>Destino: Documents/Pandora/Compactados/'+esc(r.name.replace(/\.zip$/i,''))+'</p><label class="delete-check"><input id="moduleTrashOriginal" type="checkbox"> Enviar o original à Lixeira após extrair</label><button class="action" data-module-confirm-extract="'+r.id+'">Descompactar</button>');return;
     }
@@ -1087,17 +1118,18 @@
     openInternalFile(r.name,r.type,r.folder);
   }
   function moduleOptionsDialog(r){
-    if(!r)return;
+    if(!r)return;moduleDialogRow=r;
     modal('Opções','<p>'+esc(r.name)+'</p><div class="module-dialog-actions"><button class="action" data-module-locate="'+r.id+'">'+icon('folder')+' Localizar na pasta</button><button class="action secondary" data-module-favorite="'+r.id+'">'+icon('star')+' Adicionar aos favoritos</button><button class="action secondary" data-module-external="'+r.id+'">'+icon('open')+' Abrir com</button></div>');
   }
   function moduleHandle(e){
     const t=current();if(t.kind!=='module')return;
-    const button=e.target.closest('[data-module-mode],[data-module-group],[data-module-back],[data-module-refresh],[data-module-sort],[data-module-hidden],[data-module-clear],[data-module-conversion],[data-module-open],[data-module-more],[data-module-load],[data-module-play],[data-module-app],[data-module-appinfo]');
+    const button=e.target.closest('[data-module-mode],[data-module-group],[data-module-back],[data-module-refresh],[data-module-sort],[data-module-hidden],[data-module-clear],[data-module-conversion],[data-module-open],[data-module-more],[data-module-load],[data-module-play],[data-module-app],[data-module-appinfo],[data-module-metadata]');
     if(!button)return;e.preventDefault();e.stopImmediatePropagation();
     const d=button.dataset;
     if(d.moduleMode!==undefined){t.moduleMode=d.moduleMode;t.moduleGroup=null;t.moduleLimit=80;t.moduleSearch='';render();return}
     if(d.moduleGroup!==undefined){t.moduleGroup=d.moduleGroup;t.moduleLimit=80;render();return}
     if(d.moduleBack!==undefined){if(t.conversion)t.conversion=null;else t.moduleGroup=null;t.moduleSearch='';t.moduleLimit=80;render();return}
+    if(d.moduleMetadata!==undefined){requestModuleMetadata(t);return}
     if(d.moduleRefresh!==undefined){if(t.title==='Aplicativos'&&moduleMode(t)==='Instalados')requestApps(true);else requestModuleIndex(true);render();return}
     if(d.moduleSort!==undefined){modal('Ordenar','<div class="module-dialog-actions">'+[['name','Nome'],['size','Tamanho'],['date','Modificação'],['duration','Duração']].filter(([v])=>v!=='duration'||['Música','Vídeo'].includes(t.title)).map(([v,label])=>'<button class="action secondary" data-module-sort-value="'+v+'">'+label+'</button>').join('')+'</div>');return}
     if(d.moduleHidden!==undefined){t.moduleHidden=!t.moduleHidden;t.moduleLimit=80;render();return}
@@ -1120,7 +1152,8 @@
     const d=button.dataset,t=current();
     if(d.moduleSortValue!==undefined){t.moduleSort=d.moduleSortValue;closeModal();render();return}
     const idx=Number(d.moduleConfirmConvert??d.moduleConfirmExtract??d.moduleLocate??d.moduleFavorite??d.moduleExternal);
-    const r=moduleRows[idx];if(!r){closeModal();toast('Arquivo indisponível.');return}
+    const r=moduleDialogRow;
+    if(!r||r.id!==idx){closeModal();toast('Arquivo indisponível.');return}
     if(d.moduleConfirmConvert!==undefined){if(perform('moduleConvert',{path:r.path,conversion:d.conversion},res=>{toast(res.message);render()}))closeModal();return}
     if(d.moduleConfirmExtract!==undefined){if(perform('moduleExtract',{path:r.path,trashOriginal:Boolean($('moduleTrashOriginal')?.checked)},res=>{toast(res.message);render()}))closeModal();return}
     if(d.moduleLocate!==undefined){closeModal();makeTab(r.folder.at(-1),r.folder);return}
@@ -1146,7 +1179,10 @@
   };
   const moduleMainMenu=mainMenu;
   mainMenu=function(){
-    if(current()?.kind==='module'){showMenu([['Atualizar índice','module:refresh'],['Arquivos ocultos','module:hidden'],['Ordenar','module:sort']]);return}
+    if(current()?.kind==='module'){
+      const t=current(),installed=t.title==='Aplicativos'&&moduleMode(t)==='Instalados';
+      showMenu(installed?[['Atualizar lista','module:refresh']]:[['Atualizar índice','module:refresh'],['Arquivos ocultos','module:hidden'],['Ordenar','module:sort'],...(['Música','Vídeo'].includes(t.title)?[['Analisar metadados','module:metadata']]:[])]);return
+    }
     return moduleMainMenu();
   };
   const moduleCommand=command;
@@ -1154,6 +1190,7 @@
     if(action.startsWith('module:')){
       hideMenu();const t=current();
       if(action==='module:refresh'){if(t.title==='Aplicativos'&&moduleMode(t)==='Instalados')requestApps(true);else requestModuleIndex(true);render()}
+      if(action==='module:metadata'){requestModuleMetadata(t)}
       if(action==='module:hidden'){t.moduleHidden=!t.moduleHidden;render()}
       if(action==='module:sort'){modal('Ordenar','<div class="module-dialog-actions"><button class="action secondary" data-module-sort-value="name">Nome</button><button class="action secondary" data-module-sort-value="size">Tamanho</button><button class="action secondary" data-module-sort-value="date">Modificação</button></div>')}
       return;
