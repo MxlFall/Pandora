@@ -172,6 +172,15 @@
     ? (android.mediaUrl(JSON.stringify(filePath(file.path,file.name))) || '')
     : browserPreview(file);
   window.PandoraVideoRotate = () => android.rotateVideoScreen();
+  window.PandoraVideoAutoRotate = (enabled) => android.setVideoAutoRotate(Boolean(enabled));
+  window.PandoraSaveVideoFrame = (name,png,notify) => {
+    if(working){notify('Uma operação está em andamento.');return}
+    perform('saveVideoFrame',{name,png},r=>notify(r.message||'Não foi possível salvar a captura.'));
+  };
+  window.PandoraMediaShare = (file,notify) => {
+    if(!isNativeFolder(file.path)){notify('Arquivo sem acesso nativo.');return}
+    perform('share',{folder:[...file.path],names:[file.name]},r=>{if(!r.ok)notify(r.message)});
+  };
   window.PandoraVideoResetRotation = () => android.resetVideoScreen();
   window.PandoraVideoPip = (width,height) => android.enterVideoPip(width,height);
   window.PandoraVideoSource = (file) => isNativeFolder(file.path)
