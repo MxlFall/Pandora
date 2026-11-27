@@ -702,12 +702,16 @@
       if(name)nativeArchiveList(t.path,name);
       hideMenu();return;
     }
-    if(action==='openas:text'||action==='openas:audio'||action==='openas:hex'||action==='openas:other'){
+    if(action==='openas'){
+      if(!selectedNames(current()).length)return;
+      showMenu([['Texto / código','openas:text'],['PDF','openas:pdf'],['Áudio','openas:audio'],['Quadrinhos CBZ','openas:cbz'],['Hexadecimal','openas:hex'],['Outro aplicativo','openas:other']],'Abrir como');return;
+    }
+    if(['openas:text','openas:audio','openas:pdf','openas:cbz','openas:hex','openas:other'].includes(action)){
       const t=current(),name=selectedNames(t)[0];hideMenu();if(!name)return;
       if(action==='openas:other'){perform('open',{path:t.path[0]==='Lixeira'?['Lixeira',trashIds.get(name)]:filePath(t.path,name)},r=>{if(!r.ok)toast(r.message)});return}
       openDocument(name,classifiedType(name),t.path,action.split(':')[1]);return;
     }
-    if (action==='openas' || action==='install') {
+    if (action==='install') {
       const t=current(),name=selectedNames(t)[0];
       if (!name) return;
       openInternalFile(name,classifiedType(name),t.path);

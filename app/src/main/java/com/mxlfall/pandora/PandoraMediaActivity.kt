@@ -1461,7 +1461,7 @@ class PandoraMediaActivity:ComponentActivity(){
     }
 }
 
-private class MediaZoomView(context:android.content.Context):ImageView(context){
+internal class MediaZoomView(context:android.content.Context):ImageView(context){
     private var zoom=1f;private var angle=0f;private var dx=0f;private var dy=0f
     private var flipX=1f;private var flipY=1f
     private var regionFile:File?=null

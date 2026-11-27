@@ -57,7 +57,7 @@ class PandoraDocumentActivity:ComponentActivity(){
     private lateinit var action:Button
     private lateinit var textView:TextView
     private lateinit var textScroll:ScrollView
-    private lateinit var pageImage:ImageView
+    private lateinit var pageImage:MediaZoomView
     private lateinit var audioPanel:LinearLayout
     private lateinit var audioSeek:SeekBar
     private lateinit var audioTime:TextView
@@ -69,6 +69,7 @@ class PandoraDocumentActivity:ComponentActivity(){
     private var currentText=""
     private var textSize=14f
     private var wrap=true
+    private var numberLines=false
     private var zoom=1f
     private var searching=""
     private var comicNames:List<String>?=null
@@ -115,22 +116,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         textScroll=ScrollView(this).apply{fillViewport=true;visibility=View.GONE}
         textScroll.addView(textView,FrameLayout.LayoutParams(-1,-2))
         stage.addView(textScroll,FrameLayout.LayoutParams(-1,-1))
-        pageImage=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_CENTER;visibility=View.GONE;setBackgroundColor(surface)}
-        val pageGestures=android.view.ScaleGestureDetector(this,object:android.view.ScaleGestureDetector.SimpleOnScaleGestureListener(){
-            override fun onScale(detector:android.view.ScaleGestureDetector):Boolean{
-                zoom=(zoom*detector.scaleFactor).coerceIn(1f,4f);pageImage.scaleX=zoom;pageImage.scaleY=zoom;return true
-            }
-        })
-        var startX=0f;var startY=0f;var multi=false
-        pageImage.setOnTouchListener{_,event->
-            pageGestures.onTouchEvent(event)
-            when(event.actionMasked){
-                android.view.MotionEvent.ACTION_DOWN->{startX=event.x;startY=event.y;multi=false}
-                android.view.MotionEvent.ACTION_POINTER_DOWN->multi=true
-                android.view.MotionEvent.ACTION_UP->if(!multi&&zoom<=1.01f&&abs(event.x-startX)>dp(60)&&abs(event.x-startX)>abs(event.y-startY)*1.4f)move(if(event.x<startX)1 else -1)
-            }
-            true
-        }
+        pageImage=MediaZoomView(this).apply{visibility=View.GONE;setBackgroundColor(surface)}
         stage.addView(pageImage,FrameLayout.LayoutParams(-1,-1))
         audioPanel=row(true).apply{gravity=Gravity.CENTER;setPadding(dp(20),dp(12),dp(20),dp(12));visibility=View.GONE}
         val artwork=ImageView(this).apply{setImageResource(android.R.drawable.ic_media_play);setColorFilter(accent);scaleType=ImageView.ScaleType.CENTER_INSIDE}
@@ -165,6 +151,7 @@ class PandoraDocumentActivity:ComponentActivity(){
             v.setPadding(p.left,p.top,p.right,p.bottom);insets
         }
         ViewCompat.requestApplyInsets(root)
+        if(session.kind=="hex")wrap=false
         if(session.kind=="audio")openAudio()else load()
         ui.post(tick)
     }
@@ -212,7 +199,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                         currentText=r.text;showText();textScroll.scrollTo(0,0)
                     }else{
                         textScroll.visibility=View.GONE;pageImage.visibility=View.VISIBLE;resetZoom()
-                        pageImage.setImageBitmap(r.bitmap);bitmap?.recycle();bitmap=r.bitmap
+                        pageImage.setImageBitmap(r.bitmap);pageImage.reset();bitmap?.recycle();bitmap=r.bitmap
                     }
                     status("");nav()
                 }.onFailure{status(it.message?:"Não foi possível abrir o arquivo.")}
@@ -263,10 +250,15 @@ class PandoraDocumentActivity:ComponentActivity(){
     private fun showText(){
         textView.textSize=textSize
         textView.setHorizontallyScrolling(!wrap)
-        val s=SpannableString(currentText)
+        val display=if(numberLines&&session.kind=="text")currentText.split('\n').mapIndexed{i,line->(i+1).toString().padStart(4,' ')+" │ "+line}.joinToString("\n")else currentText
+        val s=SpannableString(display)
+        if(session.kind=="text"&&file.extension.lowercase() in setOf("json","js","ts","kt","java","py","xml","html","css","lua","c","cpp","rs","go")){
+            val pattern=Regex("\\b(?:true|false|null|val|var|fun|class|return|if|else|for|while|import|def|const|let|function|public|private)\\b")
+            pattern.findAll(display).take(1200).forEach{match->s.setSpan(android.text.style.ForegroundColorSpan(if(light)0xff89551b.toInt()else 0xffe8b875.toInt()),match.range.first,match.range.last+1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)}
+        }
         if(searching.isNotEmpty()){
             var start=0;var count=0
-            while(count<500){val at=currentText.indexOf(searching,start,ignoreCase=true);if(at<0)break
+            while(count<500){val at=display.indexOf(searching,start,ignoreCase=true);if(at<0)break
                 s.setSpan(BackgroundColorSpan(0x80b59a76.toInt()),at,at+searching.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);start=at+searching.length;count++}
         }
         textView.text=s
@@ -276,7 +268,32 @@ class PandoraDocumentActivity:ComponentActivity(){
         AlertDialog.Builder(this).setTitle("Buscar nesta página").setView(input).setNegativeButton("Cancelar",null)
             .setPositiveButton("Buscar"){_,_->searching=input.text.toString();showText();if(searching.isNotEmpty()&&!currentText.contains(searching,true))toast("Não encontrado nesta página.")}.show()
     }
-    private fun resetZoom(){zoom=1f;pageImage.scaleX=1f;pageImage.scaleY=1f}
+    private fun resetZoom(){pageImage.resetZoom()}
+    private var swipePage=false
+    private var startX=0f
+    private var startY=0f
+    override fun dispatchTouchEvent(event:android.view.MotionEvent):Boolean{
+        if(::pageImage.isInitialized&&pageImage.visibility==View.VISIBLE){
+            when(event.actionMasked){
+                android.view.MotionEvent.ACTION_DOWN->{
+                    val rect=android.graphics.Rect()
+                    swipePage=!pageImage.zoomed&&pageImage.getGlobalVisibleRect(rect)&&rect.contains(event.rawX.toInt(),event.rawY.toInt())
+                    startX=event.rawX;startY=event.rawY
+                }
+                android.view.MotionEvent.ACTION_POINTER_DOWN,android.view.MotionEvent.ACTION_CANCEL->swipePage=false
+                android.view.MotionEvent.ACTION_UP->{
+                    val dx=event.rawX-startX;val dy=event.rawY-startY
+                    if(swipePage&&!pageImage.zoomed&&abs(dx)>dp(60)&&abs(dx)>abs(dy)*1.4f){
+                        swipePage=false
+                        val cancel=android.view.MotionEvent.obtain(event);cancel.action=android.view.MotionEvent.ACTION_CANCEL
+                        super.dispatchTouchEvent(cancel);cancel.recycle();move(if(dx<0)1 else -1);return true
+                    }
+                    swipePage=false
+                }
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
     private fun openAudio(){
         player?.release();player=null
         val source=file;title.text=source.name;audioName.text=source.name;audioPanel.visibility=View.VISIBLE;status("");nav()
@@ -327,6 +344,7 @@ class PandoraDocumentActivity:ComponentActivity(){
             actions["Aumentar texto"]={textSize=(textSize+2).coerceAtMost(30f);showText()}
             actions["Diminuir texto"]={textSize=(textSize-2).coerceAtLeast(10f);showText()}
             actions[if(wrap)"Desativar quebra de linha"else "Ativar quebra de linha"]={wrap=!wrap;showText()}
+            if(session.kind=="text")actions[if(numberLines)"Ocultar números de linha"else "Numerar linhas da página"]={numberLines=!numberLines;showText()}
             actions["Copiar página"]={
                 val cm=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("Pandora",currentText));toast("Página copiada.")
@@ -344,5 +362,5 @@ class PandoraDocumentActivity:ComponentActivity(){
     }
     private fun toast(value:String)=Toast.makeText(this,value,Toast.LENGTH_SHORT).show()
     override fun onStop(){player?.pause();super.onStop()}
-    override fun onDestroy(){dead=true;++generation;ui.removeCallbacksAndMessages(null);worker.shutdownNow();player?.release();player=null;pageImage.setImageDrawable(null);bitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){dead=true;++generation;ui.removeCallbacksAndMessages(null);worker.shutdownNow();player?.release();player=null;if(::pageImage.isInitialized){pageImage.setImageDrawable(null);pageImage.closeRegions()};bitmap?.recycle();super.onDestroy()}
 }
