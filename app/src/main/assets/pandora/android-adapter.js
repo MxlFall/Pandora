@@ -237,11 +237,12 @@
     android.thumbnailUrl(JSON.stringify(filePath(f.path,f.name))) || '';
   window.PandoraFilePreview = (file, tab) => {
     const apk=file.type==='app'&&file.name.toLowerCase().endsWith('.apk');
+    const book=/\.(pdf|cbz)$/i.test(file.name);
     if ((!isNativeFolder(tab.path)&&tab.path[0]!=='Lixeira') ||
-        (!['image','video'].includes(file.type)&&!apk)) return iconFor(file.type);
+        (!['image','video'].includes(file.type)&&!apk&&!book)) return iconFor(file.type);
     const src=tab.path[0]==='Lixeira'?metadataCache.get(pathKey([...tab.path,file.name]))?.thumbUrl:thumbnailFor({...file,path:tab.path});
     if (!src) return iconFor(file.type);
-    if(apk)return '<span class="file-media-thumb module-app-icon">'+icon('app')+'<img loading="lazy" decoding="async" src="'+esc(src)+'" alt=""></span>';
+    if(apk||book)return '<span class="file-media-thumb module-app-icon">'+icon(apk?'app':'books')+'<img loading="lazy" decoding="async" src="'+esc(src)+'" alt=""></span>';
     return '<span class="file-media-thumb"><img loading="lazy" decoding="async" src="' +
       esc(src)+'" alt="">'+(file.type==='video'?
       '<span class="gallery-video-badge">'+icon('play')+'</span>':'')+'</span>';

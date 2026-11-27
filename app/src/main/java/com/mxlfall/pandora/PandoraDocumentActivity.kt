@@ -91,11 +91,30 @@ class PandoraDocumentActivity:ComponentActivity(){
     private fun dp(n:Int)=(n*resources.displayMetrics.density).roundToInt()
     private fun row(vertical:Boolean=false)=LinearLayout(this).apply{orientation=if(vertical)LinearLayout.VERTICAL else LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
     private fun label(value:String,size:Float=14f)=TextView(this).apply{text=value;textSize=size;setTextColor(ink)}
+    private fun TextView.controlIcon(res:Int,withText:Boolean=true){
+        val drawable=getDrawable(res)?.mutate()?:return
+        drawable.setTint(ink);drawable.setBounds(0,0,dp(18),dp(18))
+        if(withText){setCompoundDrawablesRelative(drawable,null,null,null);compoundDrawablePadding=dp(4)}
+        else{text="";setCompoundDrawablesRelative(null,drawable,null,null)}
+    }
     private fun button(value:String,desc:String=value,click:()->Unit)=Button(this).apply{
-        text=value;contentDescription=desc;isAllCaps=false;textSize=13f;setTextColor(ink);minWidth=dp(40);minimumWidth=dp(40)
+        text=value;contentDescription=desc;isAllCaps=false;textSize=12f;setTextColor(ink);minWidth=dp(40);minimumWidth=dp(40)
         setPadding(dp(5),0,dp(5),0)
         background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x44b59a76),
             GradientDrawable().apply{setColor(card);cornerRadius=dp(6).toFloat()},null)
+        when(desc){
+            "Voltar"->controlIcon(R.drawable.mv_back,false)
+            "Propriedades"->controlIcon(R.drawable.mv_info,false)
+            "Mais opções"->controlIcon(R.drawable.mv_more,false)
+            "Faixa anterior","Anterior"->controlIcon(R.drawable.mv_previous,false)
+            "Próxima faixa","Próximo"->controlIcon(R.drawable.mv_next,false)
+            "Reproduzir"->controlIcon(R.drawable.mv_play)
+            "−10 s"->controlIcon(R.drawable.mv_rewind)
+            "+10 s"->controlIcon(R.drawable.mv_forward)
+            "Aleatório"->controlIcon(R.drawable.mv_shuffle)
+            "Repetir"->controlIcon(R.drawable.mv_repeat)
+            "Fila de reprodução","Ir para"->controlIcon(R.drawable.mv_list)
+        }
         setOnClickListener{click()}
     }
     private fun LinearLayout.addWeighted(view:View,height:Int=44){addView(view,LinearLayout.LayoutParams(0,dp(height),1f).apply{setMargins(dp(2),dp(2),dp(2),dp(2))})}
@@ -397,7 +416,9 @@ class PandoraDocumentActivity:ComponentActivity(){
                 audioTime.text=time(p.currentPosition)+" / "+time(duration)
                 if(!changingSeek)audioSeek.progress=if(duration>0)(p.currentPosition.coerceIn(0,duration)*1000/duration).toInt()else 0
                 audioSeek.isEnabled=duration>0&&p.isCurrentMediaItemSeekable
-                play.text=if(p.isPlaying)"Pausar"else "Reproduzir"
+                val playing=p.isPlaying
+                val caption=if(playing)"Pausar"else "Reproduzir"
+                if(play.text.toString()!=caption){play.text=caption;play.contentDescription=caption;play.controlIcon(if(playing)R.drawable.mv_pause else R.drawable.mv_play)}
             }
             ui.postDelayed(this,250)
         }
@@ -436,7 +457,27 @@ class PandoraDocumentActivity:ComponentActivity(){
             }
             actions["Fila de reprodução"]={audioQueue()}
         }
-        AlertDialog.Builder(this).setTitle("Opções").setItems(actions.keys.toTypedArray()){_,i->actions.values.elementAt(i).invoke()}.setNegativeButton("Voltar",null).show()
+        val labels=actions.keys.toList()
+        val adapter=object:ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,labels){
+            override fun getView(position:Int,convertView:View?,parent:android.view.ViewGroup):View{
+                val view=super.getView(position,convertView,parent) as TextView
+                val title=labels[position]
+                val res=when{
+                    title=="Propriedades"->R.drawable.mv_info
+                    title=="Compartilhar"->R.drawable.mv_share
+                    title=="Abrir com"->R.drawable.mv_open
+                    title.startsWith("Buscar")->R.drawable.mv_search
+                    title.startsWith("Copiar")->R.drawable.mv_copy
+                    title=="Restaurar zoom"->R.drawable.mv_restore
+                    title=="Velocidade"->R.drawable.mv_forward
+                    else->R.drawable.mv_list
+                }
+                view.textSize=13f;view.setTextColor(ink);view.controlIcon(res)
+                view.setPadding(dp(14),dp(5),dp(14),dp(5));view.minHeight=dp(40)
+                return view
+            }
+        }
+        AlertDialog.Builder(this).setTitle("Opções").setAdapter(adapter){_,i->actions.values.elementAt(i).invoke()}.setNegativeButton("Voltar",null).show()
     }
     private fun toast(value:String)=Toast.makeText(this,value,Toast.LENGTH_SHORT).show()
     override fun onStop(){player?.pause();super.onStop()}

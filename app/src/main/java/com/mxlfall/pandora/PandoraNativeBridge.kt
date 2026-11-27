@@ -389,6 +389,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         JSONObject().put("ok", true).put("roots", list).toString()
     } catch (t: Exception) { failureJson(t) }
 
+    private fun supportsThumbnail(file:File):Boolean=file.isFile&&file.extension.lowercase().let{it in imageExtensions||it in videoExtensions||it in setOf("apk","pdf","cbz")}
     @JavascriptInterface
     fun listDirectory(pathJson: String): String = try {
         val path = readFile(JSONArray(pathJson))
@@ -400,8 +401,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 .put(file.name).put(fileType(file))
                 .put(if(file.isFile) file.length() else 0L)
                 .put(file.lastModified())
-                .put(if (file.isFile && (file.extension.lowercase() in imageExtensions ||
-                        file.extension.lowercase() in videoExtensions))
+                .put(if (supportsThumbnail(file))
                     registerThumbnail(file) else JSONObject.NULL))
         }
         JSONObject().put("ok", true)
@@ -447,7 +447,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 .put("id", entry.id).put("name", entry.name)
                 .put("type", fileType(File(entry.storedPath)))
                 .put("size",File(entry.storedPath).length())
-                .put("thumbUrl",if(fileType(File(entry.storedPath)) in setOf("image","video"))registerThumbnail(File(entry.storedPath))else "")
+                .put("thumbUrl",if(supportsThumbnail(File(entry.storedPath)))registerThumbnail(File(entry.storedPath))else "")
                 .put("date", entry.deletedAt))
         }
         JSONObject().put("ok", true).put("entries", entries).toString()
@@ -470,10 +470,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     @JavascriptInterface
     fun thumbnailUrl(pathJson: String): String = try {
-        val file = resolve(JSONArray(pathJson))
-        require(file.isFile && file.canRead() &&
-            (file.extension.lowercase() in imageExtensions ||
-                file.extension.lowercase() in videoExtensions)) { "Miniatura não disponível." }
+        val file = readFile(JSONArray(pathJson))
+        require(file.canRead()&&supportsThumbnail(file)) { "Miniatura não disponível." }
         registerThumbnail(file)
     } catch (_: Exception) { "" }
 
