@@ -73,7 +73,6 @@ class PandoraMediaActivity:ComponentActivity(){
     private lateinit var forward:Button
     private lateinit var elapsed:TextView
     private lateinit var duration:TextView
-    private lateinit var fullscreen:Button
     private lateinit var feedback:TextView
     private lateinit var orientationButton:Button
     private lateinit var animationButton:Button
@@ -95,7 +94,6 @@ class PandoraMediaActivity:ComponentActivity(){
     private var stopAt=0L
     private var subtitlePath:String?=null
     private var subtitleUri:Uri?=null
-    private var captured:Bitmap?=null
     private val stopTimer=Runnable{
         stopAt=0L
         player?.pause()
@@ -104,16 +102,6 @@ class PandoraMediaActivity:ComponentActivity(){
     }
     private val subtitlePicker=registerForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         if(uri!=null&&player!=null&&isVideo)attachSubtitle(uri)
-    }
-    private val frameSaver=registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")){uri->
-        val bitmap=captured;captured=null
-        if(uri!=null&&bitmap!=null){
-            executor.execute{
-                val success=runCatching{contentResolver.openOutputStream(uri)?.use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}==true}.getOrDefault(false)
-                bitmap.recycle()
-                runOnUiThread{if(!dead)Toast.makeText(this,if(success)"Quadro salvo." else "Não foi possível salvar o quadro.",Toast.LENGTH_SHORT).show()}
-            }
-        }else bitmap?.recycle()
     }
     private var verticalGesture=false
     private var verticalBrightness=false
@@ -1119,7 +1107,7 @@ class PandoraMediaActivity:ComponentActivity(){
                 autoNext=v;if(v){repeatVideo=false;repeatBox?.isChecked=false};repeatBox?.isEnabled=!v;persistPlayback()
             }
             repeatBox=check(improvements,"Reproduzir em ciclo",repeatVideo){v->repeatVideo=v&&!autoNext;persistPlayback()}
-            repeatBox.isEnabled=!autoNext
+            repeatBox?.isEnabled=!autoNext
             check(improvements,"Reproduzir vídeo automaticamente",autoStart){autoStart=it;persistPlayback()}
             check(improvements,"Lembrar posição da última reprodução do vídeo",rememberPosition){rememberPosition=it;persistPlayback()}
             check(improvements,"Habilitar rotação automática",autoRotateVideo){autoRotateVideo=it;persistPlayback();requestedOrientation=if(it)ActivityInfo.SCREEN_ORIENTATION_SENSOR else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED}
@@ -1244,7 +1232,7 @@ class PandoraMediaActivity:ComponentActivity(){
         if(::image.isInitialized&&!animationPaused)(image.drawable as? Animatable)?.start()
     }
     override fun onDestroy(){
-        dead=true;++generation;captured?.recycle();captured=null;ui.removeCallbacksAndMessages(null);executor.shutdownNow();previewWorker.shutdownNow();previewCache.evictAll()
+        dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow();previewWorker.shutdownNow();previewCache.evictAll()
         if(::video.isInitialized)releasePlayer()
         if(::image.isInitialized)clearImage()
         super.onDestroy()
