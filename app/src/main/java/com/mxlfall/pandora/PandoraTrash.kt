@@ -26,11 +26,11 @@ internal class PandoraTrash(context: Context) {
     private val root = File(context.getExternalFilesDir(null) ?: context.filesDir, "pandora-trash")
     private val index = File(context.filesDir, "pandora-trash-index.json")
 
-    @Synchronized
-    fun list(): List<TrashEntry> {
-        if (!index.exists()) return emptyList()
+    companion object {private val indexLock=Any()}
+    fun list(): List<TrashEntry> = synchronized(indexLock){
+        if (!index.exists()) return@synchronized emptyList()
         val json = JSONArray(index.readText())
-        return (0 until json.length()).map { i ->
+        (0 until json.length()).map { i ->
             val item = json.getJSONObject(i)
             TrashEntry(
                 item.getString("id"),
@@ -42,7 +42,6 @@ internal class PandoraTrash(context: Context) {
         }.sortedByDescending { it.deletedAt }
     }
 
-    @Synchronized
     fun moveToTrash(files: List<File>,deleteViaSaf:((File)->Boolean)?=null): TrashReport {
         var done = 0
         val errors = mutableListOf<String>()
@@ -64,7 +63,7 @@ internal class PandoraTrash(context: Context) {
                 try {
                     val moved = deleteViaSaf==null&&source.renameTo(stored)
                     val record = TrashEntry(id, source.name, original, stored.absolutePath, System.currentTimeMillis())
-                    if(moved)writeIndex(list()+record)
+                    if(moved)synchronized(indexLock){writeIndex(list()+record)}
                     val sourceWasRemoved = if (moved) true else {
                         val operation=PandoraOperation.current.get()
                         val previousDone=operation?.done?:0
@@ -75,7 +74,7 @@ internal class PandoraTrash(context: Context) {
                             copy.errors.firstOrNull() ?: "Não foi possível copiar para a lixeira."
                         }
                         // Register a verified copy before any deletion, including SAF.
-                        writeIndex(list()+record)
+                        synchronized(indexLock){writeIndex(list()+record)}
                         if(deleteViaSaf!=null)deleteViaSaf(source)else source.deleteRecursively()
                     }
                     if (sourceWasRemoved) done++
@@ -97,7 +96,6 @@ internal class PandoraTrash(context: Context) {
         return TrashReport(done, errors)
     }
 
-    @Synchronized
     fun restore(entry: TrashEntry,copyViaSaf:((File,File)->Unit)?=null): String {
         require(list().any { it.id == entry.id }) { "Item não está mais registrado na lixeira." }
         val source = File(entry.storedPath)
@@ -117,19 +115,18 @@ internal class PandoraTrash(context: Context) {
                 "O item foi restaurado, mas a cópia da lixeira não pôde ser removida."
             }
         }
-        writeIndex(list().filterNot { it.id == entry.id })
+        synchronized(indexLock){writeIndex(list().filterNot { it.id == entry.id })}
         File(root, entry.id).delete()
         return "Restaurado: " + entry.name
     }
 
-    @Synchronized
     fun eraseForever(entry: TrashEntry): String {
         require(list().any { it.id == entry.id }) { "Item já não consta na lixeira." }
         val file = File(entry.storedPath)
         require(!file.exists() || file.deleteRecursively()) {
             "Não foi possível apagar definitivamente todo o conteúdo."
         }
-        writeIndex(list().filterNot { it.id == entry.id })
+        synchronized(indexLock){writeIndex(list().filterNot { it.id == entry.id })}
         File(root, entry.id).delete()
         return "Excluído definitivamente: " + entry.name
     }

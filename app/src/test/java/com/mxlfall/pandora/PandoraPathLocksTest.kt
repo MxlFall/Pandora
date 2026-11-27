@@ -1,17 +1,20 @@
 package com.mxlfall.pandora
 import org.junit.Assert.*
 import org.junit.Test
+import java.util.concurrent.Executors
 class PandoraPathLocksTest {
-    @Test fun overlappingPathsRejectedAndDisjointAllowed(){
+    @Test fun siblingsAllowedConflictsRejected(){
         val locks=PandoraPathLocks()
-        locks.withPaths(listOf("/sd/a")){
-            assertEquals(7,locks.withPaths(listOf("/sd/ab")){7})
-            try{locks.withPaths(listOf("/sd/a/b")){fail("overlap accepted")};fail("expected conflict")}
-            catch(_:IllegalArgumentException){}
-            try{locks.withPaths(listOf("/sd")){fail("ancestor accepted")};fail("expected conflict")}
-            catch(_:IllegalArgumentException){}
-        }
-        assertEquals(3,locks.withPaths(listOf("/sd/a/b")){3})
+        val worker=Executors.newSingleThreadExecutor()
+        try{
+            locks.withPaths(listOf("/sd/a")){
+                assertEquals(7,worker.submit<Int>{locks.withPaths(listOf("/sd/ab")){7}}.get())
+                assertTrue(worker.submit<Boolean>{runCatching{locks.withPaths(listOf("/sd/a/b")){}}.isFailure}.get())
+                assertTrue(worker.submit<Boolean>{runCatching{locks.withPaths(listOf("/sd")){}}.isFailure}.get())
+                locks.withPaths(listOf("/sd/a")){assertTrue(worker.submit<Boolean>{runCatching{locks.withPaths(listOf("/sd/a")){}}.isFailure}.get())}
+            }
+            assertEquals(3,worker.submit<Int>{locks.withPaths(listOf("/sd/a/b")){3}}.get())
+        }finally{worker.shutdownNow()}
     }
     @Test fun releasesOnFailure(){
         val locks=PandoraPathLocks()

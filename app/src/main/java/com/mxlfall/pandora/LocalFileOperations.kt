@@ -37,17 +37,13 @@ internal object LocalFileOperations {
                     ?: error("Nome já existente no destino; item ignorado.")
                 require(source.canonicalPath!=target.canonicalPath){"Origem e destino coincidem."}
                 PandoraOperation.check()
-                if (move && source.isDirectory && source.renameTo(target)) {
-                    // Same-volume rename is atomic and does not touch file contents.
-                    complete++
-                    continue
-                }
-                copyChecked(source, target, 0)
-                // Once a verified copy is committed, finish this item's move before honoring cancel.
-                if (move && !source.deleteRecursively()) {
-                    errors.add(source.name + ": cópia verificada, mas a origem não foi totalmente removida.")
-                } else {
-                    complete++
+                PandoraFileTasks.locks.withPaths(listOf(target.canonicalPath)){
+                    require(!target.exists()){"O destino passou a existir."}
+                    copyChecked(source, target, 0)
+                    // Once a verified copy is committed, finish the move before honoring cancel.
+                    if (move && !source.deleteRecursively()) {
+                        errors.add(source.name + ": cópia verificada, mas a origem não foi totalmente removida.")
+                    } else complete++
                 }
             } catch (e: Exception) {
                 errors.add(source.name + ": " + (e.message ?: "erro ao transferir"))
@@ -113,7 +109,7 @@ internal object LocalFileOperations {
                 }
                 PandoraOperation.check()
                 check(!target.exists()) { "O destino passou a existir durante a operação." }
-                check(temp.renameTo(target)) { "Não foi possível finalizar a cópia." }
+                java.nio.file.Files.move(temp.toPath(),target.toPath())
             } finally {
                 // Não apaga target; apaga somente arquivo temporário conhecido.
                 if (temp.exists()) temp.delete()

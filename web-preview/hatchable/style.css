@@ -550,3 +550,34 @@
 .home-shortcuts{grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:var(--home-tile-height,60px)}
 .home-shortcuts .shortcut{aspect-ratio:auto;height:100%;min-height:0;justify-content:center;text-align:center}
 .home-shortcuts .shortcut span{max-width:100%;text-align:center}
+
+/* Keep selection on the icon, not on the row or its text. */
+.file-grid.list-view{display:flex;flex-direction:column;align-items:stretch}
+.file-grid.list-view .file-item{width:100%;max-width:none;align-self:stretch;box-sizing:border-box;text-align:left}
+.file-grid .file-preview-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:0;max-width:100%}
+.file-grid .file-preview-wrap .file-media-thumb,.file-grid .file-preview-wrap .file-icon{position:relative}
+.file-grid .file-preview-wrap .selection-check{position:absolute!important;left:auto!important;right:0!important;top:0!important;bottom:auto!important;z-index:3;padding:1px;border-radius:3px;background:var(--card);line-height:0}
+.file-grid .file-preview-wrap .gallery-video-badge{position:absolute;bottom:2px;right:2px;top:auto;left:auto}
+.file-grid.list-view .file-label{flex:1;min-width:0;width:0}
+.file-grid .file-preview-wrap .file-media-thumb{width:var(--preview-width,80px);max-width:100%}
+.file-grid.size-small .file-preview-wrap .file-media-thumb{--preview-width:58px}
+.file-grid.size-large .file-preview-wrap .file-media-thumb{--preview-width:98px}
+.file-grid.list-view .file-preview-wrap .file-media-thumb,.file-grid.compact-view .file-preview-wrap .file-media-thumb{width:40px}
+.file-grid.list-view.size-large .file-preview-wrap .file-media-thumb{width:54px}
+html,body,body *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}
+input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),textarea,[contenteditable=true]{-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important}
+#nativeOperationOverlay{display:flex;align-items:center;justify-content:center;padding:12px;overflow:hidden;box-sizing:border-box}
+.native-operation{width:100%;max-width:410px;min-width:0;max-height:calc(100% - 12px);overflow:auto;box-sizing:border-box;padding:14px}
+.native-operation h3{font-size:15px;margin-bottom:9px}
+.native-operation .op-route,.native-operation .op-name,.native-operation .op-item-text,.native-operation .op-total-text{max-width:100%;min-width:0;overflow-wrap:anywhere;word-break:break-word}
+.native-operation .op-name{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.native-operation .op-buttons{flex-wrap:wrap;gap:5px}
+.native-operation .op-buttons button{font-size:12px;min-width:0;padding:8px}
+.native-operation progress{min-width:0;max-width:100%}
+.op-badge{max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.settings-storage-button{display:flex;align-items:center;gap:8px;text-align:left;width:100%;margin-bottom:10px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink);font:12px Arial,sans-serif;padding:10px}
+.settings-storage-button .p-icon{width:18px;height:18px}
+.module-hidden-mark{opacity:.58}
+.module-rule-row{display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid var(--line);min-width:0}
+.module-rule-row>span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:11px}
+.module-rule-row button{flex:none;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:5px;padding:6px}

@@ -88,8 +88,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
     private val workers = Executors.newSingleThreadExecutor()
-    private val heavyWorkers = Executors.newFixedThreadPool(3)
-    private val pathLocks = PandoraPathLocks()
+    private val pathLocks = PandoraFileTasks.locks
     // Large gallery indexing must never block real file operations or opening.
     private val mediaWorker = Executors.newSingleThreadExecutor()
     private val catalogueWorker=Executors.newSingleThreadExecutor()
@@ -108,9 +107,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     internal fun close() {
         responder = null
-        jobs.values.forEach{it.cancel()}
+        // Process-owned file tasks are independent of this WebView.
         workers.shutdownNow()
-        heavyWorkers.shutdownNow()
         mediaWorker.shutdownNow()
         catalogueWorker.shutdownNow()
         mediaFiles.clear()
@@ -221,33 +219,48 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: ""
     }.getOrDefault("")
 
-    private val jobs=ConcurrentHashMap<String,PandoraOperation>()
-    @JavascriptInterface fun operationStatus(id:String):String=jobs[id]?.json()?:"{}"
-    @JavascriptInterface fun cancelOperation(id:String){jobs[id]?.cancel()}
-    @JavascriptInterface fun resolveDuplicate(id:String,choice:String){jobs[id]?.reply(choice)}
+    @JavascriptInterface fun operationStatus(id:String):String=PandoraFileTasks.get(id)?.json()?:"{}"
+    @JavascriptInterface fun cancelOperation(id:String){PandoraFileTasks.get(id)?.cancel()}
+    @JavascriptInterface fun resolveDuplicate(id:String,choice:String){PandoraFileTasks.get(id)?.reply(choice)}
+    @JavascriptInterface fun operationList():String=PandoraFileTasks.snapshot()
+    @JavascriptInterface fun acknowledgeOperation(id:String){PandoraFileTasks.acknowledge(id)}
     @JavascriptInterface
     fun submit(id: String, command: String, requestJson: String) {
         if (!id.matches(Regex("[a-zA-Z0-9_-]{1,40}"))) return
-        val operation=if(command in setOf("transfer","trash","archiveCreate","archiveExtract","eraseBatch","moduleConvert","moduleExtract"))PandoraOperation(id)else null
-        if(operation!=null){
-            synchronized(jobs){
-                if(jobs.size>=3){
-                    activity.runOnUiThread{responder?.invoke(id,failureJson(IllegalStateException("Limite de 3 operações em andamento.")))}
-                    return
-                }
-                jobs[id]=operation
+        val heavy=command in setOf("transfer","trash","archiveCreate","archiveExtract","eraseBatch","moduleConvert","moduleExtract","restore","erase")
+        if(heavy){
+            val request=try{JSONObject(requestJson)}catch(e:Exception){
+                activity.runOnUiThread{responder?.invoke(id,failureJson(e))};return
             }
+            val task=PandoraFileTasks.register(id,command,request)
+            if(task==null){
+                activity.runOnUiThread{responder?.invoke(id,failureJson(IllegalStateException("Limite de 3 operações em andamento.")))};return
+            }
+            activity.runOnUiThread{
+                try{
+                    // Start while the UI is visible; if Android refuses, do not begin writing.
+                    androidx.core.content.ContextCompat.startForegroundService(activity.applicationContext,Intent(activity.applicationContext,PandoraFileTaskService::class.java))
+                    PandoraFileTasks.workers.execute{
+                        PandoraOperation.current.set(task.operation)
+                        val answer=try{task.operation.check();action(command,requestJson)}catch(e:Exception){failureJson(e)}finally{PandoraOperation.current.remove()}
+                        PandoraFileTasks.finish(id,answer)
+                        activity.runOnUiThread{responder?.invoke(id,answer)}
+                    }
+                }catch(e:Exception){
+                    val answer=failureJson(IllegalStateException("Não foi possível iniciar operação em segundo plano.",e))
+                    PandoraFileTasks.finish(id,answer);responder?.invoke(id,answer)
+                }
+            }
+            return
         }
         val queue=when{
             command=="mediaIndex"||command=="mediaIndexFull"->mediaWorker
             command=="moduleIndex"||command=="moduleMetadata"->catalogueWorker
-            operation!=null->heavyWorkers
             else->workers
         }
-        queue.execute {
-            if(operation!=null)PandoraOperation.current.set(operation)
-            val answer=try{operation?.check();action(command,requestJson)}catch(e:Exception){failureJson(e)}finally{PandoraOperation.current.remove();jobs.remove(id)}
-            activity.runOnUiThread { responder?.invoke(id, answer) }
+        queue.execute{
+            val answer=action(command,requestJson)
+            activity.runOnUiThread{responder?.invoke(id,answer)}
         }
     }
     private val trash by lazy { PandoraTrash(activity) }
@@ -662,7 +675,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     listOf("old","name").map{File(parent,checkName(change.getString(it))).canonicalPath}
                 }
             }
-            "transfer","archiveExtract"->names()+folder("destination").canonicalPath
+            "transfer"->{
+                val sources=selected(request);val destination=folder("destination")
+                sources.map{it.canonicalPath}+sources.map{File(destination,it.name).canonicalPath}
+            }
+            "archiveExtract"->names()+folder("destination").canonicalPath
             "archiveCreate"->names()+File(folder("folder"),checkName(request.getString("name"))).canonicalPath
             "moduleConvert"->listOf(resolve(request.getJSONArray("path")).canonicalPath,moduleFolder("Cópia de Conversão").canonicalPath)
             "moduleExtract"->listOf(resolve(request.getJSONArray("path")).canonicalPath,moduleFolder("Compactados").canonicalPath)

@@ -231,7 +231,9 @@ internal class PandoraSafStorage(private val context:Context,private val removab
                 require(!source.isDirectory||!PandoraSafPaths.covers(source,destination)){"Não é permitido copiar uma pasta para dentro dela mesma."}
                 if(parent!=null){
                     val name=targetName(source,parent)?:error("Nome existente; item ignorado.")
-                    copyUnique(source,parent,name)
+                    PandoraFileTasks.locks.withPaths(listOf(File(destination,name).canonicalPath)){
+                        copyUnique(source,parent,name)
+                    }
                 }else{
                     val operation=PandoraOperation.current.get()
                     val oldDone=operation?.done?:0;val oldTotal=operation?.total?:0
