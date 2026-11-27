@@ -85,6 +85,13 @@ class PandoraMediaActivity:ComponentActivity(){
     private var locked=false
     private var imageBackground="auto"
     private var pixelZoom=false
+    private var imageDeepZoom=false
+    private var videoDeepZoom=false
+    private var autoStart=false
+    private var repeatVideo=false
+    private var autoRotateVideo=false
+    private var advancePlayback=false
+    private var videoAngle=0f
     private var stopAt=0L
     private var subtitlePath:String?=null
     private var subtitleUri:Uri?=null
@@ -202,7 +209,12 @@ class PandoraMediaActivity:ComponentActivity(){
         super.onCreate(state)
         autoNext=playbackPrefs.getBoolean("autoNext",false)
         rememberPosition=playbackPrefs.getBoolean("remember",true)
-        imageBackground=playbackPrefs.getString("imageBackground","auto")?:"auto"
+        imageBackground=playbackPrefs.getString("imageBackground","theme")?:"theme"
+        imageDeepZoom=playbackPrefs.getBoolean("imageDeepZoom",false)
+        videoDeepZoom=playbackPrefs.getBoolean("videoDeepZoom",false)
+        autoStart=playbackPrefs.getBoolean("autoStart",false)
+        repeatVideo=playbackPrefs.getBoolean("repeatVideo",false)&&!autoNext
+        autoRotateVideo=playbackPrefs.getBoolean("autoRotateVideo",false)
         pixelZoom=playbackPrefs.getBoolean("pixelZoom",false)
         volumeControlStream=android.media.AudioManager.STREAM_MUSIC
         val value=PandoraMediaSessions.take(intent.getStringExtra("session").orEmpty())
@@ -214,7 +226,7 @@ class PandoraMediaActivity:ComponentActivity(){
         WindowCompat.setDecorFitsSystemWindows(window,false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         stage=FrameLayout(this).apply{setBackgroundColor(Color.BLACK)}
-        image=MediaZoomView(this).apply{visibility=View.GONE;forcePixels=pixelZoom;onTap={setChrome(!chrome)}}
+        image=MediaZoomView(this).apply{visibility=View.GONE;forcePixels=pixelZoom;deepZoom=imageDeepZoom;onTap={setChrome(!chrome)}}
         neighbor=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_CENTER;setBackgroundColor(Color.BLACK);visibility=View.GONE}
         stage.addView(neighbor,FrameLayout.LayoutParams(-1,-1))
         stage.addView(image,FrameLayout.LayoutParams(-1,-1))
@@ -237,7 +249,7 @@ class PandoraMediaActivity:ComponentActivity(){
             }
             override fun onScale(d:ScaleGestureDetector):Boolean{
                 val old=videoZoom
-                videoZoom=(old*d.scaleFactor).coerceIn(1f,5f)
+                videoZoom=(old*d.scaleFactor).coerceIn(1f,if(videoDeepZoom)32f else 5f)
                 val ratio=videoZoom/old
                 val fx=d.focusX-stage.width/2f;val fy=d.focusY-stage.height/2f
                 videoX=(videoX-fx)*ratio+fx;videoY=(videoY-fy)*ratio+fy
@@ -301,8 +313,8 @@ class PandoraMediaActivity:ComponentActivity(){
         count=label("",11f).apply{setTextColor(0xffb6a996.toInt());setShadowLayer(3f,0f,1f,Color.BLACK)}
         titles.addView(titleText);titles.addView(count)
         header.addView(titles,LinearLayout.LayoutParams(0,dp(48),1f))
-        fullscreen=iconButton(R.drawable.mv_fullscreen,"Tela inteira"){setChrome(false)};header.addView(fullscreen,LinearLayout.LayoutParams(dp(44),dp(48)))
-        orientationButton=iconButton(R.drawable.mv_rotate,"Alternar retrato e paisagem"){rotateScreen()}
+        trash=iconButton(R.drawable.mv_trash,"Apagar"){confirmTrash()};header.addView(trash,LinearLayout.LayoutParams(dp(44),dp(48)))
+        orientationButton=iconButton(R.drawable.mv_rotate,"Girar mídia"){showRotation()}
         header.addView(orientationButton,LinearLayout.LayoutParams(dp(44),dp(48)))
         info=iconButton(R.drawable.mv_info,"Propriedades"){showInfo()};header.addView(info,LinearLayout.LayoutParams(dp(44),dp(48)))
         menu=iconButton(R.drawable.mv_more,"Mais opções"){showMenu()};header.addView(menu,LinearLayout.LayoutParams(dp(44),dp(48)))
@@ -336,15 +348,16 @@ class PandoraMediaActivity:ComponentActivity(){
         rewind=iconButton(R.drawable.mv_rewind,"Retroceder 10 segundos"){seekBy(-10000)}
         play=iconButton(R.drawable.mv_play,"Reproduzir ou pausar"){togglePlayback()}
         forward=iconButton(R.drawable.mv_forward,"Avançar 10 segundos"){seekBy(10000)}
+        playback.addView(iconButton(R.drawable.mv_window,"Janela pequena"){enterPip()},LinearLayout.LayoutParams(0,dp(44),1f))
         playback.addView(rewind,LinearLayout.LayoutParams(0,dp(44),1f))
         playback.addView(play,LinearLayout.LayoutParams(0,dp(44),1f))
         playback.addView(forward,LinearLayout.LayoutParams(0,dp(44),1f))
+        playback.addView(iconButton(R.drawable.mv_image,"Captura de quadro"){captureFrame()},LinearLayout.LayoutParams(0,dp(44),1f))
         transport.addView(playback);controls.addView(transport)
         footer=row(true).apply{setPadding(dp(5),0,dp(5),0)}
         prev=iconButton(R.drawable.mv_previous,"Mídia anterior"){move(-1)}
         next=iconButton(R.drawable.mv_next,"Próxima mídia"){move(1)}
         queue=iconButton(R.drawable.mv_list,"Lista de imagens e vídeos"){showQueue()}
-        trash=iconButton(R.drawable.mv_trash,"Mover para a lixeira"){confirmTrash()}
         // Navigation is handled by swipes and the thumbnail strip.
         // The full queue remains available in More, not on the lower bar.
         animationButton=button("Pausar animação","Pausar ou reproduzir imagem animada"){toggleAnimation()}
@@ -356,7 +369,6 @@ class PandoraMediaActivity:ComponentActivity(){
         thumbnails=row(true).apply{gravity=Gravity.CENTER;setPadding(dp(4),dp(2),dp(4),dp(2))}
         thumbScroll.addView(thumbnails,android.widget.FrameLayout.LayoutParams(-2,-1))
         footer.addView(thumbScroll,LinearLayout.LayoutParams(0,dp(49),1f))
-        footer.addView(trash,LinearLayout.LayoutParams(dp(44),dp(49)))
         controls.addView(footer)
         stage.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
         unlock=iconButton(R.drawable.mv_lock,"Desbloquear controles"){setLocked(false)}
@@ -393,7 +405,7 @@ class PandoraMediaActivity:ComponentActivity(){
     private fun releasePlayer(){
         ui.removeCallbacks(autoHide);pendingSeek=null;draggingSeek=false
         savePosition()
-        video.player=null;player?.release();player=null;resetVideoZoom()
+        video.player=null;player?.release();player=null;videoAngle=0f;resetVideoZoom()
     }
     private fun clearImage(){
         (image.drawable as? Animatable)?.stop();image.setImageDrawable(null);image.reset()
@@ -413,6 +425,7 @@ class PandoraMediaActivity:ComponentActivity(){
         feedback.visibility=View.GONE
         animationButton.visibility=View.GONE;animationPaused=false
         file=null;isVideo=false;needsKey=false;busy=false
+        requestedOrientation=if(isVideoPath(target)&&autoRotateVideo)ActivityInfo.SCREEN_ORIENTATION_SENSOR else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         resetPageDrag();setChrome(chrome);updateNav();renderThumbnails();setStatus("")
         ui.postDelayed(loadingNotice,350)
         val path=paths[index]
@@ -499,7 +512,7 @@ class PandoraMediaActivity:ComponentActivity(){
                         savePosition()
                         if(autoNext&&!locked&&!pip&&p.repeatMode!=Player.REPEAT_MODE_ONE){
                             val target=(index+1..paths.lastIndex).firstOrNull{isVideoPath(paths[it])}
-                            if(target!=null){selectIndex(target);return}
+                            if(target!=null){advancePlayback=true;selectIndex(target);return}
                         }
                         setChrome(true)
                     }
@@ -515,7 +528,8 @@ class PandoraMediaActivity:ComponentActivity(){
             })
             val resume=if(rememberPosition)playbackPrefs.getLong(positionKey(f),0L)else 0L
             p.setMediaItem(videoItem(f),resume.coerceAtLeast(0L))
-            p.prepare();p.playWhenReady=true;updateTransport()
+            p.repeatMode=if(repeatVideo&&!autoNext)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            p.prepare();p.playWhenReady=autoStart||advancePlayback;advancePlayback=false;updateTransport()
         }catch(e:Exception){loadingPreview.visibility=View.GONE;releasePlayer();setStatus(e.message?:"Reprodução indisponível.",true)}
     }
     private fun themeImageColor()=if(lightTheme)0xffe9dfd1.toInt() else 0xffb59a76.toInt()
@@ -527,14 +541,17 @@ class PandoraMediaActivity:ComponentActivity(){
             "white"->ColorDrawable(Color.WHITE)
             "black"->ColorDrawable(Color.BLACK)
             "theme"->ColorDrawable(themeImageColor())
+            "gray25"->ColorDrawable(0xff404040.toInt())
+            "gray50"->ColorDrawable(0xff808080.toInt())
+            "gray75"->ColorDrawable(0xffbfbfbf.toInt())
             "checker"->CheckerBackground(dp(12))
             else->if(alpha)CheckerBackground(dp(12))else ColorDrawable(themeImageColor())
         }
         stage.background=bg
     }
     private fun showBackground(){
-        val keys=listOf("auto","checker","theme","white","black")
-        choose("Fundo da imagem",listOf("Automático","Quadriculado","Cor do tema","Branco","Preto"),keys.indexOf(imageBackground)){i->
+        val keys=listOf("theme","gray25","gray50","gray75","checker","black","white")
+        choose("Fundo da imagem",listOf("Tema atual","Cinza 25%","Cinza 50%","Cinza 75%","Quadriculado","Preto","Branco"),keys.indexOf(imageBackground)){i->
             imageBackground=keys[i];playbackPrefs.edit().putString("imageBackground",imageBackground).apply();applyImageBackground()
         }
     }
@@ -623,16 +640,29 @@ class PandoraMediaActivity:ComponentActivity(){
     }
     private fun captureFrame(){
         val surface=video.videoSurfaceView as? TextureView
-        if(surface==null||!surface.isAvailable||player?.playbackState!=Player.STATE_READY){
+        val p=player
+        if(surface==null||!surface.isAvailable||p==null||p.playbackState!=Player.STATE_READY){
             Toast.makeText(this,"Quadro ainda indisponível.",Toast.LENGTH_SHORT).show();return
         }
-        val bitmap=runCatching{
-            val ratio=min(1f,1920f/max(surface.width,surface.height).coerceAtLeast(1))
-            surface.getBitmap(max(1,(surface.width*ratio).toInt()),max(1,(surface.height*ratio).toInt()))
-        }.getOrNull()
+        val size=p.videoSize
+        if(size.width<=0||size.height<=0){Toast.makeText(this,"Resolução indisponível.",Toast.LENGTH_SHORT).show();return}
+        val bitmap=try{surface.getBitmap(size.width,size.height)}catch(_:Exception){null}catch(_:OutOfMemoryError){null}
         if(bitmap==null){Toast.makeText(this,"Não foi possível capturar o quadro.",Toast.LENGTH_SHORT).show();return}
-        captured?.recycle();captured=bitmap
-        frameSaver.launch((file?.nameWithoutExtension?:"video")+"_"+(player?.currentPosition?:0L)+"ms.png")
+        val name="Quadro_"+System.currentTimeMillis()+"_"+UUID.randomUUID().toString().take(8)+".png"
+        executor.execute{
+            val result=runCatching{
+                val docs=android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS)
+                val folder=File(docs,"Pandora/Capturas de vídeo")
+                check(folder.isDirectory||folder.mkdirs()){"Sem acesso à pasta de capturas."}
+                val target=File(folder,name)
+                check(target.createNewFile()){"A captura já existe."}
+                try{target.outputStream().use{check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)){"Falha ao salvar PNG."}}}
+                catch(e:Exception){target.delete();throw e}
+                android.media.MediaScannerConnection.scanFile(this,arrayOf(target.absolutePath),arrayOf("image/png"),null)
+            }
+            bitmap.recycle()
+            runOnUiThread{if(!dead)Toast.makeText(this,if(result.isSuccess)"Captura salva em Documents/Pandora/Capturas de vídeo." else result.exceptionOrNull()?.message?:"Falha ao salvar.",Toast.LENGTH_LONG).show()}
+        }
     }
     private fun showTimer(){
         val minutes=listOf(0,5,10,15,30,60,120)
@@ -751,13 +781,20 @@ class PandoraMediaActivity:ComponentActivity(){
         val w=stage.width.toFloat();val h=stage.height.toFloat()
         if(w<=0||h<=0)return
         val size=player?.videoSize
-        var rw=w;var rh=h
+        val turned=videoAngle%180f!=0f
+        val boxW=if(turned)h else w;val boxH=if(turned)w else h
+        val lp=video.layoutParams as FrameLayout.LayoutParams
+        val width=boxW.toInt();val height=boxH.toInt()
+        if(lp.width!=width||lp.height!=height||lp.gravity!=Gravity.CENTER){lp.width=width;lp.height=height;lp.gravity=Gravity.CENTER;video.layoutParams=lp}
+        video.rotation=videoAngle
+        var rw=boxW;var rh=boxH
         if(size!=null&&size.width>0&&size.height>0&&videoFit==androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT){
             val aspect=size.width*size.pixelWidthHeightRatio/size.height
             if(aspect.isFinite()&&aspect>0){
-                if(w/h>aspect)rw=h*aspect else rh=w/aspect
+                if(boxW/boxH>aspect)rw=boxH*aspect else rh=boxW/aspect
             }
         }
+        if(turned){val tmp=rw;rw=rh;rh=tmp}
         val mx=max(0f,(rw*videoZoom-w)/2f);val my=max(0f,(rh*videoZoom-h)/2f)
         videoX=videoX.coerceIn(-mx,mx);videoY=videoY.coerceIn(-my,my)
         video.scaleX=videoZoom;video.scaleY=videoZoom
@@ -1021,68 +1058,90 @@ class PandoraMediaActivity:ComponentActivity(){
             startActivity(Intent.createChooser(i,if(share)"Compartilhar" else "Abrir com"))
         }.onFailure{Toast.makeText(this,"Não foi possível abrir o arquivo.",Toast.LENGTH_SHORT).show()}
     }
+    private fun showRotation(){
+        if(busy||file==null)return
+        choose(if(isVideo)"Girar vídeo" else "Girar imagem",listOf("Girar para direita","Girar para esquerda","Girar 180°")){i->
+            val angle=listOf(90f,-90f,180f)[i]
+            if(isVideo){videoAngle=(videoAngle+angle+360f)%360f;resetVideoZoom()}else image.rotateImage(angle)
+        }
+    }
+    private fun persistPlayback(){
+        playbackPrefs.edit().putBoolean("autoNext",autoNext).putBoolean("repeatVideo",repeatVideo)
+            .putBoolean("autoStart",autoStart).putBoolean("remember",rememberPosition)
+            .putBoolean("autoRotateVideo",autoRotateVideo).putBoolean("videoDeepZoom",videoDeepZoom).apply()
+        player?.repeatMode=if(repeatVideo&&!autoNext)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+    }
     private fun showMenu(){
-        if(busy)return
-         val actions=linkedMapOf<String,()->Unit>("Tela inteira" to {setChrome(false)},"Girar tela" to {rotateScreen()},"Compartilhar" to {external(true)},"Abrir com" to {external(false)})
-        if(file!=null){
-            actions["Renomear"]={renameCurrent()}
-            actions["Copiar"]={returnToExplorer("copy")}
-            actions["Cortar"]={returnToExplorer("cut")}
-            actions["Localizar na pasta"]={returnToExplorer("locate")}
-        }
-        actions["Selecionar mídias"]={selectMedia()}
-        actions["Ir para mídia"]={showQueue()}
-        actions["Rotação automática"]={requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED}
-        if(isVideo){
-            actions["Bloquear controles"]={setLocked(true)}
-            actions[if(rememberPosition)"Memorizar posição: sim" else "Memorizar posição: não"]={
-                rememberPosition=!rememberPosition;playbackPrefs.edit().putBoolean("remember",rememberPosition).apply()
-                Toast.makeText(this,if(rememberPosition)"Memória de reprodução ativada" else "Memória de reprodução desativada",Toast.LENGTH_SHORT).show()
-            }
-            actions[if(autoNext)"Próximo vídeo automático: sim" else "Próximo vídeo automático: não"]={
-                autoNext=!autoNext;playbackPrefs.edit().putBoolean("autoNext",autoNext).apply()
-                Toast.makeText(this,if(autoNext)"Reprodução automática ativada" else "Reprodução automática desativada",Toast.LENGTH_SHORT).show()
-            }
-            actions["Legendas internas"]={showTracks(C.TRACK_TYPE_TEXT)}
-            actions["Adicionar legenda externa"]={subtitlePicker.launch(arrayOf("*/*"))}
-            actions["Faixas de áudio"]={showTracks(C.TRACK_TYPE_AUDIO)}
-            actions["Capturar quadro"]={captureFrame()}
-            actions["Temporizador"]={showTimer()}
-            actions["Enquadramento"]={showVideoFit()}
-            actions["Restaurar zoom"]={resetVideoZoom()}
-            actions["Velocidade"]={showSpeed()}
-            actions["Repetir vídeo"]={player?.let{p->p.repeatMode=if(p.repeatMode==Player.REPEAT_MODE_ONE)Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE;Toast.makeText(this,if(p.repeatMode==Player.REPEAT_MODE_ONE)"Repetição ativada" else "Repetição desativada",Toast.LENGTH_SHORT).show()}}
-            actions["Janela pequena"]={enterPip()}
-        }else{
-            actions["Girar imagem"]={image.rotateImage()}
-            actions["Fundo da imagem"]={showBackground()}
-            actions[if(pixelZoom)"Zoom de pixels: ativado" else "Zoom de pixels: desativado"]={togglePixelZoom()}
-            actions["Restaurar zoom"]={image.resetZoom()}
-        }
+        if(busy||file==null)return
         val panel=row(false).apply{
             background=GradientDrawable().apply{setColor(if(lightTheme)0xfffff9f0.toInt()else 0xff494137.toInt());cornerRadius=dp(8).toFloat();setStroke(dp(1),if(lightTheme)0xffbda98f.toInt()else 0xff67594a.toInt())}
             setPadding(dp(4),dp(4),dp(4),dp(4))
         }
+        val fg=if(lightTheme)0xff382e25.toInt()else ink
         val scroll=ScrollView(this).apply{addView(panel)}
-        val popup=PopupWindow(scroll,dp(205),min(dp(actions.size*42+8),max(dp(120),stage.height-dp(100))),true)
+        val popup=PopupWindow(scroll,dp(268),min(dp(540),max(dp(150),stage.height-dp(100))),true)
         popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT));popup.isOutsideTouchable=true;popup.elevation=dp(8).toFloat()
         ui.removeCallbacks(autoHide);popup.setOnDismissListener{scheduleHide()}
-        val icons=mapOf("Tela inteira" to R.drawable.mv_fullscreen,"Girar tela" to R.drawable.mv_rotate,
-            "Compartilhar" to R.drawable.mv_share,"Abrir com" to R.drawable.mv_open,"Renomear" to R.drawable.mv_edit,
-            "Copiar" to R.drawable.mv_copy,"Cortar" to R.drawable.mv_cut,"Localizar na pasta" to R.drawable.mv_folder,
-            "Selecionar mídias" to R.drawable.mv_check,"Rotação automática" to R.drawable.mv_rotate,
-            "Enquadramento" to R.drawable.mv_fullscreen,"Restaurar zoom" to R.drawable.mv_restore,
-            "Velocidade" to R.drawable.mv_play,"Repetir vídeo" to R.drawable.mv_restore,
-            "Janela pequena" to R.drawable.mv_window,"Girar imagem" to R.drawable.mv_rotate)
-        actions.forEach{(name,action)->
-            val item=row(true).apply{setPadding(dp(8),0,dp(8),0);isClickable=true;isFocusable=true
+        fun item(parent:LinearLayout,name:String,icon:Int=R.drawable.mv_info,close:Boolean=true,action:()->Unit):LinearLayout{
+            val r=row(true).apply{setPadding(dp(8),0,dp(8),0);isClickable=true;isFocusable=true
                 background=RippleDrawable(android.content.res.ColorStateList.valueOf(0x33dcc8a8),ColorDrawable(Color.TRANSPARENT),ColorDrawable(Color.WHITE))
-                setOnClickListener{popup.dismiss();action()}}
-            val img=ImageView(this).apply{setImageResource(if(name=="Bloquear controles")R.drawable.mv_lock else icons[name]?:R.drawable.mv_info);if(lightTheme)setColorFilter(0xff382e25.toInt())}
-            item.addView(img,LinearLayout.LayoutParams(dp(22),dp(22)))
-            item.addView(label(name,13f).apply{if(lightTheme)setTextColor(0xff382e25.toInt());setPadding(dp(10),0,0,0)},LinearLayout.LayoutParams(0,-1,1f))
-            panel.addView(item,LinearLayout.LayoutParams(-1,dp(42)))
+                setOnClickListener{if(close)popup.dismiss();action()}}
+            r.addView(ImageView(this).apply{setImageResource(icon);setColorFilter(fg)},LinearLayout.LayoutParams(dp(22),dp(22)))
+            r.addView(label(name,13f).apply{setTextColor(fg);setPadding(dp(10),0,0,0)},LinearLayout.LayoutParams(0,-1,1f))
+            parent.addView(r,LinearLayout.LayoutParams(-1,dp(42)));return r
         }
+        fun group(parent:LinearLayout,name:String):LinearLayout{
+            val child=row(false).apply{visibility=View.GONE;setPadding(dp(12),0,0,0)}
+            item(parent,name+"  ›",R.drawable.mv_more,false){child.visibility=if(child.visibility==View.VISIBLE)View.GONE else View.VISIBLE}
+            parent.addView(child);return child
+        }
+        fun check(parent:LinearLayout,name:String,checked:Boolean,change:(Boolean)->Unit):CheckBox{
+            val box=CheckBox(this).apply{text=name;textSize=13f;setTextColor(fg);buttonTintList=android.content.res.ColorStateList.valueOf(fg);isChecked=checked
+                setOnCheckedChangeListener{_,value->change(value)}}
+            parent.addView(box,LinearLayout.LayoutParams(-1,-2));return box
+        }
+        val rotations=group(panel,if(isVideo)"Girar vídeo" else "Girar imagem")
+        listOf("Girar para direita" to 90f,"Girar para esquerda" to -90f,"Girar 180°" to 180f).forEach{(name,angle)->
+            item(rotations,name,R.drawable.mv_rotate){if(isVideo){videoAngle=(videoAngle+angle+360f)%360f;resetVideoZoom()}else image.rotateImage(angle)}
+        }
+        item(panel,"Propriedades",R.drawable.mv_info){showInfo()}
+        item(panel,"Renomear",R.drawable.mv_edit){renameCurrent()}
+        item(panel,"Compartilhar",R.drawable.mv_share){external(true)}
+        item(panel,"Abrir com",R.drawable.mv_open){external(false)}
+        item(panel,"Localizar na pasta",R.drawable.mv_folder){returnToExplorer("locate")}
+        item(panel,"Apagar",R.drawable.mv_trash){confirmTrash()}
+        item(panel,"Copiar",R.drawable.mv_copy){returnToExplorer("copy")}
+        item(panel,"Cortar",R.drawable.mv_cut){returnToExplorer("cut")}
+        val improvements=group(panel,"Melhorias")
+        if(isVideo){
+            var repeatBox:CheckBox?=null
+            check(improvements,"Próximo vídeo automático",autoNext){v->
+                autoNext=v;if(v){repeatVideo=false;repeatBox?.isChecked=false};repeatBox?.isEnabled=!v;persistPlayback()
+            }
+            repeatBox=check(improvements,"Reproduzir em ciclo",repeatVideo){v->repeatVideo=v&&!autoNext;persistPlayback()}
+            repeatBox.isEnabled=!autoNext
+            check(improvements,"Reproduzir vídeo automaticamente",autoStart){autoStart=it;persistPlayback()}
+            check(improvements,"Lembrar posição da última reprodução do vídeo",rememberPosition){rememberPosition=it;persistPlayback()}
+            check(improvements,"Habilitar rotação automática",autoRotateVideo){autoRotateVideo=it;persistPlayback();requestedOrientation=if(it)ActivityInfo.SCREEN_ORIENTATION_SENSOR else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED}
+            check(improvements,"Habilitar Zoom aprofundado",videoDeepZoom){videoDeepZoom=it;if(!it)resetVideoZoom();persistPlayback()}
+            val controls=group(improvements,"Controles de reprodução")
+            item(controls,"Velocidade",R.drawable.mv_play){showSpeed()}
+            item(controls,"Enquadramento",R.drawable.mv_fullscreen){showVideoFit()}
+            item(controls,"Legendas internas"){showTracks(C.TRACK_TYPE_TEXT)}
+            item(controls,"Adicionar legenda externa"){subtitlePicker.launch(arrayOf("*/*"))}
+            item(controls,"Faixas de áudio"){showTracks(C.TRACK_TYPE_AUDIO)}
+            item(controls,"Temporizador"){showTimer()}
+            item(controls,"Bloquear controles",R.drawable.mv_lock){setLocked(true)}
+        }else{
+            val background=group(improvements,"Fundo da imagem")
+            val choices=listOf("theme" to "Tema atual","gray25" to "Cinza 25%","gray50" to "Cinza 50%","gray75" to "Cinza 75%","checker" to "Quadriculado","black" to "Preto","white" to "Branco")
+            choices.forEach{(key,name)->item(background,(if(imageBackground==key)"✓ " else "")+name,R.drawable.mv_image){imageBackground=key;playbackPrefs.edit().putString("imageBackground",key).apply();applyImageBackground()}}
+            val zoom=group(improvements,"Zoom")
+            check(zoom,"Habilitar Zoom de pixels",pixelZoom){pixelZoom=it;image.forcePixels=it;playbackPrefs.edit().putBoolean("pixelZoom",it).apply()}
+            check(zoom,"Habilitar Zoom aprofundado",imageDeepZoom){imageDeepZoom=it;image.deepZoom=it;playbackPrefs.edit().putBoolean("imageDeepZoom",it).apply()}
+        }
+        val future=group(panel,"Futuramente")
+        future.addView(label(if(isVideo)"Equalizador" else "Imprimir · Definir como papel de parede",12f).apply{setTextColor(fg);setPadding(dp(8),dp(8),dp(8),dp(8))})
         popup.showAsDropDown(menu,0,0,Gravity.END)
     }
     private fun showSpeed(){
@@ -1195,9 +1254,11 @@ class PandoraMediaActivity:ComponentActivity(){
 private class MediaZoomView(context:android.content.Context):ImageView(context){
     private var zoom=1f;private var angle=0f;private var dx=0f;private var dy=0f
     var forcePixels=false
+        set(value){field=value;applyMatrix()}
+    var deepZoom=false
         set(value){field=value;if(!value&&zoom>6f)resetZoom()else applyMatrix()}
     private fun maxZoom():Float{
-        if(!forcePixels)return 6f
+        if(!deepZoom)return 6f
         val d=drawable?:return 64f
         val fit=min(width.toFloat()/d.intrinsicWidth.coerceAtLeast(1),height.toFloat()/d.intrinsicHeight.coerceAtLeast(1))
         return (8f/fit.coerceAtLeast(.001f)).coerceIn(32f,128f)
@@ -1225,7 +1286,7 @@ private class MediaZoomView(context:android.content.Context):ImageView(context){
     override fun performClick():Boolean{super.performClick();onTap?.invoke();return true}
     fun resetZoom(){zoom=1f;dx=0f;dy=0f;applyMatrix()}
     fun reset(){angle=0f;resetZoom()}
-    fun rotateImage(){angle=(angle+90f)%360f;resetZoom()}
+    fun rotateImage(degrees:Float=90f){angle=(angle+degrees+360f)%360f;resetZoom()}
     override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){super.onSizeChanged(w,h,oldw,oldh);applyMatrix()}
     override fun onTouchEvent(e:MotionEvent):Boolean{scaling.onTouchEvent(e);gestures.onTouchEvent(e);return true}
     private fun applyMatrix(){
