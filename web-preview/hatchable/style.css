@@ -581,3 +581,23 @@ input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit
 .module-rule-row{display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid var(--line);min-width:0}
 .module-rule-row>span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:11px}
 .module-rule-row button{flex:none;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:5px;padding:6px}
+
+/* 0.16.4 — preserve the compact explorer and the shared theme. */
+.view-only-group{border:1px solid var(--line);border-radius:7px;background:var(--card2);overflow:hidden}
+.view-only-group>summary{display:flex;align-items:center;gap:6px;padding:9px 8px;font:12px Arial,sans-serif;cursor:pointer;list-style:none}
+.view-only-group>summary::after{content:'›';margin-left:auto}
+.view-only-group[open]>summary::after{transform:rotate(90deg)}
+.view-only-group>summary .p-icon{width:16px;height:16px}
+.view-only-group>summary small{color:var(--muted);font-size:10px;margin-left:auto}
+.view-only-choices{padding:4px;display:flex;flex-direction:column;gap:4px}
+.view-only-options{margin:7px 0}
+#menu.module-hide-menu{width:min(300px,calc(100vw - 24px));box-sizing:border-box}
+.module-hide-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:5px 0}
+.module-hide-choice{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:3px;min-width:0;border:1px solid var(--line);background:var(--card2);border-radius:5px;padding:7px 2px;color:var(--ink);font:11px Arial,sans-serif;text-align:center}
+.module-hide-choice input{width:13px;height:13px;margin:0;accent-color:var(--ink)}
+.module-hide-choice .p-icon{width:15px;height:15px}
+.module-hide-choice span{flex:0 0 100%;overflow-wrap:anywhere}
+.module-hide-choice:has(input:checked){border-color:var(--ink)}
+.module-hide-actions{display:flex;gap:5px;margin-top:6px}
+.module-hide-actions button{flex:1;display:flex;justify-content:center;align-items:center;gap:4px;border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:5px;padding:8px 4px;font:12px Arial,sans-serif}
+.module-hide-actions button .p-icon{width:15px;height:15px}

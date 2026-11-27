@@ -45,12 +45,20 @@ function selectionActions(){
  if(uniformSelection('audio',2))options.push(['Reproduzir playlist','playlist']);
  if(uniformSelection('image',2))options.push(['Reproduzir slide','slideshow']);
  options.push(['Compartilhar','share']);
- if(items.length)options.push(['Adicionar aos favoritos','favorite']);
+ if(items.length)options.push(allChosenFavorites()?['Remover dos favoritos','favoriteRemove']:['Adicionar aos favoritos','favorite']);
  options.push(['Compactar','archiveSelection']);
  if(uniformSelection('archive')){options.push(['Extrair','extract']);if(singleFile)options.push(['Abrir','openarchive'])}
  options.push(['Esconder do módulo　›','modulehide'],['Propriedades','properties']);return options
 }
 function displayPath(parts){if(!parts.length)return '/';const root=parts[0]==='Armazenamento interno'?'0':parts[0]==='Cartão SD'?'SD':parts[0];return [root,...parts.slice(1)].join('/')}
+function allChosenFavorites(t=current()){
+ const items=chosenItems(t);return items.length>0&&items.every(([name])=>favorites.some(path=>pathKey(path)===pathKey([...t.path,name])));
+}
+function removeChosenFavorites(){
+ const t=current();if(!allChosenFavorites(t))return;
+ const keys=new Set(chosenItems(t).map(([name])=>pathKey([...t.path,name])));
+ favorites=favorites.filter(path=>!keys.has(pathKey(path)));saveFavorites();hideMenu();exitSelection();toast(keys.size+' item(ns) removido(s) dos favoritos.');
+}
 function addFavorites(){const t=current();let added=0;for(const [name,type] of chosenItems(t)){const path=[...t.path,name];if(!favorites.some(x=>JSON.stringify(x)===JSON.stringify(path))){favorites.push(path);added++}}saveFavorites();hideMenu();exitSelection();toast(added?added+' item(ns) adicionado(s) aos favoritos':'Os itens já estão nos favoritos')}
 function favoriteType(path){if(path.length===1)return 'folder';return itemsAt(path.slice(0,-1)).find(x=>x[0]===path.at(-1))?.[1]||null}
 function favoriteHTML(){return favorites.length?'<div class="favorite-list">'+favorites.map((path,i)=>{const type=favoriteType(path);return '<div class="favorite-row"><button data-favorite-open="'+i+'" class="favorite-open">'+icon(type==='folder'?'folder':type==='audio'?'music':type==='video'?'video':type==='image'?'image':'file')+'<span><strong>'+esc(path.at(-1))+'</strong><small>'+esc(displayPath(path)+(type?'':' · Indisponível'))+'</small></span></button><button data-favorite-remove="'+i+'" class="favorite-remove" aria-label="Remover dos favoritos">'+icon('close')+'</button></div>'}).join('')+'</div>':'<p class="empty-message">Nenhum favorito. Selecione uma pasta ou arquivo e use Adicionar aos favoritos.</p>'}
@@ -154,7 +162,7 @@ camera:'<path d="M4 7h4l2-3h4l2 3h4v13H4z"/><circle cx="12" cy="13" r="4"/>',fil
 };
 function icon(name){return '<svg class="p-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(ICONS[name]||ICONS.file)+'</svg>'}
 const shortcutIcons={'pendrive usb':'usb','favoritos':'star','música':'music','vídeos':'video','galeria':'image','biblioteca':'books','conversor':'convert','aplicativo':'app','compactar descompactar':'archive','nuvens':'cloud','lixeira':'trash','backup':'backup','config.':'settings','configurações':'settings','utilidades':'utilities','armazenamento interno':'storage','cartão sd':'sd','compactar / descompactar':'archive','início':'home','aplicativos':'app','vídeo':'video','compactados':'archive','nuvem':'cloud'};
-const actionIcons={'modulehide':'eye','modulehidden':'eye','modulehidden:manage':'restore','modulehide:gallery':'image','modulehide:video':'video','modulehide:audio':'music','modulehide:book':'books','modulehide:app':'app','modulehide:convert':'convert','modulehide:archive':'archive','module:refresh':'refresh','module:hidden':'eye','module:sort':'sort','module:metadata':'info','module:view':'grid','saf:authorize':'folder','openas:pdf':'text','openas:cbz':'books','openas:hex':'file','galleryslide':'slides','galleryfilter':'filter','gallerycreate':'folder','galleryhidden':'eye','selectextension':'check','openas':'open','openas:text':'text','openas:audio':'music','openas:video':'video','openas:image':'image','openas:other':'file','extract':'extract','openarchive':'open','install':'install','playsequence':'play','playlist':'playlist','slideshow':'slides','restore':'restore','emptytrash':'trash','trashproperties':'info','share':'share','favorite':'star','archiveSelection':'archive','properties':'info','new':'window','newmenu':'plus','main':'back','visual':'eye','select':'check','settings':'settings','create:folder':'folder','create:text':'text','create:file':'file','copy':'copy','cut':'cut','delete':'trash','rename':'edit','paste':'paste','cancelpaste':'close'};
+const actionIcons={'favoriteRemove':'star','viewOnly':'filter','modulehide':'eye','modulehidden':'eye','modulehidden:manage':'restore','modulehide:gallery':'image','modulehide:video':'video','modulehide:audio':'music','modulehide:book':'books','modulehide:app':'app','modulehide:convert':'convert','modulehide:archive':'archive','module:refresh':'refresh','module:hidden':'eye','module:sort':'sort','module:metadata':'info','module:view':'grid','saf:authorize':'folder','openas:pdf':'text','openas:cbz':'books','openas:hex':'file','galleryslide':'slides','galleryfilter':'filter','gallerycreate':'folder','galleryhidden':'eye','selectextension':'check','openas':'open','openas:text':'text','openas:audio':'music','openas:video':'video','openas:image':'image','openas:other':'file','extract':'extract','openarchive':'open','install':'install','playsequence':'play','playlist':'playlist','slideshow':'slides','restore':'restore','emptytrash':'trash','trashproperties':'info','share':'share','favorite':'star','archiveSelection':'archive','properties':'info','new':'window','newmenu':'plus','main':'back','visual':'eye','select':'check','settings':'settings','create:folder':'folder','create:text':'text','create:file':'file','copy':'copy','cut':'cut','delete':'trash','rename':'edit','paste':'paste','cancelpaste':'close'};
 const prefIcons={'Modificação':'date',grade:'grid',compactar:'compact',lista:'list',large:'large',medium:'medium',small:'small',Nome:'name',Tipo:'type',Tamanho:'size',Data:'date',true:'asc',false:'desc'};
 function labelIcon(key){return shortcutIcons[String(key).toLocaleLowerCase('pt-BR')]||'folder'}
 function iconLabel(name,label){return icon(name)+'<span>'+label+'</span>'}
@@ -172,10 +180,41 @@ function closeTab(id){if(tabs.length===1){tabs=[{id:next++,title:'Início',path:
  selectionMode=false;clearSearch();render()}
 function parent(){const t=current();if(searchOpen){closeSearch();return}if(t.kind==='gallery'){if(t.path.length){galleryNavigate(galleryGrouping==='subfolders'&&t.path.length>2?t.path.slice(0,-1):[]);return}activate(tabs.find(x=>x.kind==='home')?.id||tabs[0].id);return}if(t.kind==='home'){return}if(t.path.length>1){t.path.pop();t.title=t.path.at(-1)}else{activate(tabs.find(x=>x.kind==='home')?.id||tabs[0].id);return}t.selected.clear();selectionMode=false;render()}
 function iconFor(type){const name={folder:'folder',doc:'text',image:'image',video:'video',audio:'music',archive:'archive',app:'app'}[type]||'file';return '<span class="file-icon file-'+esc(type)+'">'+icon(name)+'</span>'}
-function itemList(t){
+const viewOnlyStorageKey='pandora.view-only.v1';
+let viewOnlyRules={};try{viewOnlyRules=JSON.parse(localStorage.getItem(viewOnlyStorageKey)||'{}')||{}}catch(_){}
+function saveViewOnly(){try{localStorage.setItem(viewOnlyStorageKey,JSON.stringify(viewOnlyRules))}catch(_){}}
+let viewOnlyContext=null;
+function viewOnlyDialog(){
+ const t=current();if(t.kind!=='folder'||isTrash(t))return;
+ const path=pathKey(t.path),activeRule=viewOnlyRules[path],items=itemList(t,true);
+ const categories={image:['image','Imagens'],video:['video','Vídeos'],audio:['music','Áudios'],doc:['text','Documentos'],app:['app','Aplicativos'],archive:['archive','Compactados'],file:['file','Outros']};
+ const groups=new Map();
+ for(const f of items){if(f.type==='folder')continue;const k=categories[f.type]?f.type:'file';if(!groups.has(k))groups.set(k,[]);groups.get(k).push(f)}
+ const chosen=new Set(activeRule?.extensions||[]);
+ viewOnlyContext={tab:t.id,path};
+ const sections=[...groups].map(([type,files])=>{
+   const [symbol,label]=categories[type],exts=groupExtensions(files);
+   return '<details class="view-only-group"><summary>'+iconLabel(symbol,label)+'<small>'+files.length+'</small></summary><div class="view-only-choices">'+exts.map(g=>'<label class="extension-choice"><input type="checkbox" data-view-only-ext value="'+esc(g.ext)+'" '+(chosen.has(g.ext)?'checked':'')+'><span>'+esc(g.ext?'.'+g.ext:'Sem extensão')+'</span><small>'+g.names.length+'</small></label>').join('')+'</div></details>';
+ }).join('');
+ modal('Visualizar Apenas','<div class="extension-form"><p class="note">Escolha as extensões visíveis nesta pasta. Os arquivos não serão alterados.</p><label class="extension-choice"><input id="viewOnlyFolders" type="checkbox" '+((activeRule?activeRule.folders:true)?'checked':'')+'>'+iconLabel('folder','Pastas')+'</label><div class="extension-options view-only-options">'+(sections||'<p class="empty-message">Nenhum arquivo nesta pasta.</p>')+'</div><button class="action secondary" data-view-only-reset>'+iconLabel('list','Mostrar todos')+'</button><div class="dialog-actions"><button class="action secondary" data-modal-action="close">'+iconLabel('close','Cancelar')+'</button><button class="action" data-view-only-apply>'+iconLabel('check','Aplicar')+'</button></div></div>');
+}
+function applyViewOnly(reset=false){
+ const t=current(),c=viewOnlyContext;if(!c||c.tab!==t.id||c.path!==pathKey(t.path))return;
+ if(reset)delete viewOnlyRules[c.path];
+ else{
+   const extensions=[...new Set([...$('modalBody').querySelectorAll('[data-view-only-ext]:checked')].map(x=>x.value))];
+   const folders=Boolean($('viewOnlyFolders')?.checked);
+   if(!extensions.length&&!folders){toast('Marque ao menos uma extensão ou Pastas.');return}
+   viewOnlyRules[c.path]={extensions,folders};
+ }
+ saveViewOnly();t.selected.clear();selectionMode=false;viewOnlyContext=null;closeModal();render();
+}
+function itemList(t,ignoreViewOnly=false){
  const p=prefs(t);
  let a=folderItems(t).map(([name,type],index)=>({name,type:classifiedType(name,type),index,...meta(name,type,t.path)}));
  if(!p.hidden)a=a.filter(x=>!x.name.startsWith('.'));
+ const only=!ignoreViewOnly&&t.kind==='folder'&&!isTrash(t)?viewOnlyRules[pathKey(t.path)]:null;
+ if(only)a=a.filter(x=>x.type==='folder'?only.folders:only.extensions.includes(fileExtension(x.name)));
 
  a.sort((a,b)=>{const folderPriority=Number(b.type==='folder')-Number(a.type==='folder');if(folderPriority)return folderPriority;let c=p.sort==='Tipo'?a.type.localeCompare(b.type):p.sort==='Tamanho'?a.size-b.size:p.sort==='Data'?(a.created??a.date)-(b.created??b.date):p.sort==='Modificação'?a.modified-b.modified:a.name.localeCompare(b.name,'pt-BR',{numeric:true});return (p.ascending?1:-1)*(c||a.name.localeCompare(b.name))});
  return a;
@@ -837,7 +876,7 @@ function render(){
 function toast(msg){clearTimeout(toastTimer);$('toast').textContent=msg;$('toast').classList.remove('hidden');toastTimer=setTimeout(()=>$('toast').classList.add('hidden'),2700)}
 function hideMenu(){$('menu').classList.add('hidden');$('overlay').classList.add('hidden')}
 function positionMenu(){const m=$('menu'),r=$('moreBtn').getBoundingClientRect(),a=$('app').getBoundingClientRect();m.style.top=Math.round(r.bottom-a.top+2)+'px';m.style.right=Math.max(5,Math.round(a.right-r.right))+'px'}
-function showMenu(options,head='Opções'){const m=$('menu');m.classList.remove('visual-menu','new-menu','selection-menu');if(head==='Novo'||head==='Abrir como')m.classList.add('new-menu');if(selectionMode)m.classList.add('selection-menu');m.innerHTML=(head==='Novo'||head==='Abrir como'?'<div class="menu-heading"><button data-menu="main" aria-label="Voltar">'+icon('back')+'</button>'+iconLabel(head==='Novo'?'plus':'open',head)+'</div>':'')+options.filter(([label,action])=>!(head==='Novo'&&action==='main')).map(([label,action])=>'<button class="submenu-row" data-menu="'+esc(action)+'">'+iconLabel(actionIcons[action]||'info',esc(label.replace(/\s*›$/,'')))+(label.endsWith('›')?icon('chevron'):'')+'</button>').join('');positionMenu();m.classList.remove('hidden');$('overlay').classList.remove('hidden')}
+function showMenu(options,head='Opções'){const m=$('menu');m.classList.remove('visual-menu','new-menu','selection-menu','module-hide-menu');if(head==='Novo'||head==='Abrir como')m.classList.add('new-menu');if(selectionMode)m.classList.add('selection-menu');m.innerHTML=(head==='Novo'||head==='Abrir como'?'<div class="menu-heading"><button data-menu="main" aria-label="Voltar">'+icon('back')+'</button>'+iconLabel(head==='Novo'?'plus':'open',head)+'</div>':'')+options.filter(([label,action])=>!(head==='Novo'&&action==='main')).map(([label,action])=>'<button class="submenu-row" data-menu="'+esc(action)+'">'+iconLabel(actionIcons[action]||'info',esc(label.replace(/\s*›$/,'')))+(label.endsWith('›')?icon('chevron'):'')+'</button>').join('');positionMenu();m.classList.remove('hidden');$('overlay').classList.remove('hidden')}
 function mainMenu(){
  if(current().kind==='gallery'){if(selectionMode){const picked=gallerySelected(current());const options=[['Propriedades','galleryselected:info'],['Localizar na pasta','galleryselected:locate']];if(picked.length&&picked.every(f=>f.type==='video'))options.unshift(['Reproduzir em sequência','galleryselected:play']);if(picked.length)options.push(['Reproduzir slider','galleryselected:slide']);if(picked.length&&picked.every(f=>pathKey(f.path)===pathKey(picked[0].path))&&typeof window.PandoraViewerReturn==='function')options.push(['Copiar','galleryselected:copy'],['Cortar','galleryselected:cut'],['Renomear','galleryselected:rename'],['Compartilhar','galleryselected:share'],['Apagar','galleryselected:delete']);showMenu(options);return}const options=[['Visualização　›','visual'],['Filtrar mídia','galleryfilter'],['Selecionar','select']];if(current().path.length)options.push(['Reproduzir slider','galleryslide']);showMenu(options);return}
  if(isTrash(current())&&!selectionMode){showMenu(current().path.length===1?[['Esvaziar lixeira','emptytrash'],['Visualizar　›','visual'],['Selecionar','select'],['Selecionar por extensão','selectextension']]:[['Visualizar　›','visual']]);return}
@@ -846,14 +885,14 @@ function mainMenu(){
  if(current().kind==='home'){showMenu([['Nova janela','new'],['Configurações','settings']]);return}
  if(current().kind==='favorites'){showMenu([['Nova janela','new']]);return}
  if(current().kind==='tool'){showMenu([['Nova janela','new'],['Visual','visual']]);return}
- showMenu([['Novo　›','newmenu'],['Visual　›','visual'],['Selecionar','select'],['Selecionar por extensão','selectextension']]);
+ showMenu([['Novo　›','newmenu'],['Visualização　›','visual'],[viewOnlyRules[pathKey(current().path)]?'Visualizar Apenas (ativo)　›':'Visualizar Apenas　›','viewOnly'],['Selecionar','select'],['Selecionar por extensão','selectextension']]);
 }
 function newMenu(){showMenu([['‹ Voltar','main'],['Pasta','create:folder'],['Arquivo de texto','create:text'],['Arquivo','create:file']],'Novo')}
 function visualMenu(){
  const t=current(),p=prefs(t),m=$('menu');
- m.classList.remove('new-menu','selection-menu');m.classList.add('visual-menu');
+ m.classList.remove('new-menu','selection-menu','module-hide-menu');m.classList.add('visual-menu');
  const group=(name,options,k)=>'<div class="visual-heading">'+iconLabel({view:'eye',size:'size',sort:'sort',ascending:'sort'}[k],name)+'</div><div class="choice-group" data-group="'+k+'">'+options.map(([label,val])=>'<button class="'+(p[k]===val?'chosen':'')+'" data-pref="'+k+'" data-value="'+val+'">'+iconLabel(prefIcons[val],label)+'</button>').join('')+'</div>';
- m.innerHTML='<div class="menu-heading"><button data-menu="main" aria-label="Voltar">'+icon('back')+'</button>'+iconLabel('eye','Visual')+'</div>'+group('Visualizar',[['Grade','grade'],['Compactar','compactar'],['Lista','lista']],'view')+(t.kind==='gallery'&&p.view==='grade'?'<div class="visual-heading">'+iconLabel('grid','Número de colunas')+'</div><div class="choice-group" data-group="columns">'+Array.from({length:8},(_,i)=>'<button data-pref="columns" data-value="'+(i+1)+'" class="'+(Number(p.columns||5)===i+1?'chosen':'')+'">'+(i+1)+'</button>').join('')+'</div>':'')+(t.kind==='gallery'?'<div class="visual-heading">'+iconLabel('folder','Agrupamento')+'</div><div class="gallery-grouping">'+[['folders','Pastas'],['subfolders','Subpastas']].map(([v,label])=>'<button data-pref="grouping" data-value="'+v+'" role="radio" aria-checked="'+(galleryGrouping===v)+'">'+iconLabel(galleryGrouping===v?'check':'unchecked',label)+'</button>').join('')+'</div>':'')+group('Tamanho',[['Grande','large'],['Médio','medium'],['Pequeno','small']],'size')+group('Ordenar',[['Nome','Nome'],['Tipo','Tipo'],['Tamanho','Tamanho'],['Data de criação','Data'],['Data de modificação','Modificação']],'sort')+group('Direção',[['Crescente','true'],['Decrescente','false']],'ascending').replace('class="" data-pref="ascending" data-value="'+p.ascending+'"','class="chosen" data-pref="ascending" data-value="'+p.ascending+'"')+'<label class="check-row"><input id="applyAll" type="checkbox" '+((t.kind==='gallery'?galleryApplyAll:applyAll)?'checked':'')+'>'+iconLabel('folder','Aplicar a todas as pastas')+'</label><label class="check-row"><input id="showHidden" type="checkbox" '+(p.hidden?'checked':'')+'>'+iconLabel('eye','Mostrar Arquivos Ocultos')+'</label>';
+ m.innerHTML='<div class="menu-heading"><button data-menu="main" aria-label="Voltar">'+icon('back')+'</button>'+iconLabel('eye','Visualização')+'</div>'+group('Visualizar',[['Grade','grade'],['Compactar','compactar'],['Lista','lista']],'view')+(t.kind==='gallery'&&p.view==='grade'?'<div class="visual-heading">'+iconLabel('grid','Número de colunas')+'</div><div class="choice-group" data-group="columns">'+Array.from({length:8},(_,i)=>'<button data-pref="columns" data-value="'+(i+1)+'" class="'+(Number(p.columns||5)===i+1?'chosen':'')+'">'+(i+1)+'</button>').join('')+'</div>':'')+(t.kind==='gallery'?'<div class="visual-heading">'+iconLabel('folder','Agrupamento')+'</div><div class="gallery-grouping">'+[['folders','Pastas'],['subfolders','Subpastas']].map(([v,label])=>'<button data-pref="grouping" data-value="'+v+'" role="radio" aria-checked="'+(galleryGrouping===v)+'">'+iconLabel(galleryGrouping===v?'check':'unchecked',label)+'</button>').join('')+'</div>':'')+group('Tamanho',[['Grande','large'],['Médio','medium'],['Pequeno','small']],'size')+group('Ordenar',[['Nome','Nome'],['Tipo','Tipo'],['Tamanho','Tamanho'],['Data de criação','Data'],['Data de modificação','Modificação']],'sort')+group('Direção',[['Crescente','true'],['Decrescente','false']],'ascending').replace('class="" data-pref="ascending" data-value="'+p.ascending+'"','class="chosen" data-pref="ascending" data-value="'+p.ascending+'"')+'<label class="check-row"><input id="applyAll" type="checkbox" '+((t.kind==='gallery'?galleryApplyAll:applyAll)?'checked':'')+'>'+iconLabel('folder','Aplicar a todas as pastas')+'</label><label class="check-row"><input id="showHidden" type="checkbox" '+(p.hidden?'checked':'')+'>'+iconLabel('eye','Mostrar Arquivos Ocultos')+'</label>';
  positionMenu();m.classList.remove('hidden');$('overlay').classList.remove('hidden');
 }
 function sortMenu(){visualMenu()}
@@ -969,6 +1008,7 @@ function command(action){const t=current();
  if(t.kind==='gallery'&&action.startsWith('galleryselected:')){hideMenu();gallerySelectionAction(action.split(':')[1]);return}
  if(t.kind==='gallery'&&action==='select'){hideMenu();t.gallerySelectionQuery=searchQuery(t);clearSearch();t.selected.clear();selectionMode=true;render();return}
  if(t.kind==='gallery'&&action==='selectall'){hideMenu();const keys=(t._galleryVisibleMedia||[]).map(galleryFileKey);selectionMode=true;if(keys.length&&keys.every(k=>t.selected.has(k)))t.selected.clear();else keys.forEach(k=>t.selected.add(k));render();return}
+ if(action==='viewOnly'){viewOnlyDialog();return}
  if(action==='selectextension'){selectExtensionDialog();return}
  if(action==='galleryfilter'){galleryFilterDialog();return}
  if(action==='galleryslide'){gallerySlideDialog();return}
@@ -980,6 +1020,7 @@ function command(action){const t=current();
  if(['extract','openarchive','install','playsequence','playlist','slideshow'].includes(action)){if(selectionActions().some(x=>x[1]===action))specialSelectionAction(action);return}
  if(action==='emptytrash'){if(isTrash(t))emptyTrashDialog();return}
  if(action==='share'){if(sharedSelectionOptions())shareDialog();return}
+ if(action==='favoriteRemove'){removeChosenFavorites();return}
  if(action==='favorite'){if(chosenItems().length)addFavorites();return}
  if(action==='archiveSelection'){if(sharedSelectionOptions())archiveDialog();return}
  if(action==='properties'){if(sharedSelectionOptions())detail();return}
@@ -1326,6 +1367,8 @@ $('modalClose').addEventListener('click',closeModal);$('modal').addEventListener
  if(e.target.closest('[data-gallery-filter-confirm]')){const t=current();if(t.kind==='gallery'){t.galleryFilter=[...$('modalBody').querySelectorAll('input[name="galleryFilter"]:checked')].map(x=>x.value);closeModal();render()}return}
 
  const mode=e.target.closest('[data-local-mode]');if(mode&&localFileSession){renderLocalFile(localFileSession.file,mode.dataset.localMode);return}
+ if(e.target.closest('[data-view-only-apply]')){applyViewOnly();return}
+ if(e.target.closest('[data-view-only-reset]')){applyViewOnly(true);return}
  if(e.target.closest('[data-confirm-extension]')){applyExtensionSelection();return}
  if(e.target.closest('[data-cancel-conflict]')){closeModal();return}
  if(e.target.closest('[data-confirm-conflict]')){const choice=$('modalBody').querySelector('input[name="conflictChoice"]:checked');if(choice&&!choice.disabled)advancePaste(choice.value,$('applyAllConflicts').checked);return}
@@ -1423,7 +1466,7 @@ async function renderLocalFile(file,mode='auto'){
 }
 
 function decorateModal(title){
- const titleKey=title==='Converter arquivo'?'convert':title==='Descompactar'?'extract':title==='Compactado'?'archive':title==='Ordenar'?'sort':title==='Opções'?'more':title.startsWith('Nova pasta')?'folder':title.startsWith('Novo arquivo de texto')?'text':title.startsWith('Novo arquivo')?'file':(title.startsWith('Apagar')||title==='Limpar tudo')?'trash':title==='Restaurar'?'restore':title.startsWith('Renomear')?'edit':title==='Propriedades'?'info':title==='Compartilhar'?'share':title==='Selecionar por extensão'?'check':title==='Conflito de nome'?'files':title==='Compactar'?'archive':title==='Abrir como'||title==='Abrir'?'open':title==='Extrair'?'extract':title==='Instalar'?'install':title==='Reproduzir em sequência'?'play':title==='Reproduzir playlist'?'playlist':title==='Reproduzir slide'?'slides':/\.[a-z0-9]+$/i.test(title)?'file':labelIcon(title);
+ const titleKey=title==='Visualizar Apenas'?'filter':title==='Esconder do módulo'?'eye':title==='Abrir com'?'open':title==='Converter arquivo'?'convert':title==='Descompactar'?'extract':title==='Compactado'?'archive':title==='Ordenar'?'sort':title==='Opções'?'more':title.startsWith('Nova pasta')?'folder':title.startsWith('Novo arquivo de texto')?'text':title.startsWith('Novo arquivo')?'file':(title.startsWith('Apagar')||title==='Limpar tudo')?'trash':title==='Restaurar'?'restore':title.startsWith('Renomear')?'edit':title==='Propriedades'?'info':title==='Compartilhar'?'share':title==='Selecionar por extensão'?'check':title==='Conflito de nome'?'files':title==='Compactar'?'archive':title==='Abrir como'||title==='Abrir'?'open':title==='Extrair'?'extract':title==='Instalar'?'install':title==='Reproduzir em sequência'?'play':title==='Reproduzir playlist'?'playlist':title==='Reproduzir slide'?'slides':/\.[a-z0-9]+$/i.test(title)?'file':labelIcon(title);
  $('modalTitle').innerHTML=iconLabel(titleKey,esc(title));
  $('modalBody').querySelectorAll('button').forEach(b=>{if(b.hasAttribute('data-local-mode')||b.id==='archiveLevelToggle'||b.hasAttribute('data-archive-level')||b.hasAttribute('data-open-target')||b.hasAttribute('data-queue-step')||b.hasAttribute('data-queue-index'))return;if(b.querySelector('.p-icon'))return;const txt=b.textContent;const k=b.dataset.moduleSortValue?({name:'name',size:'size',date:'date',duration:'info'}[b.dataset.moduleSortValue]||'sort'):b.hasAttribute('data-module-confirm-convert')?'convert':b.hasAttribute('data-module-confirm-extract')?'extract':b.hasAttribute('data-module-external')?'open':b.hasAttribute('data-confirm-create')?({folder:'folder',text:'text',file:'file'}[b.dataset.confirmCreate]):b.hasAttribute('data-confirm-delete')?'trash':b.hasAttribute('data-confirm-restore')?'restore':b.hasAttribute('data-confirm-rename')?'check':b.hasAttribute('data-confirm-archive')?'check':b.hasAttribute('data-confirm-install')?'install':b.hasAttribute('data-confirm-extract')?'extract':b.hasAttribute('data-cancel-conflict')?'close':b.hasAttribute('data-confirm-conflict')||b.hasAttribute('data-confirm-extension')||b.hasAttribute('data-gallery-filter-confirm')||b.hasAttribute('data-start-gallery-slide')||b.hasAttribute('data-gallery-create')?'check':b.hasAttribute('data-modal-action')?'close':'info';b.innerHTML=iconLabel(k,esc(txt))});
 }
