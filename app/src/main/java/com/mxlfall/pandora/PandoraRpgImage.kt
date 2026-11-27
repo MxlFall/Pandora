@@ -7,9 +7,9 @@ import java.io.File
 import java.io.FileInputStream
 
 /**
- * Only previews an RPG Maker MV/MZ picture after its owner supplies a valid
- * 128-bit project resource key. This module never searches or guesses keys,
- * never modifies the source and never persists a supplied key on disk.
+ * Opens PNG resources with RPG Maker MV/MZ wrappers. The standard wrapper
+ * obscures only the fixed first sixteen PNG bytes; restore that header and
+ * validate the PNG chunks. No key is searched or guessed, no source modified.
  */
 internal object PandoraRpgImage {
     private const val MAX_RESOURCE_BYTES = 48L * 1024 * 1024
@@ -31,7 +31,36 @@ internal object PandoraRpgImage {
             "Recurso de imagem grande demais ou inválido."
         }
         return if (isPlainPng(file)) FileInputStream(file).use { it.readBytes() }
-        else decode(file, hexKey ?: error("Informe a chave legítima do projeto."))
+        else if (hexKey != null) decode(file, hexKey) else restorePng(file)
+    }
+
+    fun restorePng(file: File): ByteArray {
+        require(file.extension.lowercase() in setOf("rpgmvp", "png_")) { "Recurso RPG Maker inválido." }
+        require(file.isFile && file.canRead() && file.length() in 49L..MAX_RESOURCE_BYTES) { "Recurso inválido." }
+        val wrapped = file.readBytes()
+        require(wrapped.copyOfRange(0,5).toString(Charsets.US_ASCII) in setOf("RPGMV","RPGMZ")) { "Cabeçalho RPG Maker não reconhecido." }
+        val image = wrapped.copyOfRange(16, wrapped.size)
+        pngHeader.copyInto(image)
+        byteArrayOf(0,0,0,13,0x49,0x48,0x44,0x52).copyInto(image,8)
+        val input = java.nio.ByteBuffer.wrap(image)
+        var position=8
+        var sawData=false
+        var sawEnd=false
+        while(position<=image.size-12){
+            val length=input.getInt(position)
+            require(length>=0 && length<=image.size-position-12) { "Chunk PNG inválido." }
+            val type=String(image,position+4,4,Charsets.US_ASCII)
+            val crc=java.util.zip.CRC32().apply{update(image,position+4,length+4)}
+            require(crc.value==(input.getInt(position+8+length).toLong() and 0xffffffffL)) { "Integridade PNG inválida." }
+            if(position==8){
+                require(type=="IHDR"&&length==13&&input.getInt(16)>0&&input.getInt(20)>0) { "IHDR inválido." }
+            }
+            if(type=="IDAT")sawData=true
+            if(type=="IEND"){require(length==0){"IEND inválido."};sawEnd=true;break}
+            position+=length+12
+        }
+        require(sawData&&sawEnd) { "PNG incompleto." }
+        return image
     }
 
     fun decode(file: File, hexKey: String): ByteArray {

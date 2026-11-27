@@ -14,6 +14,7 @@
     try { return JSON.parse(raw); }
     catch (e) { return {ok:false, message:'Resposta do Android inválida.'}; }
   };
+  try { android.setViewerTheme(pandoraTheme); } catch(_) {}
   const rootResult = asJson(android.roots());
   const roots = rootResult.ok ? rootResult.roots : [];
   try {
@@ -258,7 +259,10 @@
       if(!indexedMedia.length)mediaStatus='failed';
       return;
     }
-    indexedMedia=normalizeMedia(response.items||[]);
+    const next=normalizeMedia(response.items||[]);
+    const unchanged=next.length===indexedMedia.length&&next.every((f,i)=>f.thumbUrl===indexedMedia[i].thumbUrl&&f.name===indexedMedia[i].name&&f.modified===indexedMedia[i].modified&&f.size===indexedMedia[i].size&&f.type===indexedMedia[i].type);
+    if(unchanged&&indexedMedia.length){lastMediaScan=Date.now();mediaStatus=response.partial?'partial':'ready';return}
+    indexedMedia=next;
     galleryRevision++;
     lastMediaScan=Date.now();
     mediaStatus=response.partial?'partial':'ready';
@@ -305,9 +309,11 @@
     if(cached) return cached;
     const media=indexedMedia.filter(f=>(p.hidden||!f.name.startsWith('.')) &&
       galleryAllowed(f.name,f.type,f.path,filter));
-    const albumsByPath=new Map(),hierarchyByPath=new Map();
+    const albumsByPath=new Map(),hierarchyByPath=new Map(),byFolder=new Map();
     for(const f of media) {
       const parts=f.path,folderKey=pathKey(parts);
+      if(!byFolder.has(folderKey))byFolder.set(folderKey,[]);
+      byFolder.get(folderKey).push(f);
       let album=albumsByPath.get(folderKey);
       if(!album) {
         album={name:parts.at(-1),type:'folder',path:[...parts],
@@ -328,7 +334,7 @@
         ancestor.size+=f.size;
       }
     }
-    const result={media,albums:[...albumsByPath.values()],
+    const result={media,byFolder,albums:[...albumsByPath.values()],
       hierarchy:[...hierarchyByPath.values()]};
     if(galleryCache.size>12)galleryCache.clear();
     galleryCache.set(key,result);

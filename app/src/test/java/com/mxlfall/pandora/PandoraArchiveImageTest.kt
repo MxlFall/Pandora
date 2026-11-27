@@ -47,6 +47,30 @@ class PandoraArchiveImageTest {
         }
     }
 
+    @Test fun standardWrappedPngOpensWithoutKeyAndRejectsDamage() {
+        val png=java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jfZkAAAAASUVORK5CYII=")
+        // Build a valid PNG with Java CRCs, rather than relying on a fixture encoder.
+        val stream=java.io.ByteArrayOutputStream()
+        val out=java.io.DataOutputStream(stream)
+        out.write(png.copyOfRange(0,8))
+        fun chunk(type:String, data:ByteArray){
+            val t=type.toByteArray(Charsets.US_ASCII)
+            val crc=java.util.zip.CRC32().apply{update(t);update(data)}
+            out.writeInt(data.size);out.write(t);out.write(data);out.writeInt(crc.value.toInt())
+        }
+        chunk("IHDR",byteArrayOf(0,0,0,1,0,0,0,1,8,0,0,0,0))
+        val compressed=java.io.ByteArrayOutputStream()
+        java.util.zip.DeflaterOutputStream(compressed).use{it.write(byteArrayOf(0,0))}
+        chunk("IDAT",compressed.toByteArray());chunk("IEND",byteArrayOf())
+        val valid=stream.toByteArray()
+        val encrypted="RPGMV".toByteArray().copyOf(16)+valid
+        for(i in 0 until 16)encrypted[16+i]=(encrypted[16+i].toInt() xor (i*13+1)).toByte()
+        val file=temp.newFile("test.rpgmvp");file.writeBytes(encrypted)
+        assertArrayEquals(valid,PandoraRpgImage.open(file))
+        encrypted[40]=(encrypted[40].toInt() xor 1).toByte();file.writeBytes(encrypted)
+        assertThrows(IllegalArgumentException::class.java){PandoraRpgImage.open(file)}
+    }
+
     @Test fun unencryptedRpgResourceOpensWithoutPromptOrKey() {
         val content = byteArrayOf(
             0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,

@@ -53,7 +53,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         mediaFiles[key] = file
         return "$ORIGIN/thumb/$key"
     }
-    private val thumbnails = object : LruCache<String, ByteArray>(12 * 1024 * 1024) {
+    private val thumbnails = object : LruCache<String, ByteArray>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
     private val workers = Executors.newSingleThreadExecutor()
@@ -105,7 +105,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
     internal fun viewerRpg(file: File, key: String? = null): ByteArray {
         val scope = rpgKeyScope(file)
-        val bytes = PandoraRpgImage.open(file, key ?: rpgSessionKeys[scope])
+        val bytes = if(key!=null) PandoraRpgImage.open(file,key) else runCatching{PandoraRpgImage.open(file)}.getOrElse{PandoraRpgImage.open(file,rpgSessionKeys[scope] ?: throw it)}
         if (key != null) rpgSessionKeys[scope] = key
         return bytes
     }
@@ -137,6 +137,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val report = trash.moveToTrash(listOf(viewerFile(path)))
         if (report.succeeded > 0) (activity as? PandoraWebActivity)?.mediaViewerChanged = true
         return report
+    }
+
+    @JavascriptInterface
+    fun setViewerTheme(value: String) {
+        if(value in setOf("light","dark")) activity.getSharedPreferences("pandora.appearance",0).edit().putString("theme",value).apply()
     }
 
     @JavascriptInterface
@@ -369,21 +374,17 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         if (!mediaAllowed(file)) return null
         try {
             val ext = file.extension.lowercase()
-            if (ext == "rpgmvp" || ext == "png_") {
-                val keyValue = rpgSessionKeys[rpgKeyScope(file)]
-                return WebResourceResponse("image/png", null,
-                    ByteArrayInputStream(PandoraRpgImage.thumbnail(file, keyValue)))
-            }
-            if (ext == "svg" || ext == "svgz") return PandoraSvgPreview.response(file)
-            if (ext == "psd" || ext == "psb") {
-                val bytes = PandoraPsdPreview.png(file, 288)
-                return WebResourceResponse(
-                    "image/png", null, ByteArrayInputStream(bytes)
-                )
-            }
+            val png = ext in setOf("rpgmvp","png_","psd","psb")
+            val mime = if(png) "image/png" else "image/jpeg"
             val cached = synchronized(thumbnails) { thumbnails.get(key) }
-            if (cached != null)
-                return WebResourceResponse("image/jpeg", null, ByteArrayInputStream(cached))
+            if (cached != null) return WebResourceResponse(mime, null, ByteArrayInputStream(cached))
+            if (ext == "svg" || ext == "svgz") return PandoraSvgPreview.response(file)
+            if(png){
+                val bytes=if(ext=="psd"||ext=="psb") PandoraPsdPreview.png(file,288)
+                else runCatching{PandoraRpgImage.thumbnail(file)}.getOrElse{PandoraRpgImage.thumbnail(file,rpgSessionKeys[rpgKeyScope(file)] ?: throw it)}
+                synchronized(thumbnails){thumbnails.put(key,bytes)}
+                return WebResourceResponse(mime,null,ByteArrayInputStream(bytes))
+            }
             val bitmap = when (file.extension.lowercase()) {
                 in videoExtensions -> ThumbnailUtils.createVideoThumbnail(file, Size(288, 288), null)
                 in imageExtensions -> ThumbnailUtils.createImageThumbnail(file, Size(288, 288), null)

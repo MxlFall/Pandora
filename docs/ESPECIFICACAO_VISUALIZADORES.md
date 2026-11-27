@@ -41,3 +41,10 @@
 - Barras sem fundo, vetores de traço da identidade Pandora, popup escuro e tema dos diálogos. Faixa de miniaturas compacta (janela de até 11), toque para navegar, badge de vídeo.
 - Swipe acompanha dedo com prévia vizinha, snap/cancelamento; pré-carrega miniaturas anterior/próxima em worker separado, cache 8 MiB, não decodifica vídeos inteiros antecipadamente. Restaura última mídia pela lista em sequência idêntica (não ignora arquivo tocado). Busca ±10s usa comando disponível e seek exato, acumulação de toques e relógio otimista até confirmação. Não garante seek em arquivos sem índice/codec.
 - Testar toque/arraste/zoom, seek em mesmo arquivo via as duas origens, vídeo sem busca, rotação, lixeira, lista após renomear, limite de memória, desempenho e contraste sobre vídeos claros. Compilação não equivale a teste físico.
+
+## Lote 03 — v0.14.6
+- Tema claro/escuro persistente na tela Configurações; menus nativos acompanham, superfície de mídia permanece preta. Nomes em uma linha com reticências sem alterar nome real.
+- RPGMVP/PNG_: reconstrução do cabeçalho PNG padrão, validação CRC/IHDR/IDAT/IEND e fallback de chave explícita para formatos não compatíveis; arquivos originais intocados. Teste JVM de wrapper e corrupção. Não houve consulta ao site externo (web indisponível).
+- Galeria: índice por pasta, evita renderizações quando snapshot idêntico, primeiras 20 miniaturas carregam com prioridade, cache de miniaturas 24 MiB incluindo PSD e RPGMVP; não promete ausência de atraso em mídia pesada.
+- Transições: miniatura do destino fica até imagem/primeiro quadro pronto, mensagem de carregamento só após 350 ms sem prévia; descarta tarefas de decodificação obsoletas antes de executar.
+- Lote 03: brilho (deslize vertical esquerdo), volume (direito), bloqueio (botão de desbloqueio), posição de reprodução persistente por versão do arquivo, reprodução automática do próximo vídeo opcional (ignora imagens, desativada por padrão). Gestos só fora dos controles com vídeo sem zoom; brilho local à janela. Testar vídeo curto, seek, rotação, PiP, pasta mista, suspensão, tema e arquivo grande. Sem validação física ainda.
