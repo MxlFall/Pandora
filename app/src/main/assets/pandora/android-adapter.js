@@ -297,7 +297,7 @@
     if(cached){
       dirCache.delete(key);dirCache.set(key,cached);
       if(Date.now()-cached.timestamp<15000&&(!activeFolder||cached.limit>=10000||!cached.truncated))return cached.entries;
-      if(activeFolder&&selectionMode)return cached.entries;
+      if(activeFolder){if(!selectionMode)requestDirectory(path);return cached.entries}
     }
     if(renderingExplorer&&activeFolder&&!searchQuery(tab)){
       requestDirectory(path);
@@ -333,15 +333,17 @@
       return '<p class="empty-message explorer-status">'+iconLabel('folder','Carregando pasta…')+'</p>';
     }
     if(t._explorerKey!==key){t._explorerKey=key;t._explorerLimit=explorerBatch}
+    t._explorerSnapshot=all;
     const shown=Math.min(t._explorerLimit||explorerBatch,all.length);
+    const stale=directoryErrors.has(key)?'<div class="explorer-notice">'+esc(directoryErrors.get(key))+' <button class="explorer-more" data-explorer-retry>'+iconLabel('refresh','Tentar novamente')+'</button></div>':'';
     const warning=cached.truncated?'<p class="explorer-notice">'+iconLabel('info','Listagem limitada: '+cached.entries.length+' de '+cached.count+' itens.')+'</p>':'';
-    return warning+explorerGridHTML(t,all.slice(0,shown),prefs(t),selectionMode&&t.id===active,'data-file','Pasta vazia.')+explorerMoreHTML(shown,all.length);
+    return stale+warning+explorerGridHTML(t,all.slice(0,shown),prefs(t),selectionMode&&t.id===active,'data-file','Pasta vazia.')+explorerMoreHTML(shown,all.length);
   };
   function appendExplorer(t){
     if(current()!==t||searchQuery(t)||t.kind!=='folder'||!isNativeFolder(t.path))return;
     const page=$('pages').querySelector('[data-page="'+t.id+'"]'),grid=page?.querySelector('.file-grid'),more=page?.querySelector('[data-explorer-more]');
     if(!grid||!more)return;
-    const all=itemList(t),start=grid.children.length,end=Math.min(start+explorerBatch,all.length);
+    const all=t._explorerSnapshot||[],start=grid.children.length,end=Math.min(start+explorerBatch,all.length);
     if(end<=start){more.remove();return}
     const template=document.createElement('template');
     template.innerHTML=explorerGridHTML(t,all.slice(start,end),prefs(t),selectionMode&&t.id===active,'data-file');
@@ -360,12 +362,13 @@
   }
   $('pages').addEventListener('click',event=>{
     if(event.target.closest('[data-explorer-more]')){event.preventDefault();event.stopImmediatePropagation();appendExplorer(current());return}
-    if(event.target.closest('[data-explorer-retry]')){event.preventDefault();event.stopImmediatePropagation();directoryErrors.delete(pathKey(current().path));render()}
+    if(event.target.closest('[data-explorer-retry]')){event.preventDefault();event.stopImmediatePropagation();const key=pathKey(current().path);directoryErrors.delete(key);const cached=dirCache.get(key);if(cached)cached.timestamp=0;render()}
   },true);
   const oldRender=render;
   render=function(...args){
     readCount=0;
     const t=current();
+    for(const tab of tabs)if(tab!==t)delete tab._explorerSnapshot;
     if(t?.kind==='folder'&&isNativeFolder(t.path)){
       const key=pathKey(t.path);
       if(t._explorerNavigation!==key){t._explorerNavigation=key;t._explorerKey=key;t._explorerLimit=explorerBatch;t._scrollTop=0;t._resetScroll=true}
@@ -374,6 +377,14 @@
     try{return oldRender(...args)}finally{renderingExplorer=false;watchExplorer(t)}
   };
 
+  const explorerCommandBase=command;
+  command=function(action){
+    const t=current();
+    if(action==='explorer:refresh'&&t?.kind==='folder'&&isNativeFolder(t.path)){
+      hideMenu();const key=pathKey(t.path);directoryPending.delete(key);directoryErrors.delete(key);removeDirectory(key);render();return;
+    }
+    return explorerCommandBase(action);
+  };
   meta = function(name, type, folder) {
     if(Array.isArray(folder)&&folder[0]==='Lixeira')return metadataCache.get(pathKey([...folder,name]))||{size:0,date:0,modified:0};
     if (!Array.isArray(folder) || !isNativeFolder(folder)) {
