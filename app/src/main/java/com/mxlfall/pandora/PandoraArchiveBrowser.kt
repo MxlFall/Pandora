@@ -42,12 +42,14 @@ internal object PandoraArchiveBrowser {
                 require(zip.size() <= MAX_ENTRIES) { "ZIP contém itens demais." }
                 val entries = zip.entries()
                 var nodes = 0
+                var pathChars = 0L
                 while (entries.hasMoreElements()) {
                     val entry = entries.nextElement()
                     val parts = PandoraZipOperations.safeEntryParts(entry.name)
                     var parent = ""
                     parts.forEachIndexed { i, name ->
                         val path = if (parent.isEmpty()) name else "$parent/$name"
+                        require(path.length <= 4096) { "Caminho interno longo demais." }
                         val isFolder = i < parts.lastIndex || entry.isDirectory
                         val map = folders.getOrPut(parent) { linkedMapOf() }
                         val item = Item(name, path, isFolder, if (isFolder) 0 else entry.size.coerceAtLeast(0))
@@ -57,6 +59,8 @@ internal object PandoraArchiveBrowser {
                         }
                         if (previous == null) {
                             require(++nodes <= MAX_ENTRIES * 2) { "ZIP contém pastas demais." }
+                            pathChars += path.length.toLong()
+                            require(pathChars <= 8_000_000L) { "Índice do ZIP grande demais." }
                             map[name] = item
                         }
                         if (isFolder) folders.getOrPut(path) { linkedMapOf() }
@@ -69,7 +73,8 @@ internal object PandoraArchiveBrowser {
             }).also { cached = it }
         }
         val items = index.folders[folder] ?: error("Pasta interna não encontrada.")
-        return Page(items.drop(offset).take(PAGE_SIZE), items.size)
+        val start = offset.coerceAtMost(items.size)
+        return Page(items.subList(start, minOf(start + PAGE_SIZE, items.size)), items.size)
     }
 
     fun list(file: File, folder: String, offset: Int): JSONObject {
