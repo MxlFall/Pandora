@@ -88,6 +88,7 @@ internal object PandoraArchiveBrowser {
 
     /** Compact metadata only; the UI renders a bounded number of rows at a time. */
     fun directory(file: File, folder: String, offset: Int): JSONObject {
+        if(PandoraArchiveFormats.special(file))return PandoraArchiveFormats.directory(file,folder,offset)
         val page = children(file, folder, offset, 500)
         val rows = JSONArray()
         page.items.forEach { rows.put(JSONArray().put(it.name).put(it.folder).put(it.size).put(it.modified)) }
@@ -96,6 +97,10 @@ internal object PandoraArchiveBrowser {
     }
 
     private fun readBounded(file: File, path: String, limit: Int, truncate: Boolean): Pair<ByteArray, Boolean> {
+        if(PandoraArchiveFormats.special(file)){
+            val bytes=PandoraArchiveFormats.bytes(file,path,limit)
+            return bytes to false
+        }
         checkArchive(file)
         PandoraZipOperations.safeEntryParts(path)
         return ZipFile(file, PandoraArchiveEncoding.charset(file)).use { zip ->

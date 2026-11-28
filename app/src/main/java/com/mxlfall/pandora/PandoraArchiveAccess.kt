@@ -48,6 +48,7 @@ internal object PandoraArchiveAccess {
     }
 
     @Synchronized fun materialize(cache:File,archive:File,path:String):File{
+        if(PandoraArchiveFormats.special(archive))return PandoraArchiveFormats.materialize(cache,archive,path)
         checkZip(archive)
         val parts=PandoraZipOperations.safeEntryParts(path)
         val root=File(cache,"archive-view")
@@ -76,6 +77,7 @@ internal object PandoraArchiveAccess {
 
     /** Selection is made in a single virtual directory. Preserve chosen folder trees. */
     fun stageSelection(archive:File,folder:String,names:List<String>,stage:File):List<File>{
+        if(PandoraArchiveFormats.special(archive))return PandoraArchiveFormats.stage(archive,folder,names,stage)
         checkZip(archive)
         if(folder.isNotEmpty())PandoraZipOperations.safeEntryParts(folder)
         require(names.isNotEmpty()&&names.size<=MAX_ENTRIES){"Seleção inválida."}

@@ -192,7 +192,7 @@
   },true);
   function perform(command, payload, onDone) {
     const heavy=Boolean(progressActions[command]);
-    const archiveRead=['archiveBrowse','archivePreview','archiveDirectory','archiveThumbnails','archiveVerify','archiveNested','archiveEncoding'].includes(command);
+    const archiveRead=['archiveBrowse','archivePreview','archiveDirectory','archiveThumbnails','archiveVerify','archiveNested','archiveEncoding','archiveUnlock'].includes(command);
     if(heavy&&progressJobs.size>=3){toast('Limite de 3 operações em andamento.');return false}
     if(!heavy&&!archiveRead&&quickWorking){toast('Aguarde a operação rápida.');return false}
     if(!heavy&&!archiveRead)quickWorking=true;
@@ -615,7 +615,7 @@
       toast('Este módulo ainda não tem acesso nativo a esses arquivos.');
       return;
     }
-    if(name.toLowerCase().endsWith('.zip')) { nativeArchiveList(path,name);return; }
+    if(/\.(zip|rar|tar|gz|tgz)$/i.test(name)) { nativeArchiveList(path,name);return; }
     const mediaType=PandoraFormats.identify(name,type).type;
     if(mediaType==='image'||mediaType==='video'){nativeFolderMedia(name,path,mediaType);return}
     if(openDocument(name,mediaType,path))return;
@@ -845,7 +845,7 @@
         if(!valid())return;
         if(!r.ok){z.loading=false;z.error=r.message||'ZIP indisponível.';if(active===tab.id)render();return}
         const rows=Array.isArray(r.items)?r.items:[];
-        if(offset===0){z.revision=r.revision||'';z.encoding=r.encoding||'UTF-8';}
+        if(offset===0){z.revision=r.revision||'';z.encoding=r.encoding||'UTF-8';z.readOnly=Boolean(r.readOnly);z.encrypted=Boolean(r.encrypted);z.locked=Boolean(r.locked);}
         else if(z.revision!==(r.revision||'')){z.loading=false;z.error='O ZIP mudou durante a leitura. Atualize a pasta.';if(current()===tab)render();return}
         z.total=Number(r.count)||0;
         for(const row of rows){
@@ -876,7 +876,7 @@
     if(z.error)return '<div class="tool-page"><p class="empty-message">'+esc(z.error)+'</p><button class="action secondary" data-zip-retry>Tentar novamente</button></div>';
     const all=archiveItems(tab,query);
     const grid=explorerGridHTML(tab,all.slice(0,z.limit),prefs(tab),selectionMode&&tab.id===active,'data-zip-file',query?'Nenhum resultado encontrado.':'Pasta vazia.');
-    return grid+(all.length>z.limit?'<button type="button" class="action secondary" data-zip-more style="display:block;margin:12px auto">Carregar mais</button>':'');
+    return (z.locked?'<button class="action secondary" data-zip-unlock>Informar senha do ZIP</button>':'')+grid+(all.length>z.limit?'<button type="button" class="action secondary" data-zip-more style="display:block;margin:12px auto">Carregar mais</button>':'');
   };
   const zipPreviewBase=window.PandoraFilePreview;
   const archiveThumbCache=new Map(),archiveThumbPending=new Set();
@@ -885,7 +885,7 @@
   function thumbHTML(data,name){return '<span class="file-media-thumb"><img loading="lazy" alt="'+esc(name)+'" src="data:image/png;base64,'+data+'">'+thumbnailTypeBadge('image',name)+'</span>'}
   window.PandoraFilePreview=(file,tab)=>{
     if(!archiveTab(tab))return zipPreviewBase(file,tab);
-    if(file.type!=='image')return iconFor(file.type);
+    if(file.type!=='image'||tab.archive.locked)return iconFor(file.type);
     const key=thumbKey(tab,file),cached=archiveThumbCache.get(key);
     return '<span data-zip-thumb="'+esc(file.name)+'">'+(cached?thumbHTML(cached,file.name):iconFor(file.type))+'</span>';
   };
@@ -945,9 +945,9 @@
       if(done)done(r);render();toast(r.message||'Extração concluída.');
     });
   }
-  function zipWritable(t){return archiveTab(t)&&t.archive.path[0]!=='@nested'&&(!t.archive.encoding||t.archive.encoding==='UTF-8')}
+  function zipWritable(t){return archiveTab(t)&&/\.zip$/i.test(t.archive.name)&&!t.archive.readOnly&&t.archive.path[0]!=='@nested'&&(!t.archive.encoding||t.archive.encoding==='UTF-8')}
   function zipEdit(t,operation,entries=[],newName='',source=null){
-    if(!zipWritable(t)){toast('Este ZIP está em modo somente leitura.');return false}
+    if(!zipWritable(t)){toast('Este compactado está em modo somente leitura.');return false}
     const z=t.archive,folder=z.folder;
     const payload={path:[...z.path],internalFolder:folder,operation,entries,newName,revision:z.revision||''};
     if(source?.archivePath){payload.sourceArchive=[...source.archivePath];payload.sourceFolder=source.archiveFolder;payload.sourceRevision=source.archiveRevision||'';payload.entries=source.items.map(x=>x[0]);if(operation!=='copyZip')payload.revision=source.archiveRevision||payload.revision;}
@@ -990,6 +990,7 @@
     if(action==='cut'&&!zipWritable(t)){toast('ZIP somente leitura.');return}
     if(action==='copy'||action==='cut'){clipboard=clip;exitSelection();toast(action==='cut'?'Escolha outra pasta dentro deste ZIP.':'Itens copiados — escolha a pasta de destino.');return}
     if(action==='extract'){
+      if(z.locked){unlockArchive(t);return}
       if(z.path[0]==='@nested'){clipboard=clip;exitSelection();toast('Escolha uma pasta real e cole para extrair a seleção.');return}
       const destination=z.path.slice(0,-1);
       modal('Extrair seleção','<p>'+files.length+' item(ns) para '+esc(displayPath(destination))+'</p><p class="note">Os arquivos originais do ZIP não serão alterados.</p><button class="action" data-zip-extract-confirm>Extrair</button>');
@@ -1066,7 +1067,7 @@
   mainMenu=function(){
     if(!archiveTab(current()))return zipMenuBase();
     if(selectionMode){const files=zipSelected(current());const options=[['Extrair','zip:extract'],['Copiar','zip:copy']];if(zipWritable(current())){options.push(['Cortar','zip:cut'],['Apagar','zip:delete']);if(files.length===1)options.push(['Renomear','zip:rename']);}if(files.length===1&&files[0].name.toLowerCase().endsWith('.apk'))options.unshift(['Instalar','zip:install']);showMenu(files.length?options:[],'Opções de seleção');return}
-    showMenu([['Visualização　›','visual'],['Selecionar','select'],...(zipWritable(current())?[['Nova pasta','zip:mkdir']]:[]),['Definir caracteres','zip:encoding'],...(canZipPaste(current())?[['Colar no ZIP','zip:paste']]:[]),['Verificar integridade','zip:verify'],['Atualizar','zip:refresh'],['Fechar janela','zip:close']]);
+    showMenu([['Visualização　›','visual'],['Selecionar','select'],...(zipWritable(current())?[['Nova pasta','zip:mkdir']]:[]),...(/\.zip$/i.test(current().archive.name)?[['Definir caracteres','zip:encoding']]:[]),...(current().archive.encrypted?[['Informar senha','zip:unlock']]:[]),...(canZipPaste(current())?[['Colar no ZIP','zip:paste']]:[]),['Verificar integridade','zip:verify'],['Atualizar','zip:refresh'],['Fechar janela','zip:close']]);
   };
   const zipCommandBase=command;
   command=function(action){
@@ -1075,6 +1076,9 @@
     if(action==='select'){hideMenu();clearSearch();t.selected.clear();selectionMode=true;render();return}
     if(action==='selectall'){hideMenu();const names=archiveItems(t).map(f=>f.name);selectionMode=true;if(names.every(n=>t.selected.has(n)))t.selected.clear();else names.forEach(n=>t.selected.add(n));render();return}
     if(['zip:copy','zip:cut','zip:extract','zip:delete','zip:rename'].includes(action)){zipSelectionAction(action.split(':')[1]);return}
+    if(action==='zip:unlock'){
+      hideMenu();unlockArchive(t);return;
+    }
     if(action==='zip:encoding'){
       hideMenu();const z=t.archive,options=[['UTF-8','UTF-8 (padrão)'],['CP437','CP437 (ZIP clássico)'],['windows-1252','Windows-1252 (ocidental)'],['Shift_JIS','Shift_JIS (japonês)'],['GBK','GBK (chinês)']];
       modal('Definir caracteres','<p class="note">Altera a leitura de nomes sem modificar o ZIP. A edição com codificação alternativa fica bloqueada.</p>'+options.map(([value,label])=>'<button class="action secondary" style="display:block;width:100%;margin:5px 0" data-zip-encoding="'+value+'">'+esc(label)+(z.encoding===value?' ✓':'')+'</button>').join(''));
@@ -1095,9 +1099,23 @@
     if(action==='visual'||action==='main')return zipCommandBase(action);
     hideMenu();
   };
+  function unlockArchive(tab){
+    const z=tab.archive;
+    modal('Senha do ZIP','<input type="password" id="zipPassword" autocomplete="off" placeholder="Senha"><p class="note">A senha é usada apenas nesta sessão. Arquivos abertos podem ocupar cache privado.</p><button class="action" data-unlock-confirm>Desbloquear</button>');
+    $('modalBody').querySelector('[data-unlock-confirm]').addEventListener('click',()=>{
+      const input=$('zipPassword'),password=input.value;
+      if(!password){toast('Informe a senha.');return}
+      input.value='';closeModal();
+      perform('archiveUnlock',{path:z.path,password},r=>{
+        if(r.ok){z.locked=false;if(current()===tab)archiveLoad(tab,z.folder,true);else z.dirty=true}
+        else toast(r.message||'Não foi possível desbloquear.');
+      });
+    },{once:true});
+  }
   function zipPreview(tab,entry){
     const z=tab.archive;
-    if(entry.name.toLowerCase().endsWith('.zip')){
+    if(z.locked){unlockArchive(tab);return}
+    if(/\.(zip|rar|tar|gz|tgz)$/i.test(entry.name)){
       perform('archiveNested',{path:z.path,entry:entry.path},r=>{if(r.ok&&Array.isArray(r.path))openZipTab(r.path,entry.name);else toast(r.message||'Não foi possível abrir ZIP interno.')});return;
     }
     if(['image','video'].includes(entry.type)){
@@ -1120,9 +1138,10 @@
   }
 
   $('pages').addEventListener('click',event=>{
-    const t=current(),button=event.target.closest('[data-zip-file],[data-zip-more],[data-zip-retry]');
+    const t=current(),button=event.target.closest('[data-zip-file],[data-zip-more],[data-zip-retry],[data-zip-unlock]');
     if(!archiveTab(t)||!button)return;
     event.preventDefault();event.stopImmediatePropagation();
+    if(button.hasAttribute('data-zip-unlock')){unlockArchive(t);return}
     if(button.hasAttribute('data-zip-more')){t.archive.limit+=100;render();return}
     if(button.hasAttribute('data-zip-retry')){archiveLoad(t,t.archive.folder,true);return}
     const entry=t.archive.entries.find(f=>f.name===button.dataset.zipFile);
@@ -1135,9 +1154,9 @@
     if(!isNativeFolder(c.path)){toast('Abra uma pasta real.');return}
     const names=c.items.map(item=>item.name);
     const password=$('extractPassword')?.value||'';
-    if(password){toast('ZIP com senha ainda não está disponível. Nenhum arquivo foi alterado.');return}
+    if(password){toast('Abra o ZIP, informe a senha em Opções e extraia os itens selecionados.');return}
     if(names.some(n=>!n.toLowerCase().endsWith('.zip'))){
-      toast('A extração real disponível nesta versão é ZIP.');return;
+      toast('Abra o compactado e use Selecionar → Extrair.');return;
     }
     const separate=Boolean($('extractFolders')?.checked);
     closeModal();exitSelection();

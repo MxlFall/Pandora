@@ -1,0 +1,268 @@
+package com.mxlfall.pandora
+
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.ByteArrayOutputStream
+import java.io.FilterInputStream
+import java.util.UUID
+import java.util.zip.GZIPInputStream
+import net.lingala.zip4j.ZipFile as ProtectedZip
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Read-only backends. Never create links or execute archive contents.
+ * TAR/GZ is sequential; ZIP and RAR can use their directory headers. */
+internal object PandoraArchiveFormats {
+    private const val MAX_ENTRIES=25000
+    private const val MAX_ONE=2L*1024*1024*1024
+    private const val MAX_TOTAL=6L*1024*1024*1024
+    private const val MAX_VIEW=512L*1024*1024
+    private const val MAX_CACHE=1024L*1024*1024
+    private data class Entry(val path:String,val folder:Boolean,val size:Long,val encrypted:Boolean=false)
+    private data class Index(val entries:List<Entry>,val folders:Map<String,List<Entry>>)
+    private data class Password(val chars:CharArray,val token:String)
+    private val passwords=linkedMapOf<String,Password>()
+    private val types=linkedMapOf<String,Boolean>()
+    private var cached:Pair<String,Index>?=null
+    private val session=UUID.randomUUID().toString()
+    private fun key(file:File)=file.canonicalPath+":"+PandoraArchiveEncoding.revision(file)
+    @Synchronized fun encrypted(file:File):Boolean{
+        if(!file.extension.equals("zip",true))return false
+        val key=key(file)
+        return types[key]?:ProtectedZip(file).use{zip->
+            zip.setCharset(PandoraArchiveEncoding.charset(file))
+            zip.isEncrypted.also{types[key]=it;while(types.size>32)types.remove(types.keys.first())}
+        }
+    }
+    fun special(file:File)=!file.extension.equals("zip",true)||encrypted(file)
+    private fun supported(file:File){
+        require(file.isFile&&file.canRead()&&file.extension.lowercase() in setOf("zip","rar","tar","gz","tgz")){"Compactado indisponível."}
+    }
+    @Synchronized private fun password(file:File)=passwords[key(file)]?.chars?.copyOf()
+    @Synchronized fun unlocked(file:File)=passwords.containsKey(key(file))
+    @Synchronized fun clear(cache:File){
+        passwords.values.forEach{it.chars.fill('\u0000')};passwords.clear()
+        File(cache,"archive-view/protected-"+session).deleteRecursively()
+    }
+    @Synchronized fun unlock(file:File,value:CharArray){
+        try{
+            require(encrypted(file)&&value.isNotEmpty()&&value.size<=1024){"Informe a senha do ZIP."}
+            // Authenticate by reading the smallest encrypted file completely.
+            ProtectedZip(file,value).use{zip->
+                zip.setCharset(PandoraArchiveEncoding.charset(file))
+                val header=zip.fileHeaders.filter{it.isEncrypted&&!it.isDirectory}.minByOrNull{it.uncompressedSize}
+                    ?:error("Nenhum arquivo criptografado encontrado.")
+                require(header.uncompressedSize in 0..MAX_ONE){"Arquivo grande demais para validar a senha."}
+                try{zip.getInputStream(header).use{copyStream(it,discard,header.uncompressedSize,MAX_ONE,false)}}
+                catch(e:Exception){throw IllegalArgumentException("Senha incorreta ou ZIP criptografado corrompido.",e)}
+            }
+            require(passwords.size<16||passwords.containsKey(key(file))){"Limite de ZIPs protegidos por sessão."}
+            passwords.remove(key(file))?.chars?.fill('\u0000')
+            passwords[key(file)]=Password(value.copyOf(),UUID.randomUUID().toString())
+        }finally{value.fill('\u0000')}
+    }
+    private val discard=object:OutputStream(){override fun write(b:Int){};override fun write(b:ByteArray,off:Int,len:Int){}}
+    private fun check(){if(Thread.currentThread().isInterrupted)throw java.io.IOException("Leitura interrompida.");PandoraOperation.check()}
+    private fun normalized(raw:String,rar:Boolean=false):String?{
+        var name=if(rar)raw.replace('\\','/')else raw
+        while(name.startsWith("./"))name=name.removePrefix("./")
+        if(name.isEmpty()||name==".")return null
+        require(name.length<=4096){"Caminho interno longo demais."}
+        return PandoraZipOperations.safeEntryParts(name).joinToString("/")
+    }
+    private fun copyStream(input:InputStream,out:OutputStream,expected:Long,limit:Long,progress:Boolean):Long{
+        val buffer=ByteArray(65536);var total=0L
+        while(true){
+            check();val count=input.read(buffer);if(count<0)break
+            total+=count;require(total<=limit&&(expected<0||total<=expected)){"Tamanho interno excedido."}
+            out.write(buffer,0,count);if(progress)PandoraOperation.advance(count)
+        }
+        require(expected<0||total==expected){"Tamanho interno incorreto."}
+        return total
+    }
+    private fun bounded(out:OutputStream,expected:Long,limit:Long,progress:Boolean,write:(OutputStream)->Unit):Long{
+        var count=0L
+        val sink=object:OutputStream(){
+            override fun write(value:Int){check();require(++count<=limit&&(expected<0||count<=expected)){"Tamanho interno excedido."};out.write(value);if(progress)PandoraOperation.advance(1)}
+            override fun write(bytes:ByteArray,offset:Int,length:Int){
+                check();count+=length;require(count<=limit&&(expected<0||count<=expected)){"Tamanho interno excedido."}
+                out.write(bytes,offset,length);if(progress)PandoraOperation.advance(length)
+            }
+        }
+        write(sink);require(expected<0||count==expected){"Tamanho interno incorreto."};return count
+    }
+    /** Visitor invokes the writer only for entries whose data is requested.
+     * Writer is valid only during the current callback. */
+    private fun visit(file:File,visitor:(Entry,(OutputStream)->Unit)->Unit){
+        supported(file);var count=0;var declared=0L
+        fun emit(entry:Entry,writer:(OutputStream)->Unit){
+            check();require(++count<=MAX_ENTRIES){"Compactado contém itens demais."}
+            require(entry.size in -1L..MAX_ONE){"Entrada grande demais."}
+            declared=Math.addExact(declared,entry.size.coerceAtLeast(0))
+            require(declared<=MAX_TOTAL){"Compactado ultrapassa limite de expansão."}
+            visitor(entry,writer)
+        }
+        val lower=file.name.lowercase()
+        when{
+            lower.endsWith(".zip")->{
+                val secret=password(file)
+                try{
+                    val reader=if(secret==null)ProtectedZip(file)else ProtectedZip(file,secret)
+                    reader.use{zip->
+                        zip.setCharset(PandoraArchiveEncoding.charset(file))
+                        for(h in zip.fileHeaders){
+                            val path=normalized(h.fileName)?:continue
+                            emit(Entry(path,h.isDirectory,h.uncompressedSize,h.isEncrypted)){out->
+                                require(!h.isEncrypted||secret!=null){"Informe a senha do ZIP em Opções."}
+                                zip.getInputStream(h).use{copyStream(it,out,h.uncompressedSize,MAX_ONE,false)}
+                            }
+                        }
+                    }
+                }finally{secret?.fill('\u0000')}
+            }
+            lower.endsWith(".rar")->{
+                val options=com.github.junrar.ArchiveOptions.builder().maxDictionarySize(16L*1024*1024).build()
+                com.github.junrar.Archive(file,options).use{rar->
+                    require(!rar.isEncrypted){"RAR com senha não suportado."}
+                    for(h in rar.fileHeaders){
+                        require(!h.isEncrypted&&!h.isSplitBefore&&!h.isSplitAfter){"RAR criptografado ou dividido em volumes não suportado."}
+                        val path=normalized(h.fileName,true)?:continue
+                        emit(Entry(path,h.isDirectory,h.fullUnpackSize)){out->rar.extractFile(h,out)}
+                    }
+                }
+            }
+            lower.endsWith(".tar")||lower.endsWith(".tar.gz")||lower.endsWith(".tgz")->{
+                file.inputStream().buffered().use{raw->
+                    val decoded=if(lower.endsWith(".tar"))raw else GZIPInputStream(raw,65536)
+                    val limited=object:FilterInputStream(decoded){
+                        var used=0L
+                        fun account(n:Long){check();if(n>0){used+=n;require(used<=MAX_TOTAL+128L*1024*1024){"TAR ultrapassa limite de expansão."}}}
+                        override fun read():Int=super.read().also{if(it>=0)account(1)}
+                        override fun read(b:ByteArray,off:Int,len:Int):Int=super.read(b,off,len).also{account(it.toLong())}
+                        override fun skip(n:Long):Long=super.skip(n).also{account(it)}
+                    }
+                    TarArchiveInputStream(limited).use{tar->
+                        while(true){
+                            check();val h=tar.nextTarEntry?:break
+                            require((h.isDirectory||h.isFile)&&!h.isSymbolicLink&&!h.isLink&&!h.isSparse){"TAR contém link ou entrada especial não suportada."}
+                            val path=normalized(h.name)?:continue
+                            emit(Entry(path,h.isDirectory,h.size)){out->copyStream(tar,out,h.size,MAX_ONE,false)}
+                        }
+                    }
+                }
+            }
+            lower.endsWith(".gz")->{
+                val path=normalized(file.name.dropLast(3))?:error("Nome GZ inválido.")
+                emit(Entry(path,false,-1)){out->GZIPInputStream(file.inputStream().buffered(),65536).use{copyStream(it,out,-1,MAX_ONE,false)}}
+            }
+            else->error("Formato não suportado.")
+        }
+    }
+    @Synchronized private fun index(file:File):Index{
+        val key=key(file);cached?.takeIf{it.first==key}?.let{return it.second}
+        val entries=mutableListOf<Entry>()
+        val explicit=hashSetOf<String>()
+        val folders=linkedMapOf<String,MutableMap<String,Entry>>("" to linkedMapOf())
+        var nodes=0;var chars=0L
+        visit(file){entry,_->
+            require(explicit.add(entry.path)){"Nome repetido no compactado."}
+            entries.add(entry)
+            var parent=""
+            val parts=entry.path.split('/')
+            parts.forEachIndexed{i,name->
+                val path=if(parent.isEmpty())name else "$parent/$name"
+                val dir=i<parts.lastIndex||entry.folder
+                val map=folders.getOrPut(parent){linkedMapOf()}
+                val item=if(i<parts.lastIndex)Entry(path,true,0)else entry
+                val old=map[name]
+                require(old==null||(old.folder&&dir)){"Conflito de nomes no compactado."}
+                if(old==null){chars+=path.length;require(++nodes<=MAX_ENTRIES*2&&chars<=8_000_000){"Índice muito grande."};map[name]=item}
+                if(dir)folders.getOrPut(path){linkedMapOf()}
+                parent=path
+            }
+        }
+        return Index(entries,folders.mapValues{(_,v)->v.values.sortedWith(compareBy<Entry>{!it.folder}.thenBy{it.path.lowercase()})}).also{cached=key to it}
+    }
+    fun directory(file:File,folder:String,offset:Int):JSONObject{
+        require(offset in 0..MAX_ENTRIES*2){"Página inválida."}
+        val list=index(file).folders[folder]?:error("Pasta não encontrada.")
+        val rows=JSONArray()
+        list.drop(offset).take(500).forEach{rows.put(JSONArray().put(it.path.substringAfterLast('/')).put(it.folder).put(it.size.coerceAtLeast(0)).put(0))}
+        val protected=encrypted(file)
+        val locked=protected&&!unlocked(file)
+        return JSONObject().put("ok",true).put("items",rows).put("count",list.size).put("offset",offset)
+            .put("encoding",PandoraArchiveEncoding.name(file)).put("revision",PandoraArchiveEncoding.revision(file)+if(protected)":"+unlocked(file) else "")
+            .put("readOnly",true).put("encrypted",protected).put("locked",locked)
+    }
+    fun read(file:File,path:String,out:OutputStream,limit:Long):Long{
+        val entry=index(file).entries.firstOrNull{it.path==path&&!it.folder}?:error("Arquivo interno não encontrado.")
+        require(entry.size<=limit){"Arquivo grande demais para abrir."}
+        var total=-1L
+        visit(file){item,writer->if(item.path==entry.path)total=bounded(out,item.size,limit,false,writer)}
+        require(total>=0){"Arquivo interno não encontrado."};return total
+    }
+    fun bytes(file:File,path:String,limit:Int):ByteArray{
+        val out=ByteArrayOutputStream();read(file,path,out,limit.toLong());return out.toByteArray()
+    }
+    @Synchronized fun materialize(cache:File,file:File,path:String):File{
+        val entry=index(file).entries.firstOrNull{it.path==path&&!it.folder}?:error("Arquivo interno não encontrado.")
+        val protected=encrypted(file)
+        val secret=if(protected)passwords[key(file)]?:error("Informe a senha do ZIP em Opções.")else null
+        val root=File(cache,"archive-view")
+        require(root.isDirectory||root.mkdirs()){"Cache indisponível."}
+        val base=if(protected)File(root,"protected-"+session)else root
+        val name=UUID.nameUUIDFromBytes((key(file)+":"+path+":"+(secret?.token?:"")).toByteArray()).toString()
+        val folder=File(base,name);val target=File(folder,path.substringAfterLast('/'))
+        if(target.isFile&&(entry.size<0||target.length()==entry.size))return target
+        val used=root.walkTopDown().filter{it.isFile}.sumOf{it.length()}
+        val available=minOf(MAX_VIEW,MAX_CACHE-used)
+        require(available>0&&entry.size<=available){"Cache cheio ou arquivo interno grande demais."}
+        require(folder.isDirectory||folder.mkdirs()){"Cache indisponível."}
+        if(entry.size>=0)PandoraStorageErrors.requireSpace(folder,entry.size)
+        val tmp=File(folder,".part-"+UUID.randomUUID())
+        try{
+            tmp.outputStream().buffered().use{read(file,path,it,available)}
+            java.nio.file.Files.move(tmp.toPath(),target.toPath())
+            return target
+        }finally{tmp.delete()}
+    }
+    fun stage(file:File,folder:String,names:List<String>,stage:File):List<File>{
+        require(names.isNotEmpty()&&names.size<=MAX_ENTRIES&&names.distinct().size==names.size){"Seleção inválida."}
+        names.forEach{PandoraPathPolicy.validateSegment(it)}
+        val wanted=names.toSet()
+        val prefix=if(folder.isEmpty())"" else "$folder/"
+        val idx=index(file)
+        require(idx.folders[folder]?.map{it.path.substringAfterLast('/')}?.containsAll(wanted)==true){"Seleção não encontrada."}
+        fun chosen(e:Entry)=e.path.startsWith(prefix)&&e.path.removePrefix(prefix).substringBefore('/') in wanted
+        val entries=idx.entries.filter{chosen(it)}
+        PandoraStorageErrors.requireSpace(stage,entries.sumOf{it.size.coerceAtLeast(0)})
+        var total=0L
+        PandoraOperation.total(entries.size)
+        visit(file){entry,writer->
+            if(chosen(entry)){
+                val target=File(stage,entry.path.removePrefix(prefix))
+                require(PandoraPathPolicy.isChild(stage.canonicalPath,target.canonicalPath)){"Destino inválido."}
+                PandoraOperation.item(entry.path,entry.size.coerceAtLeast(0))
+                if(entry.folder){require(target.isDirectory||target.mkdirs()){"Não foi possível criar pasta."}}
+                else{
+                    require(!target.exists()&&(target.parentFile!!.isDirectory||target.parentFile!!.mkdirs())){"Destino duplicado ou inválido."}
+                    target.outputStream().buffered().use{total+=bounded(it,entry.size,minOf(MAX_ONE,MAX_TOTAL-total),true,writer)}
+                }
+                PandoraOperation.next()
+            }
+        }
+        return names.map{File(stage,it)}
+    }
+    fun verify(file:File):PandoraArchiveEditor.Verification{
+        val idx=index(file);var total=0L;var files=0
+        PandoraOperation.total(idx.entries.size)
+        visit(file){entry,writer->
+            PandoraOperation.item(entry.path,entry.size.coerceAtLeast(0))
+            if(!entry.folder){total+=bounded(discard,entry.size,minOf(MAX_ONE,MAX_TOTAL-total),true,writer);files++}
+            PandoraOperation.next()
+        }
+        return PandoraArchiveEditor.Verification(idx.entries.size,files,total)
+    }
+}

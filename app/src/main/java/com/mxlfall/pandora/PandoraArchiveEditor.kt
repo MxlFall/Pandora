@@ -22,6 +22,7 @@ internal object PandoraArchiveEditor {
     fun edit(archive:File,folder:String,operation:String,names:List<String>,
              newName:String="",inputs:List<File> = emptyList(), sourceFolder:String="", beforeCommit:()->Unit = {}):Int {
         require(archive.isFile&&archive.canRead()&&archive.extension.equals("zip",true)){"ZIP indisponível."}
+        require(!PandoraArchiveFormats.special(archive)){"ZIP protegido ou formato somente leitura."}
         require(PandoraArchiveEncoding.name(archive)=="UTF-8"){"Edição com codificação alternativa ainda não disponível."}
         val parent=archive.parentFile?:error("Pasta indisponível.")
         require(parent.canWrite()&&!Files.isSymbolicLink(archive.toPath())){"ZIP somente leitura."}
@@ -174,6 +175,7 @@ internal object PandoraArchiveEditor {
     data class Verification(val entries:Int,val files:Int,val bytes:Long)
     /** Read every entry and validate declared size and CRC, without extracting files. */
     fun verify(archive:File):Verification{
+        if(PandoraArchiveFormats.special(archive))return PandoraArchiveFormats.verify(archive)
         require(archive.isFile&&archive.canRead()&&archive.extension.equals("zip",true)){"ZIP indisponível."}
         ZipFile(archive, PandoraArchiveEncoding.charset(archive)).use{zip->
             require(zip.size()<=MAX_ENTRIES){"ZIP contém itens demais."}

@@ -117,6 +117,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         catalogueWorker.shutdownNow()
         mediaFiles.clear()
         rpgSessionKeys.clear()
+        PandoraArchiveFormats.clear(activity.cacheDir)
         thumbnails.evictAll()
     }
 
@@ -295,7 +296,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             command=="mediaIndex"||command=="mediaIndexFull"->mediaWorker
             command=="moduleIndex"||command=="moduleMetadata"->catalogueWorker
             command=="archiveThumbnails"->archiveThumbWorker
-            command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveNested","archiveEncoding")->archiveReader
+            command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveNested","archiveEncoding","archiveUnlock")->archiveReader
             else->workers
         }
         queue.execute{
@@ -723,7 +724,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val sources=selected(request);val destination=folder("destination")
                 sources.map{it.canonicalPath}+(if(request.optBoolean("separate",true))sources.map{File(destination,it.nameWithoutExtension).canonicalPath}else listOf(destination.canonicalPath))
             }
-            "archiveBrowse","archivePreview","archiveDirectory","archiveThumbnails","archiveOpen","archiveNested","archiveEncoding"->listOf(archiveFile(request.getJSONArray("path")).canonicalPath)
+            "archiveBrowse","archivePreview","archiveDirectory","archiveThumbnails","archiveOpen","archiveNested","archiveEncoding","archiveUnlock"->listOf(archiveFile(request.getJSONArray("path")).canonicalPath)
             "archiveEdit"->{
                 val archive=resolve(request.getJSONArray("path"))
                 val op=request.optString("operation")
@@ -995,6 +996,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             "archiveThumbnails" -> {
                 PandoraArchiveBrowser.thumbnails(archiveFile(request.getJSONArray("path")),request.getJSONArray("entries")).toString()
             }
+            "archiveUnlock" -> {
+                val file=archiveFile(request.getJSONArray("path"))
+                PandoraArchiveFormats.unlock(file,request.getString("password").toCharArray())
+                success("Senha validada nesta sessão.")
+            }
             "archiveEncoding" -> {
                 val file=archiveFile(request.getJSONArray("path"))
                 PandoraArchiveEncoding.set(file,request.getString("encoding"))
@@ -1007,11 +1013,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 require(depth<=3){"Limite de três níveis de ZIPs internos."}
                 val source=archiveFile(path)
                 val entry=request.getString("entry")
-                require(entry.endsWith(".zip",true)){"Selecione um ZIP interno."}
+                require(entry.substringAfterLast('.').lowercase() in setOf("zip","rar","tar","gz","tgz")){"Selecione um compactado interno."}
                 require(nestedZips.size<24){"Limite de ZIPs internos nesta sessão. Reinicie o aplicativo para liberar."}
                 val file=PandoraArchiveAccess.materialize(activity.cacheDir,source,entry)
                 // Verify the central directory before exposing the handle.
-                PandoraArchiveBrowser.children(file,"",0)
+                PandoraArchiveBrowser.directory(file,"",0)
                 val token=java.util.UUID.randomUUID().toString()
                 nestedZips[token]=NestedZip(file,depth)
                 JSONObject().put("ok",true).put("path",JSONArray().put("@nested").put(token)).toString()
