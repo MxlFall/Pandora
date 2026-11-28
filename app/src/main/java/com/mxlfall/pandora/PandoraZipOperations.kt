@@ -39,7 +39,7 @@ internal object PandoraZipOperations {
         require(!Files.isSymbolicLink(file.toPath())) { "Links simbólicos não são permitidos." }
     }
 
-    fun create(files: List<File>, folder: File, name: String, level: Int): JSONObject {
+    fun create(files: List<File>, folder: File, name: String, level: Int, rootContents:Boolean=false, trackRoots:Boolean=true): JSONObject {
         PandoraPathPolicy.validateSegment(name)
         require(name.lowercase().endsWith(".zip")) { "Escolha um nome terminado em .zip." }
         require(folder.isDirectory && folder.canWrite()) { "Destino indisponível." }
@@ -48,7 +48,8 @@ internal object PandoraZipOperations {
         val output = File(folder, name)
         require(!output.exists()) { "Já existe um arquivo com esse nome." }
         val temp = File(folder, ".pandora-zip-" + UUID.randomUUID() + ".part")
-        PandoraOperation.total(files.size)
+        if(trackRoots)PandoraOperation.total(files.size)
+        if(rootContents){require(files.size==1&&files.single().isDirectory){"Selecione uma pasta."};checkNoLinks(files.single())}
         var count = 0
         var total = 0L
         try {
@@ -84,7 +85,11 @@ internal object PandoraZipOperations {
                         zip.closeEntry()
                     }
                 }
-                files.forEach { add(it, it.name);PandoraOperation.next() }
+                if(rootContents){
+                    val root=files.single()
+                    (root.listFiles()?:error("Não foi possível ler a pasta "+root.name)).forEach{add(it,it.name)}
+                    if(trackRoots)PandoraOperation.next()
+                }else files.forEach { add(it, it.name);if(trackRoots)PandoraOperation.next() }
             }
             PandoraOperation.check()
             require(!output.exists()) { "Já existe um arquivo com esse nome." }

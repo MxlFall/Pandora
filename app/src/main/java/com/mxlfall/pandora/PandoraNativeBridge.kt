@@ -89,6 +89,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
     private val workers = Executors.newSingleThreadExecutor()
     private val archiveReader = Executors.newSingleThreadExecutor()
+    private val archiveThumbWorker = Executors.newSingleThreadExecutor()
     private val pathLocks = PandoraFileTasks.locks
     // Large gallery indexing must never block real file operations or opening.
     private val mediaWorker = Executors.newSingleThreadExecutor()
@@ -111,6 +112,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         // Process-owned file tasks are independent of this WebView.
         workers.shutdownNow()
         archiveReader.shutdownNow()
+        archiveThumbWorker.shutdownNow()
         mediaWorker.shutdownNow()
         catalogueWorker.shutdownNow()
         mediaFiles.clear()
@@ -161,7 +163,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     internal fun viewerFile(path: String): File {
         if(isArchivePath(path)){
             val (source,entry)=archiveSource(JSONArray(path))
-            return pathLocks.withPaths(listOf(source.canonicalPath)){
+            return pathLocks.withReadPaths(listOf(source.canonicalPath)){
                 val file=PandoraArchiveAccess.materialize(activity.cacheDir,source,entry)
                 require(fileType(file) in setOf("image","video")){"Mídia indisponível."}
                 file
@@ -175,7 +177,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     internal fun viewerThumbnail(path: String): android.graphics.Bitmap? {
         if(isArchivePath(path)){
             val (source,entry)=archiveSource(JSONArray(path))
-            return pathLocks.withPaths(listOf(source.canonicalPath)){PandoraArchiveBrowser.thumbnail(source,entry)}
+            return pathLocks.withReadPaths(listOf(source.canonicalPath)){PandoraArchiveBrowser.thumbnail(source,entry)}
         }
         val file = viewerFile(path)
         val ext = file.extension.lowercase()
@@ -281,7 +283,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val queue=when{
             command=="mediaIndex"||command=="mediaIndexFull"->mediaWorker
             command=="moduleIndex"||command=="moduleMetadata"->catalogueWorker
-            command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveThumbnails")->archiveReader
+            command=="archiveThumbnails"->archiveThumbWorker
+            command in setOf("archiveBrowse","archivePreview","archiveDirectory")->archiveReader
             else->workers
         }
         queue.execute{
@@ -710,8 +713,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 sources.map{it.canonicalPath}+(if(request.optBoolean("separate",true))sources.map{File(destination,it.nameWithoutExtension).canonicalPath}else listOf(destination.canonicalPath))
             }
             "archiveBrowse","archivePreview","archiveDirectory","archiveThumbnails","archiveOpen"->listOf(readFile(request.getJSONArray("path")).canonicalPath)
-            "archiveExtractSelection"->listOf(resolve(request.getJSONArray("path")).canonicalPath,folder("destination").canonicalPath)
-            "archiveCreate"->names()+File(folder("folder"),checkName(request.getString("name"))).canonicalPath
+            "archiveExtractSelection"->{
+                val destination=folder("destination");val names=request.getJSONArray("names")
+                listOf(resolve(request.getJSONArray("path")).canonicalPath)+(0 until names.length()).map{File(destination,checkName(names.getString(it))).canonicalPath}
+            }
+            "archiveCreate"->{
+                val destination=folder("folder");val inputs=selected(request)
+                inputs.map{it.canonicalPath}+(if(request.optBoolean("individual",false))inputs.map{File(destination,checkName(it.name+".zip")).canonicalPath}else listOf(File(destination,checkName(request.getString("name"))).canonicalPath))
+            }
             "moduleConvert"->listOf(resolve(request.getJSONArray("path")).canonicalPath,moduleFolder("Cópia de Conversão").canonicalPath)
             "moduleExtract"->{
                 val source=resolve(request.getJSONArray("path"))
@@ -727,7 +736,21 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     @JavascriptInterface
     fun action(command:String,requestJson:String):String=try{
         val request=JSONObject(requestJson)
-        pathLocks.withPaths(mutationPaths(command,request)){executeAction(command,request)}
+        val paths=mutationPaths(command,request)
+        when {
+            command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveThumbnails","archiveOpen","archiveList") ->
+                pathLocks.withReadPaths(if(command=="archiveList")listOf(readFile(request.getJSONArray("path")).canonicalPath)else paths){executeAction(command,request)}
+            command=="transfer"&&!request.optBoolean("move",false) -> {
+                val count=selected(request).size
+                pathLocks.withAccess(paths.take(count),paths.drop(count)){executeAction(command,request)}
+            }
+            command=="archiveCreate" -> {
+                val count=selected(request).size
+                pathLocks.withAccess(paths.take(count),paths.drop(count)){executeAction(command,request)}
+            }
+            command=="archiveExtractSelection" -> pathLocks.withAccess(paths.take(1),paths.drop(1)){executeAction(command,request)}
+            else -> pathLocks.withPaths(paths){executeAction(command,request)}
+        }
     }catch(e:Exception){failureJson(e)}
 
     /** Build a new grant-scoped intent for each chooser action. No implicit
@@ -899,7 +922,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val token=PandoraDocumentSessions.put(PandoraDocumentSession(queue,queue.indexOf(file).coerceAtLeast(0),kind))
                 activity.runOnUiThread{
                     if(!activity.isFinishing&&!activity.isDestroyed)
-                        activity.startActivity(Intent(activity,PandoraDocumentActivity::class.java).putExtra("session",token))
+                        { (activity as? PandoraWebActivity)?.returningFromInternalViewer=true
+                          activity.startActivity(Intent(activity,PandoraDocumentActivity::class.java).putExtra("session",token)) }
                     else PandoraDocumentSessions.take(token)
                 }
                 success("Abrindo visualizador.")
@@ -914,7 +938,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val token = PandoraMediaSessions.put(PandoraMediaSession(this, paths, index))
                 activity.runOnUiThread {
                     if (!activity.isFinishing && !activity.isDestroyed)
-                        activity.startActivity(Intent(activity, PandoraMediaActivity::class.java).putExtra("session", token))
+                        { (activity as? PandoraWebActivity)?.returningFromInternalViewer=true
+                          activity.startActivity(Intent(activity, PandoraMediaActivity::class.java).putExtra("session", token)) }
                     else PandoraMediaSessions.take(token)
                 }
                 success("Abrindo mídia.")
@@ -966,7 +991,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     val kind=PandoraDocumentFormats.kind(file.name)?:error("Formato sem visualizador interno; extraia para abrir externamente.")
                     val token=PandoraDocumentSessions.put(PandoraDocumentSession(listOf(file),0,kind))
                     activity.runOnUiThread{
-                        if(!activity.isFinishing&&!activity.isDestroyed)activity.startActivity(Intent(activity,PandoraDocumentActivity::class.java).putExtra("session",token))
+                        if(!activity.isFinishing&&!activity.isDestroyed){(activity as? PandoraWebActivity)?.returningFromInternalViewer=true;activity.startActivity(Intent(activity,PandoraDocumentActivity::class.java).putExtra("session",token))}
                         else PandoraDocumentSessions.take(token)
                     }
                 }
@@ -1002,9 +1027,31 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             "archiveCreate" -> {
                 val inputs = selected(request)
                 val folder = resolve(request.getJSONArray("folder"))
-                val name = checkName(request.getString("name"))
                 val level = request.optInt("level", 6)
-                (if(saf.useSaf(folder))saf.zipCreate(inputs,folder,name,level)else PandoraZipOperations.create(inputs,folder,name,level)).toString()
+                val viaSaf=saf.useSaf(folder)
+                if(request.optBoolean("individual",false)){
+                    require(inputs.size>=2&&inputs.all{it.isDirectory}){"Selecione pelo menos duas pastas para compactar individualmente."}
+                    PandoraOperation.total(inputs.size)
+                    var done=0
+                    val errors=mutableListOf<String>()
+                    for(input in inputs){
+                        if(PandoraOperation.current.get()?.cancelled==true)break
+                        try{
+                            val name=checkName(input.name+".zip")
+                            PandoraOperation.item(name)
+                            if(viaSaf)saf.zipCreate(listOf(input),folder,name,level,rootContents=true,trackRoots=false)
+                            else PandoraZipOperations.create(listOf(input),folder,name,level,rootContents=true,trackRoots=false)
+                            done++
+                        }catch(e:Exception){errors.add(input.name+": "+PandoraStorageErrors.describe(e))}
+                        finally{PandoraOperation.next()}
+                    }
+                    if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; ZIPs concluídos foram mantidos.")
+                    JSONObject().put("ok",errors.isEmpty()).put("completed",done).put("errors",JSONArray(errors))
+                        .put("message",done.toString()+" ZIP(s) criado(s)."+if(errors.isEmpty())"" else " "+errors.size+" falha(s).").toString()
+                }else{
+                    val name=checkName(request.getString("name"))
+                    (if(viaSaf)saf.zipCreate(inputs,folder,name,level)else PandoraZipOperations.create(inputs,folder,name,level)).toString()
+                }
             }
             "archiveList" -> {
                 val archive = resolve(request.getJSONArray("path"))

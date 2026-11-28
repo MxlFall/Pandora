@@ -255,14 +255,14 @@ internal class PandoraSafStorage(private val context:Context,private val removab
     }
     /** Reuse the audited ZIP parser on private staging. No direct writes on SD.
      * Only items created by this invocation may be rolled back. */
-    fun zipCreate(inputs:List<File>,folder:File,name:String,level:Int):JSONObject{
+    fun zipCreate(inputs:List<File>,folder:File,name:String,level:Int,rootContents:Boolean=false,trackRoots:Boolean=true):JSONObject{
         val parent=directory(folder)
         require(child(parent,name)==null){"Já existe um arquivo com esse nome."}
         val stage=staging()
         try{
-            val result=PandoraZipOperations.create(inputs,stage,name,level)
-            PandoraOperation.total(1);PandoraOperation.current.get()?.done=0
-            copyUnique(File(stage,name),parent,name);PandoraOperation.next()
+            val result=PandoraZipOperations.create(inputs,stage,name,level,rootContents,trackRoots)
+            if(trackRoots){PandoraOperation.total(1);PandoraOperation.current.get()?.done=0}
+            copyUnique(File(stage,name),parent,name);if(trackRoots)PandoraOperation.next()
             return result
         }finally{stage.deleteRecursively()}
     }

@@ -200,7 +200,7 @@
     callbacks.set(id, response => {
       endOperation(id);
       if(!heavy&&!archiveRead)quickWorking=false;
-      if(!archiveRead){dirCache.clear();metadataCache.clear();}
+      if(mutationCommands.has(command)){dirCache.clear();metadataCache.clear();}
       if (onDone) onDone(response);
       else { toast(response.message || 'Operação concluída.'); render(); }
       if((response.ok||response.completed>0)&&['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','restore','erase','eraseBatch','moduleConvert','moduleExtract'].includes(command)){
@@ -794,6 +794,14 @@
     nativeArchiveContext={id:t.id,path:[...t.path],names};
     hideMenu();
     browserArchiveDialog();
+    if(names.length>1&&chosenItems(t).every(x=>x[1]==='folder')){
+      const input=$('archiveName');
+      input.insertAdjacentHTML('afterend','<label class="archive-check"><input type="checkbox" id="archiveIndividual">Compactar individualmente</label><p id="archiveIndividualNote" class="note hidden">Cada pasta terá seu próprio ZIP, com nome original e conteúdo na raiz.</p>');
+      $('archiveIndividual').addEventListener('change',e=>{
+        input.disabled=e.target.checked;
+        $('archiveIndividualNote').classList.toggle('hidden',!e.target.checked);
+      });
+    }
     $('modalBody').querySelectorAll('input[name="archiveType"]').forEach(input=>{
       if(input.value!=='ZIP'){
         input.disabled=true;
@@ -1072,14 +1080,16 @@
       toast('ZIP com senha ainda não está disponível; nenhum arquivo foi criado.');
       return;
     }
+    const individual=Boolean($('archiveIndividual')?.checked);
     let name=$('archiveName')?.value.trim()||'';
-    if(!name){toast('Informe um nome para o ZIP.');return}
-    if(!name.toLowerCase().endsWith('.zip')) name+='.zip';
-    if(!validItemName(name)){toast('Nome inválido.');return}
+    if(individual)name='';
+    if(!individual&&!name){toast('Informe um nome para o ZIP.');return}
+    if(!individual&&!name.toLowerCase().endsWith('.zip')) name+='.zip';
+    if(!individual&&!validItemName(name)){toast('Nome inválido.');return}
     const levels={'Guardar':0,'Rápido':1,'Standard':6,'Melhor':9};
     const level=levels[$('archiveLevel')?.value]??6;
     closeModal();exitSelection();
-    perform('archiveCreate',{folder:[...c.path],names:[...c.names],name,level},r=>{
+    perform('archiveCreate',{folder:[...c.path],names:[...c.names],name,level,individual},r=>{
       render()
       toast(r.message||'Não foi possível compactar.');
     });

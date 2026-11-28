@@ -1,25 +1,26 @@
 package com.mxlfall.pandora
 
-/** A task may reserve extra destination names on its own thread; other tasks
- * may mutate siblings but never an ancestor/descendant of an active item. */
+/** Shared readers, exclusive writers; overlapping ancestor/descendant claims
+ * conflict only when at least one claim writes. Same-thread nesting is safe. */
 internal class PandoraPathLocks {
-    private val active=mutableMapOf<String,Pair<Thread,Int>>()
-    @Synchronized private fun acquire(paths:Set<String>){
+    private data class Claim(val path:String,val owner:Thread,val write:Boolean)
+    private val active=mutableListOf<Claim>()
+    @Synchronized private fun acquire(claims:List<Claim>){
+        require(claims.none{p->active.any{a->a.owner!==p.owner&&(a.write||p.write)&&
+            (PandoraPathPolicy.isInside(a.path,p.path)||PandoraPathPolicy.isInside(p.path,a.path))}}){
+            "Outra operação está modificando este arquivo ou pasta, ou precisa de acesso exclusivo. Tente novamente após concluí-la."
+        }
+        active.addAll(claims)
+    }
+    @Synchronized private fun release(claims:List<Claim>){
+        claims.forEach{active.remove(it)}
+    }
+    fun <T> withAccess(reads:List<String>,writes:List<String>,block:()->T):T{
         val owner=Thread.currentThread()
-        require(paths.none{p->active.any{(a,claim)->claim.first!==owner&&(PandoraPathPolicy.isInside(a,p)||PandoraPathPolicy.isInside(p,a))}}){
-            "Outra operação usa este arquivo ou pasta. Tente novamente após concluí-la."
-        }
-        for(path in paths)active[path]=owner to ((active[path]?.second?:0)+1)
+        val claims=reads.distinct().map{Claim(it,owner,false)}+writes.distinct().map{Claim(it,owner,true)}
+        acquire(claims)
+        try{return block()}finally{release(claims)}
     }
-    @Synchronized private fun release(paths:Set<String>){
-        for(path in paths){
-            val claim=active[path]?:continue
-            if(claim.second<=1)active.remove(path)else active[path]=claim.first to claim.second-1
-        }
-    }
-    fun <T> withPaths(paths:List<String>,block:()->T):T{
-        val keys=paths.toSet()
-        acquire(keys)
-        try{return block()}finally{release(keys)}
-    }
+    fun <T> withPaths(paths:List<String>,block:()->T):T=withAccess(emptyList(),paths,block)
+    fun <T> withReadPaths(paths:List<String>,block:()->T):T=withAccess(paths,emptyList(),block)
 }

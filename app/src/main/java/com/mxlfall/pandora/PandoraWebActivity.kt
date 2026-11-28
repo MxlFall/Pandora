@@ -39,6 +39,7 @@ class PandoraWebActivity : ComponentActivity() {
     private lateinit var bridge: PandoraNativeBridge
     private var permissionDialogOpen = false
     private var storageGranted = false
+    @Volatile internal var returningFromInternalViewer = false
     @Volatile internal var mediaViewerChanged = false
     @Volatile internal var mediaViewerAction: String? = null
     private val requestLegacy = registerForActivityResult(
@@ -165,6 +166,7 @@ class PandoraWebActivity : ComponentActivity() {
         safRoot=savedInstanceState?.getString("safRoot")?.let{java.io.File(it)}
         safTarget=savedInstanceState?.getString("safTarget")?.let{java.io.File(it)}
         safDialogOpen=safTarget!=null
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.rgb(48,42,37)))
         window.statusBarColor = Color.rgb(48, 42, 37)
         window.navigationBarColor = Color.rgb(48, 42, 37)
         bridge = PandoraNativeBridge(this)
@@ -341,10 +343,12 @@ class PandoraWebActivity : ComponentActivity() {
                 mediaViewerChanged = false
                 val action = mediaViewerAction
                 mediaViewerAction = null
-                val refresh = "typeof pandoraAndroidRefresh === 'function' && !videoViewerState ? pandoraAndroidRefresh(" + changed + ") : null"
+                val internalViewer=returningFromInternalViewer
+                returningFromInternalViewer=false
+                val refresh = if(internalViewer&&!changed) "null" else "typeof pandoraAndroidRefresh === 'function' && !videoViewerState ? pandoraAndroidRefresh(" + changed + ") : null"
                 val callback = if (action == null) refresh else refresh +
                     ";window.PandoraViewerReturn && window.PandoraViewerReturn(" + JSONObject.quote(action) + ")"
-                webView.evaluateJavascript(callback, null)
+                if(callback!="null")webView.post{if(!isFinishing&&!isDestroyed)webView.evaluateJavascript(callback,null)}
             }
             if (!storageGranted && !permissionDialogOpen) updateStoragePermission()
         }
