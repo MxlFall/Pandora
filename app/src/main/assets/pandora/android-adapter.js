@@ -92,10 +92,8 @@
     if(!paths.length||!isNativeFolder(t.path))return;
     moduleHideContext={id:t.id,path:pathKey(t.path),paths};
     const icons={gallery:'image',video:'video',audio:'music',book:'books',app:'app',convert:'convert',archive:'archive'};
-    const m=$('menu');
-    m.classList.remove('visual-menu','new-menu','selection-menu');m.classList.add('module-hide-menu');
-    m.innerHTML='<div class="menu-heading"><button data-menu="main" aria-label="Voltar">'+icon('back')+'</button>'+iconLabel('eye','Esconder do módulo')+'</div><div class="module-hide-grid">'+Object.entries(moduleLabels).map(([kind,label])=>'<label class="module-hide-choice"><input type="checkbox" value="'+kind+'" data-module-hide-choice '+(paths.every(path=>hiddenInModule(kind,path))?'checked':'')+'>'+icon(icons[kind])+'<span>'+esc(label)+'</span></label>').join('')+'</div><div class="module-hide-actions"><button data-menu="main">'+iconLabel('close','Cancelar')+'</button><button data-menu="modulehide:apply">'+iconLabel('check','Aplicar')+'</button></div>';
-    positionMenu();m.classList.remove('hidden');$('overlay').classList.remove('hidden');
+    const body=menuHeading('Esconder do módulo','eye',true)+'<div class="module-hide-grid">'+Object.entries(moduleLabels).map(([kind,label])=>'<label class="module-hide-choice"><input type="checkbox" value="'+kind+'" data-module-hide-choice '+(paths.every(path=>hiddenInModule(kind,path))?'checked':'')+'>'+icon(icons[kind])+'<span>'+esc(label)+'</span></label>').join('')+'</div><div class="module-hide-actions"><button data-menu="main">'+iconLabel('close','Cancelar')+'</button><button data-menu="modulehide:apply">'+iconLabel('check','Aplicar')+'</button></div>';
+    openMenu(body,'module-hide-menu');
   }
   function moduleRulesDialog(kind){
     const rules=hiddenRulePaths(kind);
@@ -209,7 +207,7 @@
     if(!operationErrors.length)return;
     if(!$('modal').classList.contains('hidden')||!operationOverlay.hidden)return;
     const currentError=operationErrors[0];
-    modal('Falha na operação','<div class="operation-error-details"><p>'+esc(progressActions[currentError.command]||({'create':'Criar','rename':'Renomear'})[currentError.command]||'Operação')+' · '+currentError.completed+' concluído(s)</p>'+currentError.entries.map(s=>'<div class="operation-error-entry">'+esc(String(s))+'</div>').join('')+'</div><button class="action" data-operation-error-ok>'+iconLabel('check','OK')+'</button>');
+    modal('Falha na operação','<div class="operation-error-details"><p class="operation-error-summary">'+esc(progressActions[currentError.command]||({'create':'Criar','rename':'Renomear'})[currentError.command]||'Operação')+' · '+currentError.completed+' concluído(s)</p>'+currentError.entries.map(s=>'<div class="operation-error-entry">'+icon('info')+'<span>'+esc(String(s))+'</span></div>').join('')+'</div><div class="dialog-actions"><button class="action" data-operation-error-ok>'+iconLabel('check','OK')+'</button></div>');
   }
   $('modal').addEventListener('click',e=>{
     if(!e.target.closest('[data-operation-error-ok]'))return;
@@ -227,7 +225,7 @@
       if(!heavy&&!archiveRead)quickWorking=false;
       if(mutationCommands.has(command)){invalidateDirectories();}
       if (onDone) onDone(response);
-      else { toast(response.message || 'Operação concluída.'); render(); }
+      else { toast(response.message || (response.ok?'Operação concluída.':'Não foi possível concluir a operação.')); render(); }
       if((response.ok||response.completed>0)&&['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','archiveEdit','restore','erase','eraseBatch','moduleConvert','moduleExtract'].includes(command)){
         galleryCache.clear();galleryDirty=true;if(current()?.kind==='gallery')requestMediaIndex(true);
         moduleDirty=true;if(current()?.kind==='module')requestModuleIndex(true);
@@ -1736,9 +1734,8 @@
   const moduleSortChoices=[['name','Nome','name'],['type','Tipo','type'],['size','Tamanho','size'],['date','Modificação','date'],['duration','Duração','info']];
   function moduleVisualMenu(t){
     if(current()!==t)return;
-    const menu=$('menu');menu.classList.remove('new-menu','selection-menu','module-hide-menu');menu.classList.add('visual-menu');
-    const section=(title,ico,choices,field)=>'<div class="visual-heading">'+iconLabel(ico,title)+'</div><div class="choice-group" data-group="'+(field==='sort'?'sort':field)+'">'+choices.map(([value,label,i])=>'<button class="'+(String(t[field==='sort'?'moduleSort':field==='ascending'?'moduleAscending':field==='view'?'moduleView':field==='size'?'moduleSize':'moduleRatio'])===String(value)?'chosen':'')+'" data-menu="module:pref:'+field+':'+value+'">'+iconLabel(i,label)+'</button>').join('')+'</div>';
-    menu.innerHTML='<div class="menu-heading"><button data-menu="main" aria-label="Voltar">'+icon('back')+'</button>'+iconLabel('eye','Visualização')+'</div>'+
+    const section=(title,ico,choices,field)=>menuChoiceGroup(title,ico,field,choices,t[{sort:'moduleSort',ascending:'moduleAscending',view:'moduleView',size:'moduleSize',ratio:'moduleRatio'}[field]],value=>'data-menu="module:pref:'+field+':'+esc(value)+'"');
+    const body=menuHeading('Visualização','eye',true)+
       section('Visualizar','eye',[['grid','Grade','grid'],['compact','Compacto','compact'],['list','Lista','list']],'view')+
       section('Tamanho','size',[['large','Grande','large'],['medium','Médio','medium'],['small','Pequeno','small']],'size')+
       section('Ordenar','sort',moduleSortChoices.filter(([v])=>t.title==='Aplicativos'&&moduleMode(t)==='Instalados'?v==='name':v!=='duration'||['Música','Vídeo'].includes(t.title)),'sort')+
@@ -1746,7 +1743,7 @@
       (t.title==='Biblioteca'?section('Capas','image',[['original','Original','originalratio'],['square','Quadrado','squarecrop']],'ratio')+
         '<button class="submenu-row" data-menu="module:pref:names:toggle">'+iconLabel(t.moduleNames?'check':'unchecked','Exibir nomes')+'</button>':'')+
       '<button class="submenu-row" data-menu="module:pref:hidden:toggle">'+iconLabel(t.moduleHidden?'check':'unchecked','Mostrar arquivos ocultos')+'</button>';
-    positionMenu();menu.classList.remove('hidden');$('overlay').classList.remove('hidden');
+    openMenu(body,'visual-menu',true);
   }
   function moduleToggleView(t){moduleVisualMenu(t)}
   function moduleSortDialog(t){moduleVisualMenu(t)}
@@ -1946,12 +1943,12 @@
     if(current()?.kind==='gallery'){
       const t=current();
       moduleMainMenu();
-      if(!selectionMode)$('menu').insertAdjacentHTML('beforeend','<button class="submenu-row" data-menu="modulehidden">'+iconLabel('eye',t.showModuleExcluded?'Ocultar escondidos':'Mostrar escondidos')+'</button><button class="submenu-row" data-menu="modulehidden:manage">'+iconLabel('restore','Gerenciar escondidos')+'</button>');
+      if(!selectionMode)$('menu').insertAdjacentHTML('beforeend','<button class="submenu-row" data-menu="modulehidden:menu">'+iconLabel('eye','Escondidos')+icon('chevron')+'</button>');
       return;
     }
     if(current()?.kind==='module'){
       const t=current(),installed=t.title==='Aplicativos'&&moduleMode(t)==='Instalados';
-      showMenu(installed?[['Visualização ›','module:view'],['Atualizar','module:refresh']]:[['Visualização ›','module:view'],['Ordenar ›','module:sort'],['Atualizar','module:refresh'],[t.showModuleExcluded?'Ocultar escondidos':'Mostrar escondidos','modulehidden'],['Gerenciar escondidos','modulehidden:manage'],...(['Música','Vídeo'].includes(t.title)?[[metadataBusy?'Analisando metadados…':'Analisar metadados','module:metadata']]:[])]);return
+      showMenu(installed?[['Visualização ›','module:view'],['Atualizar','module:refresh']]:[['Visualização ›','module:view'],['Atualizar','module:refresh'],['Escondidos ›','modulehidden:menu'],...(['Música','Vídeo'].includes(t.title)?[[metadataBusy?'Analisando metadados…':'Analisar metadados','module:metadata']]:[])]);return
     }
     return moduleMainMenu();
   };
@@ -1973,15 +1970,16 @@
       const t=current(),kind=action.split(':')[1];
       hideFromModule(kind,selectedNames(t).map(n=>filePath(t.path,n)));return;
     }
+    if(action==='modulehidden:menu'){const t=current();showMenu([[t.showModuleExcluded?'Ocultar escondidos':'Mostrar escondidos','modulehidden'],['Gerenciar escondidos','modulehidden:manage']],'Escondidos',true);return}
     if(action==='modulehidden'||action==='modulehidden:manage'){
       const t=current(),kind=t.kind==='gallery'?'gallery':({'Música':'audio','Vídeo':'video','Biblioteca':'book','Aplicativos':'app','Compactados':'archive','Conversor':'convert'})[t.title];
       if(!kind)return;
       hideMenu();
       if(action==='modulehidden:manage'){moduleRulesDialog(kind);return}
-      t.showModuleExcluded=!t.showModuleExcluded;galleryCache.clear();render();return;
+      t.showModuleExcluded=!t.showModuleExcluded;galleryCache.clear();render();command('modulehidden:menu');return;
     }
     if(action.startsWith('module:')){
-      hideMenu();const t=current();
+      const t=current();if(!action.startsWith('module:pref:'))hideMenu();
       if(action.startsWith('module:pref:')){
         const [, ,field,value]=action.split(':');
         if(field==='view'&&['grid','compact','list'].includes(value))t.moduleView=value;
