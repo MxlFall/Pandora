@@ -1054,7 +1054,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val folder=request.optString("internalFolder","")
                 fun checkRevision(file:File,key:String){
                     val expected=request.optString(key,"")
-                    require(expected.isEmpty()||expected==PandoraArchiveEncoding.revision(file)){"O ZIP mudou desde a seleção. Atualize e selecione novamente."}
+                    require(expected.isEmpty()||expected==PandoraArchiveFormats.revision(file)){"O ZIP mudou desde a seleção. Atualize e selecione novamente."}
                 }
                 checkRevision(archive,"revision")
                 val changed=if(op=="copyZip"){
@@ -1072,9 +1072,12 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 JSONObject().put("ok",true).put("completed",changed).put("message","ZIP atualizado: "+changed+" item(ns).").toString()
             }
             "archiveVerify" -> {
-                val result=PandoraArchiveEditor.verify(archiveFile(request.getJSONArray("path")))
+                val source=archiveFile(request.getJSONArray("path"))
+                val result=PandoraArchiveEditor.verify(source)
+                val tar=source.name.lowercase().let{it.endsWith(".tar")||it.endsWith(".tar.gz")||it.endsWith(".tgz")}
+                val message=if(tar)"Leitura e estrutura verificadas: "+result.files+" arquivo(s). TAR não possui CRC individual dos conteúdos." else "Integridade verificada: "+result.files+" arquivo(s), sem erros."
                 JSONObject().put("ok",true).put("entries",result.entries).put("files",result.files).put("bytes",result.bytes)
-                    .put("message","Integridade verificada: "+result.files+" arquivo(s), sem erros.").toString()
+                    .put("message",message).toString()
             }
             "archiveExtractSelection" -> {
                 val source=archiveFile(request.getJSONArray("path"))

@@ -27,6 +27,7 @@ internal object PandoraArchiveFormats {
     private val types=linkedMapOf<String,Boolean>()
     private var cached:Pair<String,Index>?=null
     private val session=UUID.randomUUID().toString()
+    private var cleanedOldProtectedCache=false
     private fun key(file:File)=file.canonicalPath+":"+PandoraArchiveEncoding.revision(file)
     @Synchronized fun encrypted(file:File):Boolean{
         if(!file.extension.equals("zip",true))return false
@@ -37,6 +38,7 @@ internal object PandoraArchiveFormats {
         }
     }
     fun special(file:File)=!file.extension.equals("zip",true)||encrypted(file)
+    fun revision(file:File)=PandoraArchiveEncoding.revision(file)+if(encrypted(file))":"+unlocked(file) else ""
     private fun supported(file:File){
         require(file.isFile&&file.canRead()&&file.extension.lowercase() in setOf("zip","rar","tar","gz","tgz")){"Compactado indisponível."}
     }
@@ -193,7 +195,7 @@ internal object PandoraArchiveFormats {
         val protected=encrypted(file)
         val locked=protected&&!unlocked(file)
         return JSONObject().put("ok",true).put("items",rows).put("count",list.size).put("offset",offset)
-            .put("encoding",PandoraArchiveEncoding.name(file)).put("revision",PandoraArchiveEncoding.revision(file)+if(protected)":"+unlocked(file) else "")
+            .put("encoding",PandoraArchiveEncoding.name(file)).put("revision",revision(file))
             .put("readOnly",true).put("encrypted",protected).put("locked",locked)
     }
     fun read(file:File,path:String,out:OutputStream,limit:Long):Long{
@@ -212,6 +214,10 @@ internal object PandoraArchiveFormats {
         val secret=if(protected)passwords[key(file)]?:error("Informe a senha do ZIP em Opções.")else null
         val root=File(cache,"archive-view")
         require(root.isDirectory||root.mkdirs()){"Cache indisponível."}
+        if(!cleanedOldProtectedCache){
+            root.listFiles()?.filter{it.name.startsWith("protected-")&&it.name!="protected-"+session}?.forEach{it.deleteRecursively()}
+            cleanedOldProtectedCache=true
+        }
         val base=if(protected)File(root,"protected-"+session)else root
         val name=UUID.nameUUIDFromBytes((key(file)+":"+path+":"+(secret?.token?:"")).toByteArray()).toString()
         val folder=File(base,name);val target=File(folder,path.substringAfterLast('/'))

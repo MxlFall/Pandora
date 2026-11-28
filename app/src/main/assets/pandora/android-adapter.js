@@ -988,6 +988,7 @@
     hideMenu();
     if(action==='delete'||action==='rename'){if(action==='rename'&&files.length!==1)return;zipEditDialog(t,action,files);return}
     if(action==='cut'&&!zipWritable(t)){toast('ZIP somente leitura.');return}
+    if(action==='copy'&&z.locked){unlockArchive(t);return}
     if(action==='copy'||action==='cut'){clipboard=clip;exitSelection();toast(action==='cut'?'Escolha outra pasta dentro deste ZIP.':'Itens copiados — escolha a pasta de destino.');return}
     if(action==='extract'){
       if(z.locked){unlockArchive(t);return}
