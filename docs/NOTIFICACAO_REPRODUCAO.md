@@ -1,0 +1,5 @@
+# Ajuste da notificação de reprodução
+Registro do print Android 10: controles aparecem, usuário informa que não são funcionais. Não há informação sobre quais comandos falharam.
+- Mantém MediaStyle nativo para Android 10–15; sistema decide o layout, espaçamento e barra temporal. Ícone monocromático próprio; ícones de transporte Pandora, botão encerrar em quadrado, título/álbum/artista quando disponíveis, sem horário redundante.
+- Ações de notificação identificam sessão por token e URI imutável; não reiniciam foreground service em cada toque. Play prepara se idle e reinicia se terminou, pausa/toggle, seek, anterior/próximo da fila ou ±10s no arquivo único. Estado e posição sincronizados com MediaSession, incluindo estado de erro e capacidades de seek. Sem promessa de fila de vídeos completa, retorno ao player/miniplayer ou capa real nesta correção.
+- Testar no Moto E7 e outras versões Android: toque de cada botão, buscar com barra, tocar após fim, próximo/anterior em fila, vídeo único ±10s, bloquear tela, trocar arquivo, encerrar e tocar notificação antiga. Verificar que não reinicia a faixa nem abre outra reprodução. Compilação não substitui testes reais.

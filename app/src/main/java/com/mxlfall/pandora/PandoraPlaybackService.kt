@@ -75,6 +75,12 @@ class PandoraPlaybackService:Service(){
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
         val current=slot
         if(current==null){stopSelf(startId);return START_NOT_STICKY}
+        // Notification actions address one playback session only. Stale controls cannot affect a new player.
+        if(intent?.action!=null){
+            if(intent.getStringExtra("token")==current.token&&attached===current&&current.ready)control(intent.action.orEmpty())
+            return START_NOT_STICKY
+        }
+        if(intent?.getStringExtra("token")!=current.token){stopSelf(startId);return START_NOT_STICKY}
         if(attached!==current){
             detach()
             attached=current
@@ -83,7 +89,9 @@ class PandoraPlaybackService:Service(){
                     override fun onPlay(){control("play")}
                     override fun onPause(){control("pause")}
                     override fun onStop(){control("stop")}
-                    override fun onSeekTo(pos:Long){if(slot===current&&current.player.isCurrentMediaItemSeekable)current.player.seekTo(pos.coerceAtLeast(0))}
+                    override fun onSeekTo(pos:Long){if(slot===current&&current.player.isCurrentMediaItemSeekable){val p=current.player;p.seekTo(pos.coerceIn(0,p.duration.coerceAtLeast(0)));refresh()}}
+                    override fun onFastForward(){control("forward")}
+                    override fun onRewind(){control("rewind")}
                     override fun onSkipToNext(){control("next")}
                     override fun onSkipToPrevious(){control("previous")}
                 },handler)
@@ -103,25 +111,28 @@ class PandoraPlaybackService:Service(){
             if(slot===current){slot=null;if(current.owned)runCatching{current.player.release()}}
             stopSelf(startId);return START_NOT_STICKY
         }
-        if(intent?.getStringExtra("token")==current.token)intent?.action?.let{control(it)}
         return START_NOT_STICKY
     }
     private fun openApp():PendingIntent=PendingIntent.getActivity(this,0,
         Intent(this,PandoraWebActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     private fun action(name:String):PendingIntent=PendingIntent.getService(this,name.hashCode(),
-        Intent(this,PandoraPlaybackService::class.java).setAction(name).putExtra("token",attached?.token),
+        Intent(this,PandoraPlaybackService::class.java).setAction(name)
+            .setData(android.net.Uri.parse("pandora://playback/"+attached?.token+"/"+name)).putExtra("token",attached?.token),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     private fun control(name:String){
         val current=attached?:return
         if(slot!==current)return
         val p=current.player
+        fun resume(){if(p.playbackState==Player.STATE_IDLE)p.prepare();if(p.playbackState==Player.STATE_ENDED&&p.isCurrentMediaItemSeekable)p.seekTo(0);p.play()}
         when(name){
-            "play"->{if(p.playbackState==Player.STATE_ENDED)p.seekTo(0);p.play()}
+            "play"->resume()
             "pause"->p.pause()
-            "toggle"->{if(p.playWhenReady)p.pause()else{if(p.playbackState==Player.STATE_ENDED)p.seekTo(0);p.play()}}
+            "toggle"->{if(p.playWhenReady&&p.playbackState!=Player.STATE_ENDED&&p.playbackState!=Player.STATE_IDLE)p.pause()else resume()}
             "previous"->{if(p.hasPreviousMediaItem())p.seekToPreviousMediaItem()else if(p.isCurrentMediaItemSeekable)p.seekBack()}
             "next"->{if(p.hasNextMediaItem())p.seekToNextMediaItem()else if(p.isCurrentMediaItemSeekable)p.seekForward()}
+            "rewind"->{if(p.isCurrentMediaItemSeekable)p.seekBack()}
+            "forward"->{if(p.isCurrentMediaItemSeekable)p.seekForward()}
             "stop"->{p.pause();saveVideoPosition(current);slot=null;detach();if(current.owned)p.release();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return}
         }
         refresh()
@@ -131,16 +142,18 @@ class PandoraPlaybackService:Service(){
     private fun notification():Notification{
         val current=attached?:error("Sem reprodução")
         val p=current.player
-        val playing=p.playWhenReady
+        val playing=p.playWhenReady&&p.playbackState!=Player.STATE_ENDED&&p.playbackState!=Player.STATE_IDLE
+        val previous=p.hasPreviousMediaItem();val next=p.hasNextMediaItem()
+        val subtitle=if(current.kind=="video")"Vídeo · áudio em segundo plano" else listOfNotNull(p.mediaMetadata.artist?.toString()?.takeIf{it.isNotBlank()},p.mediaMetadata.albumTitle?.toString()?.takeIf{it.isNotBlank()}).joinToString(" · ").ifBlank{"Música"}
         return Notification.Builder(this,CHANNEL)
-            .setSmallIcon(R.mipmap.ic_pandora).setContentTitle(title(p))
-            .setContentText(if(current.kind=="video")"Vídeo · somente áudio em segundo plano" else p.mediaMetadata.artist?.toString()?:"Música")
+            .setSmallIcon(R.drawable.pandora_notification).setContentTitle(title(p))
+            .setContentText(subtitle).setShowWhen(false).setCategory(Notification.CATEGORY_TRANSPORT)
             .setContentIntent(openApp()).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOngoing(playing)
-            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_previous,"Anterior / voltar",action("previous")).build())
-            .addAction(Notification.Action.Builder(if(playing)android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,if(playing)"Pausar" else "Reproduzir",action("toggle")).build())
-            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_next,"Próximo / avançar",action("next")).build())
-            .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"Encerrar",action("stop")).build())
+            .addAction(Notification.Action.Builder(if(previous)R.drawable.mv_previous else R.drawable.mv_rewind,if(previous)"Faixa anterior" else "Voltar 10 segundos",action("previous")).build())
+            .addAction(Notification.Action.Builder(if(playing)R.drawable.mv_pause else R.drawable.mv_play,if(playing)"Pausar" else "Reproduzir",action("toggle")).build())
+            .addAction(Notification.Action.Builder(if(next)R.drawable.mv_next else R.drawable.mv_forward,if(next)"Próxima faixa" else "Avançar 10 segundos",action("next")).build())
+            .addAction(Notification.Action.Builder(R.drawable.pandora_notification_stop,"Encerrar reprodução",action("stop")).build())
             .setDeleteIntent(action("stop"))
             .setStyle(Notification.MediaStyle().setMediaSession(session?.sessionToken).setShowActionsInCompactView(0,1,2)).build()
     }
@@ -149,17 +162,22 @@ class PandoraPlaybackService:Service(){
         if(slot!==current||!current.ready)return
         val p=current.player
         val state=when{
-            p.playbackState==Player.STATE_BUFFERING->PlaybackState.STATE_BUFFERING
+            p.playerError!=null->PlaybackState.STATE_ERROR
+            p.playbackState==Player.STATE_BUFFERING&&p.playWhenReady->PlaybackState.STATE_BUFFERING
             p.playbackState==Player.STATE_ENDED->PlaybackState.STATE_STOPPED
             p.isPlaying->PlaybackState.STATE_PLAYING
             else->PlaybackState.STATE_PAUSED
         }
         session?.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,title(p))
             .putString(MediaMetadata.METADATA_KEY_ARTIST,p.mediaMetadata.artist?.toString().orEmpty())
-            .putLong(MediaMetadata.METADATA_KEY_DURATION,p.duration.coerceAtLeast(0)).build())
+            .putString(MediaMetadata.METADATA_KEY_ALBUM,p.mediaMetadata.albumTitle?.toString().orEmpty())
+            .putLong(MediaMetadata.METADATA_KEY_DURATION,if(p.isCurrentMediaItemSeekable)p.duration.coerceAtLeast(0)else -1L).build())
         session?.setPlaybackState(PlaybackState.Builder()
-            .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS)
-            .setState(state,p.currentPosition,if(p.isPlaying)p.playbackParameters.speed else 0f).build())
+            .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
+                (if(p.isCurrentMediaItemSeekable)PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND else 0L) or
+                (if(p.hasNextMediaItem()||p.isCurrentMediaItemSeekable)PlaybackState.ACTION_SKIP_TO_NEXT else 0L) or
+                (if(p.hasPreviousMediaItem()||p.isCurrentMediaItemSeekable)PlaybackState.ACTION_SKIP_TO_PREVIOUS else 0L))
+            .setState(state,p.currentPosition,if(p.isPlaying)p.playbackParameters.speed else 0f,android.os.SystemClock.elapsedRealtime()).build())
         runCatching{getSystemService(NotificationManager::class.java).notify(ID,notification())}
     }
     private fun saveVideoPosition(current:Slot){
