@@ -254,7 +254,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     @JavascriptInterface
     fun submit(id: String, command: String, requestJson: String) {
         if (!id.matches(Regex("[a-zA-Z0-9_-]{1,40}"))) return
-        val heavy=command in setOf("transfer","trash","archiveCreate","archiveExtract","archiveExtractSelection","archiveEdit","eraseBatch","moduleConvert","moduleExtract","restore","erase")
+        val heavy=command in setOf("transfer","trash","archiveCreate","archiveExtract","archiveExtractSelection","archiveEdit","archiveVerify","eraseBatch","moduleConvert","moduleExtract","restore","erase")
         if(heavy){
             val request=try{JSONObject(requestJson)}catch(e:Exception){
                 activity.runOnUiThread{responder?.invoke(id,failureJson(e))};return
@@ -715,9 +715,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             "archiveBrowse","archivePreview","archiveDirectory","archiveThumbnails","archiveOpen"->listOf(readFile(request.getJSONArray("path")).canonicalPath)
             "archiveEdit"->{
                 val archive=resolve(request.getJSONArray("path"))
-                val inputs=if(request.optString("operation")=="add")selected(request)else emptyList()
-                listOf(archive.canonicalPath)+inputs.map{it.canonicalPath}
+                val op=request.optString("operation")
+                val inputs=if(op=="add")selected(request)else emptyList()
+                listOf(archive.canonicalPath)+inputs.map{it.canonicalPath}+(if(op=="copyZip")listOf(resolve(request.getJSONArray("sourceArchive")).canonicalPath)else emptyList())
             }
+            "archiveVerify"->listOf(resolve(request.getJSONArray("path")).canonicalPath)
             "archiveExtractSelection"->{
                 val destination=folder("destination");val names=request.getJSONArray("names")
                 listOf(resolve(request.getJSONArray("path")).canonicalPath)+(0 until names.length()).map{File(destination,checkName(names.getString(it))).canonicalPath}
@@ -753,6 +755,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val count=selected(request).size
                 pathLocks.withAccess(paths.take(count),paths.drop(count)){executeAction(command,request)}
             }
+            command=="archiveVerify" -> pathLocks.withReadPaths(paths){executeAction(command,request)}
             command=="archiveEdit" -> pathLocks.withAccess(paths.drop(1),paths.take(1)){executeAction(command,request)}
             command=="archiveExtractSelection" -> pathLocks.withAccess(paths.take(1),paths.drop(1)){executeAction(command,request)}
             else -> pathLocks.withPaths(paths){executeAction(command,request)}
@@ -1010,8 +1013,30 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val raw=request.optJSONArray("entries")?:JSONArray()
                 val names=(0 until raw.length()).map{raw.getString(it)}
                 val inputs=if(op=="add")selected(request)else emptyList()
-                val changed=PandoraArchiveEditor.edit(archive,request.optString("internalFolder",""),op,names,request.optString("newName",""),inputs)
+                val folder=request.optString("internalFolder","")
+                fun checkRevision(file:File,key:String){
+                    val expected=request.optString(key,"")
+                    require(expected.isEmpty()||expected==file.length().toString()+":"+file.lastModified()){"O ZIP mudou desde a seleção. Atualize e selecione novamente."}
+                }
+                checkRevision(archive,"revision")
+                val changed=if(op=="copyZip"){
+                    val source=resolve(request.getJSONArray("sourceArchive"))
+                    require(source.canonicalPath!=archive.canonicalPath){"Use a cópia interna para o mesmo ZIP."}
+                    checkRevision(source,"sourceRevision")
+                    val stage=java.nio.file.Files.createTempDirectory(activity.cacheDir.toPath(),"archive-copy-").toFile()
+                    try{
+                        val staged=PandoraArchiveAccess.stageSelection(source,request.optString("sourceFolder",""),names,stage)
+                        PandoraOperation.check()
+                        PandoraOperation.current.get()?.done=0
+                        PandoraArchiveEditor.edit(archive,folder,"add",emptyList(),inputs=staged)
+                    }finally{stage.deleteRecursively()}
+                }else PandoraArchiveEditor.edit(archive,folder,op,names,request.optString("newName",""),inputs,sourceFolder=request.optString("sourceFolder",""))
                 JSONObject().put("ok",true).put("completed",changed).put("message","ZIP atualizado: "+changed+" item(ns).").toString()
+            }
+            "archiveVerify" -> {
+                val result=PandoraArchiveEditor.verify(resolve(request.getJSONArray("path")))
+                JSONObject().put("ok",true).put("entries",result.entries).put("files",result.files).put("bytes",result.bytes)
+                    .put("message","Integridade verificada: "+result.files+" arquivo(s), sem erros.").toString()
             }
             "archiveExtractSelection" -> {
                 val source=resolve(request.getJSONArray("path"))

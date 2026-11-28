@@ -622,3 +622,5 @@ input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit
 .file-type-badge{position:absolute;bottom:3px;right:3px;background:#241f1bcc;border-radius:4px;padding:3px;color:#f0dfbf;display:flex;z-index:2;pointer-events:none;line-height:0}
 .file-type-badge .p-icon{width:12px!important;height:12px!important;min-width:0;max-width:none;stroke:currentColor;color:inherit;flex:none}
 .file-grid.list-view .file-type-badge,.file-grid.compact-view .file-type-badge{padding:2px;bottom:2px;right:2px}
+
+#zipSelectionBottom.selection-bottom{grid-template-columns:repeat(3,minmax(0,1fr))}

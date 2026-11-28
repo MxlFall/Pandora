@@ -20,17 +20,18 @@ internal object PandoraArchiveEditor {
     private data class Item(val path:String,val folder:Boolean,val entry:ZipEntry?=null,val source:File?=null)
 
     fun edit(archive:File,folder:String,operation:String,names:List<String>,
-             newName:String="",inputs:List<File> = emptyList(), beforeCommit:()->Unit = {}):Int {
+             newName:String="",inputs:List<File> = emptyList(), sourceFolder:String="", beforeCommit:()->Unit = {}):Int {
         require(archive.isFile&&archive.canRead()&&archive.extension.equals("zip",true)){"ZIP indisponível."}
         val parent=archive.parentFile?:error("Pasta indisponível.")
         require(parent.canWrite()&&!Files.isSymbolicLink(archive.toPath())){"ZIP somente leitura."}
-        require(operation in setOf("delete","rename","mkdir","add")){"Operação inválida."}
+        require(operation in setOf("delete","rename","mkdir","add","copy","move")){"Operação inválida."}
         if(folder.isNotEmpty())PandoraZipOperations.safeEntryParts(folder)
+        if(sourceFolder.isNotEmpty())PandoraZipOperations.safeEntryParts(sourceFolder)
         require(names.size<=MAX_ENTRIES&&names.distinct().size==names.size){"Seleção inválida."}
         names.forEach{PandoraPathPolicy.validateSegment(it)}
         if(operation=="rename"||operation=="mkdir")PandoraPathPolicy.validateSegment(newName)
         if(operation=="rename")require(names.size==1){"Selecione um item."}
-        if(operation=="delete")require(names.isNotEmpty()){"Seleção vazia."}
+        if(operation in setOf("delete","copy","move"))require(names.isNotEmpty()){"Seleção vazia."}
         if(operation=="add")require(inputs.isNotEmpty()){"Selecione arquivos."}
         val prefix=if(folder.isEmpty())"" else "$folder/"
         val oldLength=archive.length()
@@ -50,8 +51,11 @@ internal object PandoraArchiveEditor {
                 }
                 val tree=validate(original)
                 require(folder.isEmpty()||tree[folder]==true){"Pasta interna não encontrada."}
-                val selected=names.map{prefix+it}.toSet()
-                if(operation=="delete"||operation=="rename")require(selected.all{tree.containsKey(it)}){"Item não encontrado."}
+                val transferring=operation=="copy"||operation=="move"
+                if(transferring)require(sourceFolder.isEmpty()||tree[sourceFolder]==true){"Pasta de origem não encontrada."}
+                val selectionPrefix=if(transferring){if(sourceFolder.isEmpty())"" else "$sourceFolder/"}else prefix
+                val selected=names.map{selectionPrefix+it}.toSet()
+                if(operation in setOf("delete","rename","copy","move"))require(selected.all{tree.containsKey(it)}){"Item não encontrado."}
                 fun matches(path:String,root:String)=path==root||path.startsWith("$root/")
                 val plan=mutableListOf<Item>()
                 when(operation){
@@ -71,6 +75,23 @@ internal object PandoraArchiveEditor {
                         val target=prefix+newName
                         require(!tree.containsKey(target)){"Já existe um item com esse nome."}
                         plan.addAll(original);plan.add(Item(target,true));affected=1
+                    }
+                    "copy","move"->{
+                        require(folder!=sourceFolder){"Origem e destino são a mesma pasta."}
+                        val targets=selected.associateWith{prefix+it.substringAfterLast('/')}
+                        for((old,target) in targets){
+                            require(!matches(target,old)){"Não é possível transferir uma pasta para dentro dela mesma."}
+                            require(!tree.containsKey(target)){"Já existe um item com esse nome: "+target}
+                        }
+                        for(item in original){
+                            val root=selected.firstOrNull{matches(item.path,it)}
+                            if(root==null||operation=="copy")plan.add(item)
+                            if(root!=null)plan.add(item.copy(path=targets.getValue(root)+item.path.removePrefix(root)))
+                        }
+                        // Moving the last entry out of an implicit directory must not erase that directory.
+                        if(operation=="move"&&sourceFolder.isNotEmpty()&&plan.none{matches(it.path,sourceFolder)})
+                            plan.add(Item(sourceFolder,true))
+                        affected=names.size
                     }
                     "add"->{
                         plan.addAll(original)
@@ -147,6 +168,52 @@ internal object PandoraArchiveEditor {
             PandoraArchiveBrowser.invalidate()
             return affected
         }finally{temp.delete()}
+    }
+
+    data class Verification(val entries:Int,val files:Int,val bytes:Long)
+    /** Read every entry and validate declared size and CRC, without extracting files. */
+    fun verify(archive:File):Verification{
+        require(archive.isFile&&archive.canRead()&&archive.extension.equals("zip",true)){"ZIP indisponível."}
+        ZipFile(archive,Charsets.UTF_8).use{zip->
+            require(zip.size()<=MAX_ENTRIES){"ZIP contém itens demais."}
+            val items=zip.entries().asSequence().map{entry->
+                Item(PandoraZipOperations.safeEntryParts(entry.name).joinToString("/"),entry.isDirectory,entry)
+            }.toList()
+            validate(items)
+            var declared=0L
+            for(item in items){
+                val size=item.entry!!.size
+                require(size in 0..MAX_ONE&&(!item.folder||size==0L)){"Tamanho interno inválido: "+item.path}
+                declared=Math.addExact(declared,size)
+                require(declared<=MAX_TOTAL){"ZIP ultrapassa o limite de verificação."}
+            }
+            var files=0
+            var bytes=0L
+            val buffer=ByteArray(65536)
+            PandoraOperation.total(items.size)
+            for(item in items){
+                PandoraOperation.check()
+                val entry=item.entry!!
+                PandoraOperation.item(item.path,entry.size)
+                val crc=CRC32()
+                var read=0L
+                zip.getInputStream(entry).use{input->
+                    while(true){
+                        PandoraOperation.check()
+                        val count=input.read(buffer)
+                        if(count<0)break
+                        read+=count
+                        require(read<=entry.size){"Tamanho inválido: "+item.path}
+                        crc.update(buffer,0,count)
+                        PandoraOperation.advance(count)
+                    }
+                }
+                require(read==entry.size&&crc.value==entry.crc){"Falha de integridade: "+item.path}
+                if(!item.folder){files++;bytes+=read}
+                PandoraOperation.next()
+            }
+            return Verification(items.size,files,bytes)
+        }
     }
 
     private fun validate(items:List<Item>):Map<String,Boolean>{

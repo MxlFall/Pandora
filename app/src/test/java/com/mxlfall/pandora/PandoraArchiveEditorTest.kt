@@ -31,6 +31,42 @@ class PandoraArchiveEditorTest {
         }
         assertTrue(file.exists())
     }
+    @Test fun internalCopyAndMoveKeepFilesAndEmptySource(){
+        val zip=sample()
+        PandoraArchiveEditor.edit(zip,"","copy",listOf("a.txt"),sourceFolder="dir")
+        PandoraArchiveEditor.edit(zip,"","move",listOf("b.txt"),sourceFolder="dir/sub")
+        ZipFile(zip).use{
+            assertEquals(setOf("dir/a.txt","a.txt","dir/sub/","b.txt","keep.txt"),it.entries().asSequence().map{e->e.name}.toSet())
+            assertEquals("dir/sub/b.txt",it.getInputStream(it.getEntry("b.txt")).bufferedReader().readText())
+        }
+        val report=PandoraArchiveEditor.verify(zip)
+        assertEquals(5,report.entries)
+        assertEquals(4,report.files)
+    }
+    @Test fun copyIntoDescendantAndCollisionDoNotModify(){
+        val zip=sample()
+        val original=zip.readBytes()
+        assertTrue(runCatching{PandoraArchiveEditor.edit(zip,"dir/sub","move",listOf("dir"),sourceFolder="")}.isFailure)
+        PandoraArchiveEditor.edit(zip,"","copy",listOf("a.txt"),sourceFolder="dir")
+        val copied=zip.readBytes()
+        assertFalse(original.contentEquals(copied))
+        assertTrue(runCatching{PandoraArchiveEditor.edit(zip,"","move",listOf("a.txt"),sourceFolder="dir")}.isFailure)
+        assertArrayEquals(copied,zip.readBytes())
+    }
+    @Test fun corruptedStoredEntryFailsVerification(){
+        val zip=temp.newFile("broken.zip")
+        val bytes="UNIQUE_PAYLOAD_123".toByteArray()
+        ZipOutputStream(zip.outputStream()).use{out->
+            val crc=java.util.zip.CRC32().apply{update(bytes)}
+            val entry=ZipEntry("file.txt").apply{method=ZipEntry.STORED;size=bytes.size.toLong();compressedSize=size;this.crc=crc.value}
+            out.putNextEntry(entry);out.write(bytes);out.closeEntry()
+        }
+        val raw=zip.readBytes()
+        val offset=(0..raw.size-bytes.size).first{start->bytes.indices.all{i->raw[start+i]==bytes[i]}}
+        raw[offset]=(raw[offset].toInt() xor 1).toByte()
+        zip.writeBytes(raw)
+        assertTrue(runCatching{PandoraArchiveEditor.verify(zip)}.isFailure)
+    }
     @Test fun conflictAndFailedCommitKeepOriginal(){
         val zip=sample()
         val original=zip.readBytes()

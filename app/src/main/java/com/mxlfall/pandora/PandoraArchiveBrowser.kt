@@ -92,6 +92,7 @@ internal object PandoraArchiveBrowser {
         val rows = JSONArray()
         page.items.forEach { rows.put(JSONArray().put(it.name).put(it.folder).put(it.size).put(it.modified)) }
         return JSONObject().put("ok", true).put("items", rows).put("count", page.total).put("offset", offset)
+            .put("revision",file.length().toString()+":"+file.lastModified())
     }
 
     private fun readBounded(file: File, path: String, limit: Int, truncate: Boolean): Pair<ByteArray, Boolean> {
