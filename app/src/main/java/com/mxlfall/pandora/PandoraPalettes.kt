@@ -1,0 +1,19 @@
+package com.mxlfall.pandora
+
+import android.content.Context
+
+internal data class PandoraPalette(val background:Int,val card:Int,val surface:Int,val ink:Int,val muted:Int,val line:Int,val accent:Int,val bright:Int,val style:Int)
+internal object PandoraPalettes {
+    private fun color(hex:String)=android.graphics.Color.parseColor("#"+hex)
+    private fun palette(bg:String,card:String,surface:String,ink:String,muted:String,line:String,accent:String,bright:String,style:Int)=PandoraPalette(color(bg),color(card),color(surface),color(ink),color(muted),color(line),color(accent),color(bright),style)
+    private val palettes=mapOf(
+        "light" to palette("f3ede3","fff9f0","e9dfd1","382e25","706050","bda98f","8c7254","34281e",R.style.PandoraViewerLightTheme),
+        "dark" to palette("302a25","494137","413a32","dcc8a8","c1b4a1","67594a","b59a76","f0dfbf",R.style.PandoraViewerTheme),
+        "graphite" to palette("17191d","252930","30353d","edf0f5","aeb8c6","58616f","aebcd2","ffffff",R.style.PandoraViewerGraphiteTheme),
+        "ocean" to palette("10242f","193746","234554","e2f2fa","b0cbd8","52798d","82c9e9","e8f8ff",R.style.PandoraViewerOceanTheme),
+        "forest" to palette("1a2821","283d31","344c3d","e4f2e7","bacfbe","5a7866","a4d4ad","f0fff1",R.style.PandoraViewerForestTheme)
+    )
+    val keys get()=palettes.keys
+    fun key(context:Context)=context.getSharedPreferences("pandora.appearance",0).getString("theme","dark").orEmpty().let{if(it in keys)it else "dark"}
+    fun get(context:Context)=palettes.getValue(key(context))
+}

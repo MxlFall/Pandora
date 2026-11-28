@@ -105,7 +105,7 @@ class PandoraDocumentActivity:ComponentActivity(){
     @Volatile private var generation=0
     private val worker=Executors.newSingleThreadExecutor()
     private val ui=Handler(Looper.getMainLooper())
-    private val palette by lazy{PandoraTheme.get(this)}
+    private val palette by lazy{PandoraPalettes.get(this)}
     private val ink get()=palette.ink
     private val surface get()=palette.background
     private val card get()=palette.card
@@ -141,7 +141,7 @@ class PandoraDocumentActivity:ComponentActivity(){
     }
     private fun LinearLayout.addWeighted(view:View,height:Int=44){addView(view,LinearLayout.LayoutParams(0,dp(height),1f).apply{setMargins(dp(2),dp(2),dp(2),dp(2))})}
     override fun onCreate(savedInstanceState:Bundle?){
-        light=PandoraTheme.key(this)=="light"
+        light=PandoraPalettes.key(this)=="light"
         setTheme(palette.style)
         super.onCreate(savedInstanceState)
         val value=PandoraDocumentSessions.take(intent.getStringExtra("session").orEmpty())

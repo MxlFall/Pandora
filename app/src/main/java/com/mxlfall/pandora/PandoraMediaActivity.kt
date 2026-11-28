@@ -190,7 +190,7 @@ class PandoraMediaActivity:ComponentActivity(){
     private var startX=0f
     private var startY=0f
     private var swipe=false
-    private val palette by lazy{PandoraTheme.get(this)}
+    private val palette by lazy{PandoraPalettes.get(this)}
     private val panelColor get()=(palette.background and 0x00ffffff) or 0xe6000000.toInt()
     // Overlay text must remain readable above arbitrary photos/video, even in light theme.
     private val ink get()=if(lightTheme)0xfff3ede3.toInt()else palette.bright
@@ -220,7 +220,7 @@ class PandoraMediaActivity:ComponentActivity(){
         }
     }
     override fun onCreate(state:Bundle?){
-        lightTheme=PandoraTheme.key(this)=="light"
+        lightTheme=PandoraPalettes.key(this)=="light"
         setTheme(palette.style)
         super.onCreate(state)
         autoNext=playbackPrefs.getBoolean("autoNext",false)
