@@ -1,0 +1,17 @@
+package com.mxlfall.pandora
+import org.junit.Assert.*
+import org.junit.Test
+
+class PandoraMediaBudgetTest {
+    @Test fun constrainedDevicesUseSmallerBudgets(){
+        assertTrue(PandoraMediaBudget.low(128,false))
+        assertTrue(PandoraMediaBudget.low(512,true))
+        assertFalse(PandoraMediaBudget.low(256,false))
+        assertEquals(8*1024*1024,PandoraMediaBudget.thumbnailBytes(128,false))
+        assertEquals(16*1024*1024,PandoraMediaBudget.thumbnailBytes(256,false))
+        assertEquals(6_000_000.0,PandoraMediaBudget.imagePixels(128,false),0.0)
+        assertEquals(12_000_000.0,PandoraMediaBudget.imagePixels(256,false),0.0)
+        assertEquals(2_000_000L,PandoraMediaBudget.documentPixels(128,false))
+        assertEquals(12L*1024*1024,PandoraMediaBudget.adjacentBytes(128,false))
+    }
+}

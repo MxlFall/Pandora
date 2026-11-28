@@ -126,11 +126,13 @@ class PandoraMediaActivity:ComponentActivity(){
     private val playbackPrefs by lazy{getSharedPreferences("pandora.playback.v2",MODE_PRIVATE)}
     private val audioManager by lazy{getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager}
     private val loadingNotice=Runnable{if(!dead&&file==null&&loadingPreview.visibility!=View.VISIBLE)setStatus("Carregando…")}
+    private val mediaMemory by lazy{getSystemService(android.app.ActivityManager::class.java)}
     private val previewWorker=Executors.newSingleThreadExecutor()
-    private val previewCache=object:android.util.LruCache<String,Bitmap>(8*1024*1024){
+    private val previewCache by lazy{object:android.util.LruCache<String,Bitmap>(PandoraMediaBudget.previewBytes(mediaMemory.memoryClass,mediaMemory.isLowRamDevice)){
         override fun sizeOf(key:String,value:Bitmap)=value.allocationByteCount
-    }
-    private val previewPending=mutableSetOf<String>()
+    }}
+    private val previewPending=linkedSetOf<String>()
+    private var previewRunning:String?=null
     private val thumbnailViews=mutableMapOf<String,ImageView>()
     private var thumbGeneration=0
     private var pageDragging=false
@@ -467,7 +469,7 @@ class PandoraMediaActivity:ComponentActivity(){
             }catch(e:Exception){failure=e}
             catch(e:OutOfMemoryError){failure=IllegalStateException("Imagem grande demais para a memória disponível.")}
             runOnUiThread{
-                if(dead||token!=generation){(drawable as? GifDrawable)?.recycle();return@runOnUiThread}
+                if(dead||token!=generation){(drawable as? GifDrawable)?.recycle();(drawable as? BitmapDrawable)?.bitmap?.recycle();return@runOnUiThread}
                 file=f;isVideo=movie;updateNav()
                 ui.removeCallbacks(loadingNotice)
                 if(failure!=null){
@@ -506,7 +508,8 @@ class PandoraMediaActivity:ComponentActivity(){
             if(!w.isFinite()||w<=0||!h.isFinite()||h<=0){
                 val box=svg.documentViewBox;w=box?.width()?:1024f;h=box?.height()?:1024f
             }
-            val factor=min(1f,3072f/max(1f,max(w,h)))
+            val pixels=PandoraMediaBudget.imagePixels(mediaMemory.memoryClass,mediaMemory.isLowRamDevice)
+            val factor=min(1f,min(3072f/max(1f,max(w,h)),sqrt(pixels/(w.toDouble()*h)).toFloat()))
             val width=max(1,(w*factor).toInt());val height=max(1,(h*factor).toInt())
             val bitmap=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
             Canvas(bitmap).drawPicture(svg.renderToPicture(width,height))
@@ -522,7 +525,8 @@ class PandoraMediaActivity:ComponentActivity(){
             if(!metadata.isAnimated)decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
             val w=metadata.size.width;val h=metadata.size.height
             val limit=if(metadata.isAnimated)1920 else 4096
-            val factor=min(1.0,min(limit.toDouble()/max(w,h),sqrt(12_000_000.0/(w.toDouble()*h))))
+            val pixels=PandoraMediaBudget.imagePixels(mediaMemory.memoryClass,mediaMemory.isLowRamDevice)
+            val factor=min(1.0,min(limit.toDouble()/max(w,h),sqrt(pixels/(w.toDouble()*h))))
             if(factor<1.0)decoder.setTargetSize(max(1,(w*factor).toInt()),max(1,(h*factor).toInt()))
         }
     }
@@ -801,27 +805,38 @@ class PandoraMediaActivity:ComponentActivity(){
             setOf("mp4","m4v","mkv","mov","avi","webm","wmv","flv","f4v","mpeg","mpg","3gp","3g2","ts","mts","m2ts","vob","ogv","asf","rm","rmvb")
     }
     private fun requestPreview(path:String){
-        if(previewCache.get(path)!=null||!previewPending.add(path))return
+        if(dead||previewCache.get(path)!=null||previewRunning==path)return
+        previewPending.add(path)
+        pumpPreviews()
+    }
+    private fun pumpPreviews(){
+        if(dead||previewRunning!=null||previewPending.isEmpty())return
+        val current=paths.getOrNull(index)
+        val next=paths.getOrNull(index+1)
+        val previous=paths.getOrNull(index-1)
+        val path=listOfNotNull(current,next,previous).firstOrNull{it in previewPending}?:previewPending.first()
+        previewPending.remove(path);previewRunning=path
         previewWorker.execute{
             val bitmap=try{session.bridge.viewerThumbnail(path)}catch(_:Exception){null}catch(_:OutOfMemoryError){null}
             ui.post{
-                if(dead)return@post
-                previewPending.remove(path)
+                if(dead){bitmap?.recycle();return@post}
+                previewRunning=null
                 if(bitmap!=null){
                     previewCache.put(path,bitmap)
                     thumbnailViews[path]?.apply{setImageBitmap(bitmap);scaleType=ImageView.ScaleType.CENTER_CROP}
                     if(file==null&&paths.getOrNull(index)==path){loadingPreview.setImageBitmap(bitmap);loadingPreview.visibility=View.VISIBLE;setStatus("")}
-                    if(pageDragging&&paths.getOrNull(index+pageDelta)==path)neighbor.setImageBitmap(bitmap)
+                    if((pageDragging||pageSettling)&&paths.getOrNull(index+pageDelta)==path)neighbor.setImageBitmap(bitmap)
                 }
+                pumpPreviews()
             }
         }
     }
     private fun renderThumbnails(){
         if(!::thumbnails.isInitialized)return
         val stamp=++thumbGeneration
-        thumbnails.removeAllViews();thumbnailViews.clear()
-        // Keep the nearest previews warm first; the worker is separate from the full decoder.
-        listOf(index-1,index+1,index).filter{it in paths.indices}.forEach{requestPreview(paths[it])}
+        thumbnails.removeAllViews();thumbnailViews.clear();previewPending.clear()
+        // Drop obsolete queued requests whenever the user changes page.
+        listOf(index,index+1,index-1).filter{it in paths.indices}.forEach{requestPreview(paths[it])}
         for(i in max(0,index-5)..min(paths.lastIndex,index+5)){
             val path=paths[i];val current=i==index
             val tile=FrameLayout(this).apply{
@@ -1455,7 +1470,7 @@ class PandoraMediaActivity:ComponentActivity(){
         if(::image.isInitialized&&!animationPaused)(image.drawable as? Animatable)?.start()
     }
     override fun onDestroy(){
-        activeTrashOperation?.cancel();trashProgressDialog?.dismiss();trashProgressDialog=null;dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow();previewWorker.shutdownNow();previewCache.evictAll()
+        activeTrashOperation?.cancel();trashProgressDialog?.dismiss();trashProgressDialog=null;dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow();previewWorker.shutdownNow();previewPending.clear();previewCache.evictAll()
         if(::video.isInitialized)releasePlayer()
         if(::image.isInitialized){clearImage();image.closeRegions()}
         super.onDestroy()

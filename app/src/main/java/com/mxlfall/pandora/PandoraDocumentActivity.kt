@@ -84,9 +84,12 @@ class PandoraDocumentActivity:ComponentActivity(){
         if(::session.isInitialized&&bookKind&&bookPages!=null)getSharedPreferences("pandora.reading",MODE_PRIVATE).edit().putLong(readingKey,page).putFloat("font",textSize).apply()
     }
     private var light=false
-    private var dead=false
+    @Volatile private var dead=false
     private var changingSeek=false
     private var bitmap:Bitmap?=null
+    private val documentMemory by lazy{getSystemService(android.app.ActivityManager::class.java)}
+    private val pagePixels by lazy{PandoraMediaBudget.documentPixels(documentMemory.memoryClass,documentMemory.isLowRamDevice)}
+    private val adjacentLimit by lazy{PandoraMediaBudget.adjacentBytes(documentMemory.memoryClass,documentMemory.isLowRamDevice)}
     private val adjacent=linkedMapOf<Long,Rendered>()
     private var displayedPage=-1L
     private var pageLoading=false
@@ -256,6 +259,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                 "cbz"->if(source.extension.equals("cbr",true))rarComic(source,target)else comic(source,target,names)
                 else->error("Formato indisponível.")
             })}catch(e:Exception){Result.failure(e)}catch(e:OutOfMemoryError){Result.failure(IllegalStateException("Página grande demais."))}
+            if(dead||token!=generation){result.getOrNull()?.bitmap?.recycle();return@execute}
             ui.post{
                 if(dead||token!=generation){result.getOrNull()?.bitmap?.recycle();return@post}
                 result.onSuccess{r->showRendered(r,target)}.onFailure{
@@ -288,9 +292,9 @@ class PandoraDocumentActivity:ComponentActivity(){
     }
     private fun remember(position:Long,rendered:Rendered){
         adjacent.put(position,rendered)?.bitmap?.let{if(it!==rendered.bitmap&&it!==bitmap)it.recycle()}
-        while(adjacent.size>2){
-            val key=adjacent.keys.first()
-            if(pageDragging&&displayedPage+pageDelta==key){neighborPage.setImageDrawable(null);neighborPage.visibility=View.GONE}
+        while(adjacent.size>2||adjacent.values.sumOf{it.bitmap?.allocationByteCount?.toLong()?:0L}>adjacentLimit){
+            val pinned=if(pageDragging||pageSettling)displayedPage+pageDelta else -1L
+            val key=adjacent.keys.filter{it!=pinned}.maxByOrNull{abs(it-displayedPage)}?:break
             adjacent.remove(key)?.bitmap?.let{if(it!==bitmap)it.recycle()}
         }
     }
@@ -301,10 +305,11 @@ class PandoraDocumentActivity:ComponentActivity(){
             if(dead||token!=generation)return@execute
             val r=try{if(kind=="pdf")pdf(source,position)else if(source.extension.equals("cbr",true))rarComic(source,position)else comic(source,position,names)}
             catch(_:Exception){null}catch(_:OutOfMemoryError){null}
+            if(r!=null&&(dead||token!=generation)){r.bitmap?.recycle();return@execute}
             if(r!=null)ui.post{
                 if(dead||token!=generation||displayedPage!=current){r.bitmap?.recycle();return@post}
                 remember(position,r)
-                if(pageDragging&&current+pageDelta==position){neighborPage.setImageBitmap(r.bitmap);neighborPage.visibility=View.VISIBLE}
+                if(pageDragging&&current+pageDelta==position&&adjacent[position]===r){neighborPage.setImageBitmap(r.bitmap);neighborPage.visibility=View.VISIBLE}
             }
         }
     }
@@ -315,7 +320,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         renderer.use{r->
             require(r.pageCount>0){"PDF vazio."}
             r.openPage(index.coerceIn(0,r.pageCount.toLong()-1).toInt()).use{p->
-                val scale=minOf(2.0,2200.0/max(p.width,p.height),sqrt(3_000_000.0/(p.width.toDouble()*p.height)))
+                val scale=minOf(2.0,2200.0/max(p.width,p.height),sqrt(pagePixels.toDouble()/(p.width.toDouble()*p.height)))
                 val b=Bitmap.createBitmap(max(1,(p.width*scale).toInt()),max(1,(p.height*scale).toInt()),Bitmap.Config.ARGB_8888)
                 try{b.eraseColor(Color.WHITE);p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);return Rendered(r.pageCount.toLong(),bitmap=b)}
                 catch(e:Exception){b.recycle();throw e}
@@ -336,18 +341,24 @@ class PandoraDocumentActivity:ComponentActivity(){
         require(names.isNotEmpty()){"Nenhuma página compatível no CBZ."}
         val entry=zip.getEntry(names[index.coerceIn(0,names.lastIndex.toLong()).toInt()])?:error("Página não encontrada.")
         require(entry.size in 1L..32L*1024*1024){"Página compactada grande demais."}
-        // Bound bytes read regardless of ZIP header claims.
-        val bytes=zip.getInputStream(entry).use{input->
-            val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(16384);var size=0
-            while(true){val n=input.read(buffer);if(n<0)break;size+=n;require(size<=32*1024*1024){"Página grande demais."};out.write(buffer,0,n)}
-            out.toByteArray()
+        // BitmapFactory only needs a sampled decode. Reopen the entry for the
+        // bounds pass and actual image instead of retaining up to 32 MiB twice.
+        fun stream():java.io.InputStream=object:java.io.FilterInputStream(zip.getInputStream(entry)){
+            var bytes=0L
+            private fun account(n:Long){
+                if(Thread.currentThread().isInterrupted)throw java.io.IOException("Leitura interrompida.")
+                if(n>0){bytes+=n;require(bytes<=entry.size&&bytes<=32L*1024*1024){"Página grande demais."}}
+            }
+            override fun read():Int=super.read().also{if(it>=0)account(1)}
+            override fun read(b:ByteArray,off:Int,len:Int):Int=super.read(b,off,len).also{account(it.toLong())}
+            override fun skip(n:Long):Long=super.skip(n).also{account(it)}
         }
         val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
-        BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
+        stream().use{BitmapFactory.decodeStream(it,null,bounds)}
         require(bounds.outWidth>0&&bounds.outHeight>0){"Imagem inválida."}
         var sample=1
-        while(bounds.outWidth.toLong()*bounds.outHeight/(sample.toLong()*sample)>3_000_000L||max(bounds.outWidth,bounds.outHeight)/sample>2200)sample*=2
-        val b=BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})?:error("Página incompatível.")
+        while(bounds.outWidth.toLong()*bounds.outHeight/(sample.toLong()*sample)>pagePixels||max(bounds.outWidth,bounds.outHeight)/sample>2200)sample*=2
+        val b=stream().use{BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply{inSampleSize=sample})}?:error("Página incompatível.")
         Rendered(names.size.toLong(),bitmap=b,names=names)
     }
     private fun rarComic(source:File,index:Long):Rendered{
@@ -376,7 +387,7 @@ class PandoraDocumentActivity:ComponentActivity(){
             BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
             require(bounds.outWidth>0&&bounds.outHeight>0){"Imagem inválida."}
             var sample=1
-            while(bounds.outWidth.toLong()*bounds.outHeight/(sample.toLong()*sample)>3_000_000L||max(bounds.outWidth,bounds.outHeight)/sample>2200)sample*=2
+            while(bounds.outWidth.toLong()*bounds.outHeight/(sample.toLong()*sample)>pagePixels||max(bounds.outWidth,bounds.outHeight)/sample>2200)sample*=2
             val b=BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})?:error("Página incompatível.")
             return Rendered(entries.size.toLong(),bitmap=b)
         }

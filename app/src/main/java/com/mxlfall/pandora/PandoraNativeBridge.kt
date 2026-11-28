@@ -60,7 +60,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     private var diskWrites=0
     private fun readThumb(key:String):ByteArray?=runCatching{
         val f=File(diskThumbnails,key)
-        if(f.isFile&&f.length() in 1L..2_000_000L)f.readBytes()else null
+        if(f.isFile&&f.length() in 1L..2_000_000L){
+            val bytes=f.readBytes()
+            val now=System.currentTimeMillis();if(now-f.lastModified()>3600000L)f.setLastModified(now)
+            bytes
+        }else null
     }.getOrNull()
     private fun saveThumb(key:String,bytes:ByteArray){
         if(bytes.size>2_000_000)return
@@ -84,7 +88,10 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
         }
     }
-    private val thumbnails = object : LruCache<String, ByteArray>(24 * 1024 * 1024) {
+    private val memoryInfo=activity.getSystemService(android.app.ActivityManager::class.java)
+    private val thumbnailDecodeSlots=java.util.concurrent.Semaphore(if(PandoraMediaBudget.low(memoryInfo.memoryClass,memoryInfo.isLowRamDevice))1 else 2,true)
+    private val thumbnailLocks=Array(32){Any()}
+    private val thumbnails = object : LruCache<String, ByteArray>(PandoraMediaBudget.thumbnailBytes(memoryInfo.memoryClass,memoryInfo.isLowRamDevice)) {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
     private val workers = Executors.newSingleThreadExecutor()
@@ -581,9 +588,13 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         info.sourceDir=file.absolutePath;info.publicSourceDir=file.absolutePath
         return drawablePng(info.loadIcon(pm))
     }
-    internal fun thumbnailResponse(key: String): WebResourceResponse? {
+    internal fun thumbnailResponse(key: String): WebResourceResponse? = synchronized(thumbnailLocks[(key.hashCode() and Int.MAX_VALUE)%thumbnailLocks.size]) {
+        thumbnailResponseLocked(key)
+    }
+    private fun thumbnailResponseLocked(key:String):WebResourceResponse?{
         val file = mediaFiles[key] ?: return null
         if (!mediaAllowed(file)) return null
+        var acquired=false
         try {
             val ext = file.extension.lowercase()
             val specialPng = ext in setOf("rpgmvp","png_","psd","psb","ipv")
@@ -591,6 +602,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             val mime = if(png) "image/png" else "image/jpeg"
             val cached = synchronized(thumbnails) { thumbnails.get(key) } ?: readThumb(key)?.also{bytes->synchronized(thumbnails){thumbnails.put(key,bytes)}}
             if (cached != null) return WebResourceResponse(mime, null, ByteArrayInputStream(cached))
+            thumbnailDecodeSlots.acquire();acquired=true
+            if(Thread.currentThread().isInterrupted)return null
             if(ext=="apk"){
                 val bytes=apkIcon(file)?:return null
                 saveThumb(key,bytes)
@@ -617,16 +630,19 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 in imageExtensions -> ThumbnailUtils.createImageThumbnail(file, Size(192, 192), null)
                 else -> return null
             }
-            val bytes = ByteArrayOutputStream().use { output ->
+            val bytes = try{ByteArrayOutputStream().use { output ->
                 bitmap.compress(if(png)android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG, 81, output)
                 output.toByteArray()
-            }
-            bitmap.recycle()
+            }}finally{bitmap.recycle()}
             saveThumb(key,bytes)
             return WebResourceResponse(mime, null, ByteArrayInputStream(bytes))
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt();return null
         } catch (_: Exception) {
             return null
-        }
+        } catch (_: OutOfMemoryError){
+            synchronized(thumbnails){thumbnails.evictAll()};return null
+        } finally {if(acquired)thumbnailDecodeSlots.release()}
     }
 
     internal fun mediaResponse(key: String, rangeHeader: String? = null): WebResourceResponse? {
