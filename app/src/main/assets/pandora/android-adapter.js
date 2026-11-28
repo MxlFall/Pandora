@@ -27,6 +27,30 @@
 
   const dirCache = new Map();
   const metadataCache = new Map();
+  const directoryPending=new Map(),directoryErrors=new Map(),sortedDirectories=new WeakMap();
+  let directoryEpoch=0,renderingExplorer=false;
+  function invalidateDirectories(){directoryEpoch++;directoryPending.clear();directoryErrors.clear();dirCache.clear();metadataCache.clear()}
+  function removeDirectory(key){const old=dirCache.get(key);if(old){for(const name of old.entries)metadataCache.delete(pathKey([...old.path,name[0]]));dirCache.delete(key)}}
+  function rememberDirectory(path,response,limit){
+    const key=pathKey(path);removeDirectory(key);directoryErrors.delete(key);
+    const entries=(response.items||[]).map(row=>{const name=String(row[0]);metadataCache.set(pathKey([...path,name]),{size:Number(row[2])||0,thumbUrl:typeof row[4]==='string'?row[4]:'',date:Number(row[3])||0,created:null,modified:Number(row[3])||0});return [name,row[1]]});
+    const value={timestamp:Date.now(),entries,path:[...path],limit,count:Number(response.count)||entries.length,truncated:!!response.truncated};
+    dirCache.set(key,value);
+    while(dirCache.size>16||[...dirCache.values()].reduce((sum,x)=>sum+x.entries.length,0)>25000)removeDirectory(dirCache.keys().next().value);
+    return value;
+  }
+  function requestDirectory(path){
+    const key=pathKey(path);if(directoryPending.has(key)||directoryErrors.has(key))return;
+    const token={epoch:directoryEpoch};directoryPending.set(key,token);
+    const id=sessionPrefix+(++counter);
+    callbacks.set(id,response=>{
+      if(directoryPending.get(key)!==token||token.epoch!==directoryEpoch)return;
+      directoryPending.delete(key);
+      if(response.ok)rememberDirectory(path,response,10000);else directoryErrors.set(key,response.message||'Não foi possível abrir a pasta.');
+      const tab=current();if(tab?.kind==='folder'&&pathKey(tab.path)===key)render();
+    });
+    try{android.submit(id,'directoryList',JSON.stringify({path}))}catch(e){callbacks.delete(id);directoryPending.delete(key);directoryErrors.set(key,'Falha ao consultar a pasta.')}
+  }
   const trashIds = new Map();
   let readCount = 0;
   const MAX_DIRECTORY_READS = 180;
@@ -200,11 +224,11 @@
     callbacks.set(id, response => {
       endOperation(id);
       if(!heavy&&!archiveRead)quickWorking=false;
-      if(mutationCommands.has(command)){dirCache.clear();metadataCache.clear();}
+      if(mutationCommands.has(command)){invalidateDirectories();}
       if (onDone) onDone(response);
       else { toast(response.message || 'Operação concluída.'); render(); }
       if((response.ok||response.completed>0)&&['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','archiveEdit','restore','erase','eraseBatch','moduleConvert','moduleExtract'].includes(command)){
-        galleryCache.clear();requestMediaIndex(true);
+        galleryCache.clear();galleryDirty=true;if(current()?.kind==='gallery')requestMediaIndex(true);
         moduleDirty=true;if(current()?.kind==='module')requestModuleIndex(true);
       }
       if(Array.isArray(response.safRequired))android.requestSaf(JSON.stringify(response.safRequired));
@@ -237,7 +261,7 @@
         }else{
           endOperation(done.id);
           android.acknowledgeOperation(done.id);
-          dirCache.clear();metadataCache.clear();galleryCache.clear();moduleDirty=true;
+          invalidateDirectories();galleryCache.clear();galleryDirty=true;moduleDirty=true;
           if(current()?.kind==='gallery')requestMediaIndex(true);
           if(current()?.kind==='module')requestModuleIndex(true);
           render();toast(done.response?.message||'Operação finalizada.');operationError(done.command,done.response||{});
@@ -268,33 +292,86 @@
     }
     const nativePath=path[0]==='Lixeira'?trashNativePath(path):isNativeFolder(path)?path:null;
     if (!nativePath) return [];
-    const key = pathKey(path), cached = dirCache.get(key);
-    if (cached && Date.now()-cached.timestamp < 4000) return cached.entries;
-    // Some views recurse through many directories. Keep synchronous bridge
-    // calls bounded; large media collections will use a MediaStore index later.
-    if (readCount++ >= MAX_DIRECTORY_READS) return [];
-    const response = asJson(android.listDirectory(JSON.stringify(nativePath)));
-    if (!response.ok) return [];
-    const entries = response.items.map(row => {
-      const name = row[0], type = row[1];
-      metadataCache.set(pathKey([...path, name]), {
-        size: Number(row[2]) || 0,
-        thumbUrl: typeof row[4]==='string'?row[4]:'',
-        date: Number(row[3]) || 0,
-        created: null,
-        modified: Number(row[3]) || 0
-      });
-      return [name, type];
-    });
-    dirCache.set(key, {timestamp:Date.now(), entries});
-    return entries;
+    const key=pathKey(path),cached=dirCache.get(key);
+    const tab=current(),activeFolder=tab?.kind==='folder'&&isNativeFolder(tab.path)&&pathKey(tab.path)===key;
+    if(cached){
+      dirCache.delete(key);dirCache.set(key,cached);
+      if(Date.now()-cached.timestamp<15000&&(!activeFolder||cached.limit>=10000||!cached.truncated))return cached.entries;
+      if(activeFolder&&selectionMode)return cached.entries;
+    }
+    if(renderingExplorer&&activeFolder&&!searchQuery(tab)){
+      requestDirectory(path);
+      return cached?.entries||[];
+    }
+    if(readCount++>=MAX_DIRECTORY_READS)return cached?.entries||[];
+    const response=asJson(android.listDirectory(JSON.stringify(nativePath)));
+    if(!response.ok)return cached?.entries||[];
+    return rememberDirectory(path,response,3000).entries;
   }
   itemsAt = getDirectory;
 
-  const oldRender = render;
-  render = function(...args) {
-    readCount = 0;
-    return oldRender(...args);
+  const baseItemList=itemList;
+  itemList=function(t,ignore=false){
+    if(t?.kind!=='folder'||!isNativeFolder(t.path))return baseItemList(t,ignore);
+    const entries=getDirectory(t.path),p=prefs(t);
+    const key=JSON.stringify([p.hidden,p.sort,p.ascending,ignore?null:viewOnlyRules[pathKey(t.path)]||null]);
+    const old=sortedDirectories.get(entries);
+    if(old?.key===key)return old.items;
+    const items=baseItemList(t,ignore);sortedDirectories.set(entries,{key,items});return items;
+  };
+  const explorerBatch=120;
+  let explorerObserver=null;
+  const baseBrowserHTML=browserHTML;
+  function explorerMoreHTML(shown,total){
+    return shown<total?'<button class="explorer-more" data-explorer-more>'+iconLabel('plus','Carregar mais')+'<small>'+shown+' / '+total+'</small></button>':'';
+  }
+  browserHTML=function(t){
+    if(t?.kind!=='folder'||!isNativeFolder(t.path))return baseBrowserHTML(t);
+    const key=pathKey(t.path),all=itemList(t),cached=dirCache.get(key);
+    if(!cached){
+      if(directoryErrors.has(key))return '<div class="explorer-status"><p>'+esc(directoryErrors.get(key))+'</p><button class="action secondary" data-explorer-retry>'+iconLabel('refresh','Tentar novamente')+'</button></div>';
+      return '<p class="empty-message explorer-status">'+iconLabel('folder','Carregando pasta…')+'</p>';
+    }
+    if(t._explorerKey!==key){t._explorerKey=key;t._explorerLimit=explorerBatch}
+    const shown=Math.min(t._explorerLimit||explorerBatch,all.length);
+    const warning=cached.truncated?'<p class="explorer-notice">'+iconLabel('info','Listagem limitada: '+cached.entries.length+' de '+cached.count+' itens.')+'</p>':'';
+    return warning+explorerGridHTML(t,all.slice(0,shown),prefs(t),selectionMode&&t.id===active,'data-file','Pasta vazia.')+explorerMoreHTML(shown,all.length);
+  };
+  function appendExplorer(t){
+    if(current()!==t||searchQuery(t)||t.kind!=='folder'||!isNativeFolder(t.path))return;
+    const page=$('pages').querySelector('[data-page="'+t.id+'"]'),grid=page?.querySelector('.file-grid'),more=page?.querySelector('[data-explorer-more]');
+    if(!grid||!more)return;
+    const all=itemList(t),start=grid.children.length,end=Math.min(start+explorerBatch,all.length);
+    if(end<=start){more.remove();return}
+    const template=document.createElement('template');
+    template.innerHTML=explorerGridHTML(t,all.slice(start,end),prefs(t),selectionMode&&t.id===active,'data-file');
+    const next=template.content.querySelector('.file-grid');if(!next)return;
+    grid.append(...Array.from(next.children));t._explorerLimit=end;
+    more.outerHTML=explorerMoreHTML(end,all.length);
+    watchExplorer(t);
+  }
+  function watchExplorer(t){
+    explorerObserver?.disconnect();explorerObserver=null;
+    if(t?.kind!=='folder'||!isNativeFolder(t.path)||searchQuery(t)||typeof IntersectionObserver==='undefined')return;
+    const page=$('pages').querySelector('[data-page="'+t.id+'"]'),more=page?.querySelector('[data-explorer-more]');
+    if(!more)return;
+    explorerObserver=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){explorerObserver?.disconnect();appendExplorer(t)}},{root:page,rootMargin:'300px'});
+    explorerObserver.observe(more);
+  }
+  $('pages').addEventListener('click',event=>{
+    if(event.target.closest('[data-explorer-more]')){event.preventDefault();event.stopImmediatePropagation();appendExplorer(current());return}
+    if(event.target.closest('[data-explorer-retry]')){event.preventDefault();event.stopImmediatePropagation();directoryErrors.delete(pathKey(current().path));render()}
+  },true);
+  const oldRender=render;
+  render=function(...args){
+    readCount=0;
+    const t=current();
+    if(t?.kind==='folder'&&isNativeFolder(t.path)){
+      const key=pathKey(t.path);
+      if(t._explorerNavigation!==key){t._explorerNavigation=key;t._explorerKey=key;t._explorerLimit=explorerBatch;t._scrollTop=0;t._resetScroll=true}
+    }
+    renderingExplorer=true;
+    try{return oldRender(...args)}finally{renderingExplorer=false;watchExplorer(t)}
   };
 
   meta = function(name, type, folder) {
@@ -312,7 +389,7 @@
       created: null,
       modified: data.ok ? Number(data.modified)||0 : 0
     };
-    metadataCache.set(key,result);
+    if(metadataCache.size<30000)metadataCache.set(key,result);
     return result;
   };
 
@@ -338,9 +415,14 @@
   };
 
   // Fast native thumbnails: never decode full-resolution photos in the grid.
-  const thumbnailFor = (f) => f.thumbUrl ||
-    metadataCache.get(pathKey(filePath(f.path,f.name)))?.thumbUrl ||
-    android.thumbnailUrl(JSON.stringify(filePath(f.path,f.name))) || '';
+  const thumbnailFor=f=>{
+    if(f.thumbUrl)return f.thumbUrl;
+    const path=filePath(f.path,f.name),known=metadataCache.get(pathKey(path));
+    if(known&&typeof known.thumbUrl==='string')return known.thumbUrl;
+    const url=android.thumbnailUrl(JSON.stringify(path))||'';
+    if(known)known.thumbUrl=url;
+    return url;
+  };
   window.PandoraFilePreview = (file, tab) => {
     const apk=file.type==='app'&&file.name.toLowerCase().endsWith('.apk');
     const book=/\.(pdf|cbz)$/i.test(file.name);
@@ -428,7 +510,7 @@
 
   // MediaStore already tracks images and videos. Build albums once on a
   // worker thread instead of recursively calling Java for each folder.
-  let mediaStatus='loading';
+  let mediaStatus='loading',galleryDirty=true;
   let indexedMedia=[];
   let galleryRevision=0;
   let lastMediaScan=0;
@@ -473,6 +555,7 @@
   function requestMediaIndex(force=false) {
     // Never interrupt an album with a loading screen if older data exists.
     if(indexRequestPending || fullRefreshPending)return;
+    galleryDirty=false;
     if(force && indexedMedia.length) {
       requestFullMediaIndex(true);
       return;
@@ -580,8 +663,7 @@
     const index=queue.findIndex(f=>pathKey([...f.path,f.name])===pathKey(full));
     openNativeMedia(index<0?[file]:queue,index<0?0:index);
   };
-  // Index once on opening the application, then reuse the result for all albums.
-  requestMediaIndex();
+  // Delay the first media scan until the gallery is opened.
 
   const documentTextExtensions=new Set('txt log md markdown csv tsv json jsonl xml html htm css js jsx ts tsx py lua kt kts java c h cpp hpp cs rs go rb php sh bash bat cmd ini cfg conf yaml yml toml sql srt vtt ass ssa svgcode properties gradle gitignore env'.split(' '));
   const documentAudioExtensions=new Set('mp3 wav flac ogg oga opus aac m4a m4b amr aiff aif wma ac3 eac3'.split(' '));
@@ -892,7 +974,7 @@
     if(z.error)return '<div class="tool-page"><p class="empty-message">'+esc(z.error)+'</p><button class="action secondary" data-zip-retry>Tentar novamente</button></div>';
     const all=archiveItems(tab,query);
     const grid=explorerGridHTML(tab,all.slice(0,z.limit),prefs(tab),selectionMode&&tab.id===active,'data-zip-file',query?'Nenhum resultado encontrado.':'Pasta vazia.');
-    return (z.locked?'<button class="action secondary" data-zip-unlock>Informar senha do ZIP</button>':'')+grid+(z.fetching?'<p class="note" style="text-align:center">Carregando '+z.entries.length+' / '+z.total+' itens…</p>':'')+(all.length>z.limit?'<button type="button" class="action secondary" data-zip-more style="display:block;margin:12px auto">Carregar mais</button>':'');
+    return (z.locked?'<button class="action secondary archive-unlock-row" data-zip-unlock>'+iconLabel('lock','Informar senha do ZIP')+'</button>':'')+grid+(z.fetching?'<p class="note" style="text-align:center">Carregando '+z.entries.length+' / '+z.total+' itens…</p>':'')+(all.length>z.limit?'<button type="button" class="explorer-more" data-zip-more>'+iconLabel('plus','Carregar mais')+'</button>':'');
   };
   const zipPreviewBase=window.PandoraFilePreview;
   const archiveThumbCache=new Map(),archiveThumbPending=new Set();
@@ -1040,7 +1122,7 @@
       const collisions=clip.items.filter(x=>t.archive.byName?.has(x[0]));
       if(collisions.length&&!same){
         const gen=t.archive.generation;
-        modal('Itens já existentes','<p>'+collisions.length+' item(ns) com o mesmo nome.</p><p class="note">Manter ambos cria nomes numerados. A movimentação não ignora arquivos.</p><button class="action" data-zip-conflict="keep">Manter ambos</button>'+(!clip.cut?'<button class="action secondary" data-zip-conflict="skip">Ignorar duplicados</button>':'')+'<button class="action secondary" data-modal-action="close">Cancelar</button>');
+        modal('Itens já existentes','<p class="note">'+collisions.length+' item(ns) com o mesmo nome. Manter ambos cria nomes numerados.</p><div class="archive-conflict-list">'+collisions.slice(0,8).map(([name,type])=>'<div class="archive-conflict-row">'+iconFor(type)+'<span>'+esc(name)+'</span></div>').join('')+(collisions.length>8?'<p class="note">+'+(collisions.length-8)+' outros</p>':'')+'</div><div class="archive-option-list"><button class="action" data-zip-conflict="keep">Manter ambos</button>'+(!clip.cut?'<button class="action secondary" data-zip-conflict="skip">Ignorar duplicados</button>':'')+'<button class="action secondary" data-modal-action="close">Cancelar</button></div>');
         $('modalBody').querySelectorAll('[data-zip-conflict]').forEach(button=>button.addEventListener('click',()=>{if(current()!==t||t.archive.generation!==gen||clipboard!==clip)return;closeModal();zipEdit(t,op,[],'',clip,button.dataset.zipConflict)}));
       }else zipEdit(t,op,[],'',clip);
       return;
@@ -1107,7 +1189,7 @@
     }
     if(action==='zip:encoding'){
       hideMenu();const z=t.archive,options=[['UTF-8','UTF-8 (padrão)'],['CP437','CP437 (ZIP clássico)'],['windows-1252','Windows-1252 (ocidental)'],['Shift_JIS','Shift_JIS (japonês)'],['GBK','GBK (chinês)']];
-      modal('Definir caracteres','<p class="note">Altera a leitura de nomes sem modificar o ZIP. A edição com codificação alternativa fica bloqueada.</p>'+options.map(([value,label])=>'<button class="action secondary" style="display:block;width:100%;margin:5px 0" data-zip-encoding="'+value+'">'+esc(label)+(z.encoding===value?' ✓':'')+'</button>').join(''));
+      modal('Definir caracteres','<p class="note">Altera a leitura de nomes sem modificar o ZIP. A edição com codificação alternativa fica bloqueada.</p>'+options.map(([value,label])=>'<button class="action secondary archive-encoding-row" aria-pressed="'+(z.encoding===value)+'" data-zip-encoding="'+value+'">'+iconLabel(z.encoding===value?'check':'unchecked',esc(label))+'</button>').join(''));
       $('modalBody').querySelectorAll('[data-zip-encoding]').forEach(button=>button.addEventListener('click',()=>{
         closeModal();perform('archiveEncoding',{path:z.path,encoding:button.dataset.zipEncoding},r=>{
           if(!r.ok){toast(r.message);return}z.encoding=button.dataset.zipEncoding;
@@ -1121,7 +1203,7 @@
         if(current()!==t)return;
         if(!r.ok){toast(r.message);return}
         const rows=[['Nome',r.name],['Formato',r.format],['Tamanho compactado',compactBytes(r.bytes)],['Tamanho original',r.expanded<0?'Desconhecido':compactBytes(r.expanded)],['Arquivos',r.files],['Pastas',r.folders],['Criptografia',r.encrypted?'Protegido':'Não indicada'],['Codificação',r.encoding],...(r.methods?[['Método',r.methods]]:[]),...(r.split!==undefined?[['Dividido em volumes',r.split?'Sim':'Não']]:[]),...(r.comment?[['Comentário',r.comment]]:[])];
-        modal('Propriedades do compactado',rows.map(([label,value])=>'<p><strong>'+esc(label)+'</strong><br>'+esc(String(value))+'</p>').join('')+'<button class="action" data-modal-action="close">OK</button>');
+        modal('Propriedades do compactado','<div class="archive-property-list">'+rows.map(([label,value])=>'<div class="archive-property-row"><span>'+esc(label)+'</span><strong>'+esc(String(value))+'</strong></div>').join('')+'</div><div class="dialog-actions"><button class="action" data-modal-action="close">OK</button></div>');
       });return;
     }
     if(action==='zip:search'){hideMenu();archiveDeepSearch(t);return}
@@ -1137,7 +1219,7 @@
   function archiveDeepSearch(tab){
     const z=tab.archive;let query='',extension='',offset=0,serial=0;
     const revision=z.revision;
-    modal('Pesquisar no compactado','<input id="deepZipQuery" placeholder="Nome do arquivo"><input id="deepZipExt" placeholder="Extensão (opcional)"><label class="archive-check"><input type="checkbox" id="deepZipHere">Somente a pasta atual e suas subpastas</label><button class="action" data-deep-search>Pesquisar</button><div id="deepZipResults"></div><button class="action secondary" data-modal-action="close">Fechar</button>');
+    modal('Pesquisar no compactado','<div class="archive-form archive-search-form"><label for="deepZipQuery">'+iconLabel('search','Nome')+'</label><div class="archive-search-fields"><input id="deepZipQuery" placeholder="Nome do arquivo"><input id="deepZipExt" placeholder="Extensão" aria-label="Extensão opcional"></div><label class="archive-check"><input type="checkbox" id="deepZipHere">Somente esta pasta e subpastas</label><div class="dialog-actions"><button class="action" data-deep-search>Pesquisar</button><button class="action secondary" data-modal-action="close">Fechar</button></div><div id="deepZipResults"></div></div>');
     const panel=$('deepZipResults');
     function load(next){
       const token=++serial;offset=next;
@@ -1146,7 +1228,7 @@
         if(current()!==tab||z.revision!==revision||!panel.isConnected||token!==serial)return;
         if(!r.ok){panel.textContent=r.message||'Pesquisa indisponível.';return}
         const rows=r.items||[];
-        panel.innerHTML='<p class="note">'+Number(r.count)+' resultado(s) · '+(rows.length?offset+1:0)+'–'+(offset+rows.length)+'</p>'+rows.map((row,i)=>'<button class="action secondary" style="display:block;width:100%;text-align:left;overflow-wrap:anywhere;margin:4px 0" data-deep-result="'+i+'">'+esc(row[0])+'</button>').join('')+'<div class="dialog-actions">'+(offset>0?'<button class="action secondary" data-deep-prev>Anterior</button>':'')+(offset+rows.length<r.count?'<button class="action secondary" data-deep-next>Mais resultados</button>':'')+'</div>';
+        panel.innerHTML='<p class="note">'+Number(r.count)+' resultado(s) · '+(rows.length?offset+1:0)+'–'+(offset+rows.length)+'</p>'+rows.map((row,i)=>{const parts=String(row[0]).split('/'),name=parts.pop(),type=row[1]?'folder':classifiedType(name,'file');return '<div class="search-result-row"><button class="search-result-open archive-result-open" data-deep-result="'+i+'">'+iconFor(type)+'<span><strong>'+esc(name)+'</strong><small>'+esc(parts.join(' / ')||'Raiz')+'</small></span>'+icon('chevron')+'</button></div>'}).join('')+'<div class="dialog-actions">'+(offset>0?'<button class="action secondary" data-deep-prev>Anterior</button>':'')+(offset+rows.length<r.count?'<button class="action secondary" data-deep-next>Mais resultados</button>':'')+'</div>';
         panel.querySelectorAll('[data-deep-result]').forEach(button=>button.addEventListener('click',()=>{
           const row=rows[Number(button.dataset.deepResult)],path=row[0];
           closeModal();archiveLoad(tab,row[1]?path:path.split('/').slice(0,-1).join('/'));
@@ -1160,7 +1242,8 @@
   }
   function unlockArchive(tab){
     const z=tab.archive;
-    modal('Senha do ZIP','<input type="password" id="zipPassword" autocomplete="off" placeholder="Senha"><p class="note">A senha é usada apenas nesta sessão. Arquivos abertos podem ocupar cache privado.</p><button class="action" data-unlock-confirm>Desbloquear</button>');
+    modal('Senha do ZIP','<div class="archive-form"><label for="zipPassword">'+iconLabel('lock','Senha')+'</label><input type="password" id="zipPassword" autocomplete="off" placeholder="Senha"><label class="archive-check"><input type="checkbox" id="zipShowPassword">Mostrar senha</label><p class="note">Senha usada apenas nesta sessão.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-unlock-confirm>Desbloquear</button></div></div>');
+    $('zipShowPassword').addEventListener('change',e=>{$('zipPassword').type=e.target.checked?'text':'password'});
     $('modalBody').querySelector('[data-unlock-confirm]').addEventListener('click',()=>{
       const input=$('zipPassword'),password=input.value;
       if(!password){toast('Informe a senha.');return}
@@ -1258,7 +1341,7 @@
   },true);
 
   window.PandoraSafResult=(ok,message)=>{
-    dirCache.clear();metadataCache.clear();render();toast(message);
+    invalidateDirectories();render();toast(message);
   };
   window.PandoraStorageSettings=()=>'<button class="settings-storage-button" data-saf-settings>'+iconLabel('folder','Autorizar escrita no cartão SD')+'</button>';
   $('pages').addEventListener('click',e=>{
@@ -1359,9 +1442,8 @@
     if(action==='share')command('share');else operation(action);
   };
   window.pandoraAndroidRefresh = function(forceMedia=false) {
-    dirCache.clear();
-    metadataCache.clear();
-    if(forceMedia){galleryCache.clear();requestMediaIndex(true);moduleDirty=true;requestModuleIndex(true);render()}
+    invalidateDirectories();
+    if(forceMedia){galleryCache.clear();galleryDirty=true;moduleDirty=true;if(current()?.kind==='gallery')requestMediaIndex(true);if(current()?.kind==='module')requestModuleIndex(true);render()}
     else if (current()?.kind==='gallery') requestMediaIndex(false);
     else render();
   };
@@ -1758,6 +1840,7 @@
   let lastModuleTab=null;
   render=function(...args){
     const t=current();
+    if(t?.kind==='gallery'&&galleryDirty)requestMediaIndex(true);
     if(t?.kind==='module'){
       loadModulePrefs(t);
       const entering=lastModuleTab!==t.id;
@@ -1826,10 +1909,7 @@
     return moduleCommand(action);
   };
 
-  // Pre-index on app startup. Installed apps are queried separately so the
-  // app list is not blocked by a filesystem scan.
-  requestModuleIndex();
-  requestApps();
+  // Module and app indexes are initialized on first entry, not on startup.
   reconcileOperations();
   setInterval(reconcileOperations,1000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconcileOperations()});

@@ -88,6 +88,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
     private val workers = Executors.newSingleThreadExecutor()
+    private val directoryReader = Executors.newSingleThreadExecutor()
     private val archiveReader = Executors.newSingleThreadExecutor()
     private val archiveThumbWorker = Executors.newSingleThreadExecutor()
     private val pathLocks = PandoraFileTasks.locks
@@ -111,6 +112,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         responder = null
         // Process-owned file tasks are independent of this WebView.
         workers.shutdownNow()
+        directoryReader.shutdownNow()
         archiveReader.shutdownNow()
         archiveThumbWorker.shutdownNow()
         mediaWorker.shutdownNow()
@@ -296,6 +298,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val queue=when{
             command=="mediaIndex"||command=="mediaIndexFull"->mediaWorker
             command=="moduleIndex"||command=="moduleMetadata"->catalogueWorker
+            command=="directoryList"->directoryReader
             command=="archiveThumbnails"->archiveThumbWorker
             command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveNested","archiveEncoding","archiveUnlock","archiveProperties","archiveSearch")->archiveReader
             else->workers
@@ -453,12 +456,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     private fun supportsThumbnail(file:File):Boolean=file.isFile&&file.extension.lowercase().let{it in imageExtensions||it in videoExtensions||it in setOf("apk","pdf","cbz")}
     @JavascriptInterface
-    fun listDirectory(pathJson: String): String = try {
+    fun listDirectory(pathJson: String): String = listDirectoryBounded(pathJson,3000)
+    private fun listDirectoryBounded(pathJson:String,limit:Int):String=try{
         val path = readFile(JSONArray(pathJson))
         require(path.isDirectory && path.canRead()) { "Pasta inacessível." }
         val children = path.listFiles() ?: error("Não foi possível ler esta pasta.")
         val items = JSONArray()
-        children.take(3000).forEach { file ->
+        children.take(limit).forEach { file ->
+            if(Thread.currentThread().isInterrupted)throw java.io.IOException("Leitura interrompida.")
             items.put(JSONArray()
                 .put(file.name).put(fileType(file))
                 .put(if(file.isFile) file.length() else 0L)
@@ -467,7 +472,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     registerThumbnail(file) else JSONObject.NULL))
         }
         JSONObject().put("ok", true)
-            .put("items", items).put("truncated", children.size > 3000).toString()
+            .put("items", items).put("count",children.size).put("truncated", children.size > limit).toString()
     } catch (t: Exception) { failureJson(t) }
 
     @JavascriptInterface
@@ -1188,6 +1193,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                         .put("partial",moving&&report.completed>0).put("errors",JSONArray(report.errors)).put("message",report.summary()+if(moving)" Origem mantida." else "").toString()
                 }finally{stage.deleteRecursively()}
             }
+            "directoryList" -> listDirectoryBounded(request.getJSONArray("path").toString(),10000)
             "archiveProperties" -> PandoraArchiveManagement.properties(archiveFile(request.getJSONArray("path"))).toString()
             "archiveSearch" -> PandoraArchiveManagement.search(archiveFile(request.getJSONArray("path")),request.optString("query",""),request.optString("extension",""),request.optString("folder",""),request.optInt("offset",0)).toString()
             "archiveDirectory" -> {

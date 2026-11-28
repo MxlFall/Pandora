@@ -590,6 +590,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                     title=="Abrir com"->R.drawable.mv_open
                     title.startsWith("Buscar")->R.drawable.mv_search
                     title.startsWith("Copiar")->R.drawable.mv_copy
+                    title=="Direção das páginas"->R.drawable.mv_page_direction
                     title=="Restaurar zoom"->R.drawable.mv_restore
                     title=="Velocidade"->R.drawable.mv_forward
                     else->R.drawable.mv_list
