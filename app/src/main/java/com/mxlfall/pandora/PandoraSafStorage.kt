@@ -307,7 +307,7 @@ internal class PandoraSafStorage(private val context:Context,private val removab
                         PandoraOperation.check()
                         val count=stream.read(buffer);if(count<0)break
                         total+=count
-                        require(total<=6L*1024*1024*1024){"ZIP grande demais para edição via cartão SD."}
+                        require(total<=6L*1024*1024*1024&&total<=archive.length()){"ZIP grande demais ou alterado durante a leitura via cartão SD."}
                         digest.update(buffer,0,count);out?.write(buffer,0,count)
                     }
                 }

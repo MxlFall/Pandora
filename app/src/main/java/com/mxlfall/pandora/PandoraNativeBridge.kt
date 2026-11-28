@@ -801,7 +801,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             .distinctBy{it.activityInfo.packageName+"/"+it.activityInfo.name}
             .sortedBy{it.loadLabel(pm).toString().lowercase()}
     }
-    private fun executeAction(command: String, request: JSONObject): String = try {
+    private fun executeAction(command: String, request: JSONObject): String {
+        return try {
         when (command) {
             "moduleIndex"->{
                 val scanId=request.getString("scanId")
@@ -1305,7 +1306,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             else -> error("Ação desconhecida ou ainda não implementada.")
         }
-    } catch (t: Exception) { failureJson(t) }
+        } catch (t: Exception) { failureJson(t) }
+    }
 }
 
 /** Activity abstraction only so the native bridge stays testable without WebView. */

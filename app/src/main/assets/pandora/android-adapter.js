@@ -962,7 +962,7 @@
           else{tab.archive.dirty=true;tab.archive.generation++}
         }
       }
-      if(r.partial||r.backups?.length){modal(r.partial?'Movimentação parcial':'ZIP atualizado', '<p>'+esc(r.message||'Confira os arquivos de recuperação.')+'</p><button class="action" data-modal-action="close">OK</button>')}
+      if(r.partial||r.backups?.length||(!r.ok&&String(r.message||'').includes('Pandora_backup_'))){modal(r.partial?'Movimentação parcial':r.ok?'ZIP atualizado':'Conferir recuperação', '<p>'+esc(r.message||'Confira os arquivos de recuperação.')+'</p><button class="action" data-modal-action="close">OK</button>')}
       else toast(r.message||'Não foi possível atualizar o ZIP.');
       render();
     });
