@@ -943,7 +943,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val report=trash.moveToTrash(sources,if(viaSaf){file:File->saf.delete(file)}else null)
                 JSONObject().put("ok", report.failures.isEmpty())
                     .put("completed", report.succeeded)
-                    .put("message", report.summary("movido(s) para a lixeira")).put("errors",JSONArray(report.errors)).toString()
+                    .put("message", report.summary("movido(s) para a lixeira")).put("errors",JSONArray(report.failures)).toString()
             }
             "eraseBatch" -> {
                 val ids=request.getJSONArray("ids")
@@ -957,12 +957,12 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                         val entry=trash.list().firstOrNull{it.id==ids.getString(i)}?:error("Item não encontrado.")
                         PandoraOperation.item(entry.name)
                         trash.eraseForever(entry);done++
-                    }catch(e:Exception){failures.add(e.message?:"Falha ao excluir.")}
+                    }catch(e:Exception){failures.add(PandoraStorageErrors.describe(e))}
                     finally{PandoraOperation.next()}
                 }
                 if(PandoraOperation.current.get()?.cancelled==true)failures.add("Cancelado; exclusões concluídas não podem ser desfeitas.")
                 JSONObject().put("ok",failures.isEmpty()).put("completed",done)
-                    .put("message","$done excluído(s) definitivamente. "+failures.take(3).joinToString("; ")).toString()
+                    .put("message","$done excluído(s) definitivamente. "+failures.take(3).joinToString("; ")).put("errors",JSONArray(failures)).toString()
             }
             "restore", "erase" -> {
                 val id = request.getString("id")
