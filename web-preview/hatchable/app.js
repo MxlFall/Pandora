@@ -812,6 +812,7 @@ function sizeHomeShortcuts(){
 }
 window.addEventListener('resize',sizeHomeShortcuts);
 function browserHTML(t){
+ if(t.kind==='archive'&&typeof window.PandoraArchiveHTML==='function')return window.PandoraArchiveHTML(t);
  if(t.kind==='module')return typeof window.PandoraModuleHTML==='function'?window.PandoraModuleHTML(t):'<p class="empty-message">Este módulo usa os arquivos do dispositivo no aplicativo Android.</p>';
  const all=itemList(t),p=prefs(t),selecting=selectionMode&&t.id===active;
  if(t.kind==='favorites')return favoriteHTML();
@@ -819,7 +820,10 @@ function browserHTML(t){
  if(t.kind==='tool'&&t.title==='Utilidades')return utilitiesHTML();
  if(t.kind==='tool'&&t.title==='Compactar / Descompactar')return '<div class="tool-page utilities-page"><h2>'+iconLabel('archive','Compactar / Descompactar')+'</h2><p>Selecione arquivos ou pastas no Explorador e escolha Compactar. Para extrair, selecione um arquivo ZIP e escolha Extrair, ou toque no ZIP para ver o conteúdo.</p><div class="utility-actions"><button data-archive-browse>'+iconLabel('folder','Abrir armazenamento')+'</button></div></div>';
  if(t.kind==='tool')return '<div class="tool-page"><h2>'+iconLabel(labelIcon(t.title),esc(t.title))+'</h2><p>'+esc(toolDescriptions[t.title]||'')+'</p></div>';
- return (all.length?'<div class="file-grid size-'+p.size+' '+(p.view==='lista'?'list-view':p.view==='compactar'?'compact-view':'')+' '+(selecting?'selecting':'')+'">'+all.map(f=>'<button class="file-item '+(f.name.startsWith('.')?'is-hidden ':'')+(t.selected.has(f.name)&&selecting?'selected':'')+'" data-file="'+esc(f.name)+'" data-type="'+esc(f.type)+'" aria-pressed="'+(selecting&&t.selected.has(f.name))+'">'+'<span class="file-preview-wrap">'+(typeof window.PandoraFilePreview==='function'?window.PandoraFilePreview(f,t):iconFor(f.type))+(selecting?'<span class="selection-check">'+icon(t.selected.has(f.name)?'check':'unchecked')+'</span>':'')+'</span>'+'<span class="file-label"><span class="file-name-text">'+esc(f.name)+'</span>'+(p.view==='lista'&&f.type!=='folder'?'<span class="folder-meta" style="display:block">'+(f.size/1024/1024).toFixed(2)+' MB</span>':'')+'</span></button>').join('')+'</div>':'<p class="empty-message">'+(nameEmpty(t)?'Pasta vazia.':'Nenhum resultado encontrado.')+'</p>')
+ return explorerGridHTML(t,all,p,selecting)
+}
+function explorerGridHTML(t,all,p,selecting=false,attribute='data-file',emptyMessage=''){
+ return (all.length?'<div class="file-grid size-'+p.size+' '+(p.view==='lista'?'list-view':p.view==='compactar'?'compact-view':'')+' '+(selecting?'selecting':'')+'">'+all.map(f=>'<button class="file-item '+(f.name.startsWith('.')?'is-hidden ':'')+(t.selected.has(f.name)&&selecting?'selected':'')+'" '+attribute+'="'+esc(f.name)+'" data-type="'+esc(f.type)+'" aria-pressed="'+(selecting&&t.selected.has(f.name))+'">'+'<span class="file-preview-wrap">'+(typeof window.PandoraFilePreview==='function'?window.PandoraFilePreview(f,t):iconFor(f.type))+(selecting?'<span class="selection-check">'+icon(t.selected.has(f.name)?'check':'unchecked')+'</span>':'')+'</span>'+'<span class="file-label"><span class="file-name-text">'+esc(f.name)+'</span>'+(p.view==='lista'&&f.type!=='folder'?'<span class="folder-meta" style="display:block">'+(f.size/1024/1024).toFixed(2)+' MB</span>':'')+'</span></button>').join('')+'</div>':'<p class="empty-message">'+(emptyMessage||(nameEmpty(t)?'Pasta vazia.':'Nenhum resultado encontrado.'))+'</p>')
 }
 function nameEmpty(t){return !folderItems(t).length}
 function isTrash(t=current()){return t.path[0]==='Lixeira'}

@@ -28,6 +28,8 @@ class PandoraArchiveBrowserTest {
         assertEquals(701, PandoraArchiveBrowser.children(archive, "Fotos/sub", 0).total)
         assertEquals(100, PandoraArchiveBrowser.children(archive, "Fotos/sub", 0).items.size)
         assertEquals(1, PandoraArchiveBrowser.children(archive, "Fotos/sub", 700).items.size)
+        assertEquals(500, PandoraArchiveBrowser.children(archive, "Fotos/sub", 0, 500).items.size)
+        assertEquals(201, PandoraArchiveBrowser.children(archive, "Fotos/sub", 500, 500).items.size)
         assertTrue(PandoraArchiveBrowser.children(archive, "vazia", 0).items.isEmpty())
         assertEquals("hello" to false, PandoraArchiveBrowser.textPreview(archive, "Fotos/sub/0.txt"))
         assertEquals(listOf("sample.zip"), temp.root.list()!!.toList())

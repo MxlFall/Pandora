@@ -192,7 +192,7 @@
   },true);
   function perform(command, payload, onDone) {
     const heavy=Boolean(progressActions[command]);
-    const archiveRead=command==='archiveBrowse'||command==='archivePreview';
+    const archiveRead=command==='archiveBrowse'||command==='archivePreview'||command==='archiveDirectory';
     if(heavy&&progressJobs.size>=3){toast('Limite de 3 operações em andamento.');return false}
     if(!heavy&&!archiveRead&&quickWorking){toast('Aguarde a operação rápida.');return false}
     if(!heavy&&!archiveRead)quickWorking=true;
@@ -809,72 +809,135 @@
     }
   };
 
-  let zipView=null, zipRequest=0;
-  function zipAlive(id){
-    return id===zipRequest && !$('modal').classList.contains('hidden') && Boolean($('zipBrowser'));
-  }
-  function zipModal(title,body){
-    modal(title,'<div id="zipBrowser">'+body+'</div>');
-  }
+  // ZIPs are independent, read-only Explorer tabs. Virtual paths never reach
+  // the physical filesystem mutation APIs. Only metadata is loaded here.
+  let archiveObserver=null, archivePreviewId=0;
+  const archiveTab=t=>t?.kind==='archive'&&t.archive;
   function nativeArchiveList(path,name){
     if(!isNativeFolder(path))return;
-    zipView={path:filePath(path,name),name,folder:'',offset:0,entries:[]};
-    zipLoad('',0);
+    const real=filePath(path,name),existing=tabs.find(t=>archiveTab(t)&&pathKey(t.archive.path)===pathKey(real));
+    if(existing){activate(existing.id);return}
+    hideMenu();clearSearch();current()?.selected.clear();selectionMode=false;
+    const tab={id:next++,title:name,path:['ZIP',...real],kind:'archive',selected:new Set(),
+      archive:{path:real,name,origin:active,folder:'',entries:[],total:0,limit:100,loading:true,error:'',generation:0}};
+    tabs.push(tab);active=tab.id;archiveLoad(tab,'');
   }
-  function zipLoad(folder,offset){
-    const view=zipView;
-    if(!view)return;
-    view.folder=folder;view.offset=offset;
-    const id=++zipRequest;
-    zipModal('Abrir ZIP','<p>Carregando diretório...</p>');
-    perform('archiveBrowse',{path:view.path,folder,offset},response=>{
-      if(!zipAlive(id))return;
-      if(!response.ok){zipModal('Erro','<p>'+esc(response.message||'ZIP indisponível.')+'</p>');return}
-      view.entries=response.entries||[];
-      const rows=view.entries.map((entry,i)=>
-        '<button type="button" class="special-file" style="width:100%;text-align:left" data-zip-entry="'+i+'">'+
-        iconLabel(entry.folder?'folder':'file',esc(entry.name))+
-        '<small>'+(entry.folder?'Pasta':compactBytes(entry.size||0))+'</small></button>').join('');
-      const count=Number(response.count||0);
-      zipModal('Conteúdo do ZIP',
-        '<div class="special-file">'+iconLabel('archive',esc(view.name))+'</div>'+
-        '<p class="note">'+esc(folder||'/')+'</p>'+
-        (folder?'<button class="action secondary" data-zip-up>Voltar à pasta anterior</button>':'')+
-        '<div class="special-list">'+(rows||'<p>Pasta vazia.</p>')+'</div>'+
-        '<p class="note">'+(count?offset+1:0)+'–'+Math.min(count,offset+view.entries.length)+' de '+count+' itens</p>'+
-        '<div class="dialog-actions">'+
-        (offset>0?'<button class="action secondary" data-zip-page="'+Math.max(0,offset-100)+'">Anterior</button>':'')+
-        (offset+view.entries.length<count?'<button class="action secondary" data-zip-page="'+(offset+100)+'">Próxima</button>':'')+
-        '<button class="action" data-modal-action="close">Fechar</button></div>');
-    });
+  function archiveLoad(tab,folder,refresh=false){
+    const z=tab.archive,gen=++z.generation;
+    z.folder=folder;z.entries=[];z.total=0;z.limit=100;z.loading=true;z.error='';
+    tab.title=folder?folder.split('/').at(-1):z.name;
+    tab.path=['ZIP',...z.path,...(folder?folder.split('/'):[])];
+    tab._resetScroll=true;tab._scrollTop=0;tab.selected.clear();selectionMode=false;clearSearch();render();
+    const valid=()=>tabs.includes(tab)&&z.generation===gen;
+    function load(offset){
+      if(!valid())return;
+      perform('archiveDirectory',{path:z.path,folder,offset},r=>{
+        if(!valid())return;
+        if(!r.ok){z.loading=false;z.error=r.message||'ZIP indisponível.';if(active===tab.id)render();return}
+        const rows=Array.isArray(r.items)?r.items:[];
+        z.total=Number(r.count)||0;
+        for(const row of rows){
+          const name=String(row[0]),type=row[1]?'folder':classifiedType(name,'file');
+          z.entries.push({name,type,path:folder?folder+'/'+name:name,size:Number(row[2])||0,modified:Number(row[3])||0,date:Number(row[3])||0,created:null});
+        }
+        const nextOffset=offset+rows.length;
+        if(nextOffset<z.total&&rows.length){load(nextOffset);return}
+        z.loading=false;if(active===tab.id)render();
+      });
+    }
+    load(0);
   }
-  function zipPreview(entry){
-    const view=zipView,id=++zipRequest;
-    zipModal('Prévia do ZIP','<p>Carregando arquivo...</p><button class="action secondary" data-zip-back>Voltar</button>');
-    perform('archivePreview',{path:view.path,entry:entry.path},r=>{
-      if(!zipAlive(id))return;
+  function archiveItems(tab,query=''){
+    const p=prefs(tab),q=query.toLocaleLowerCase('pt-BR');
+    return tab.archive.entries.filter(f=>(p.hidden||!f.name.startsWith('.'))&&(!q||f.name.toLocaleLowerCase('pt-BR').includes(q)))
+      .sort((a,b)=>{
+        const priority=Number(b.type==='folder')-Number(a.type==='folder');if(priority)return priority;
+        const nameOrder=a.name.localeCompare(b.name,'pt-BR',{numeric:true});
+        const cmp=p.sort==='Tipo'?a.type.localeCompare(b.type):p.sort==='Tamanho'?a.size-b.size:
+          ['Data','Modificação'].includes(p.sort)?a.modified-b.modified:nameOrder;
+        return (p.ascending?1:-1)*(cmp||nameOrder);
+      });
+  }
+  window.PandoraArchiveHTML=function(tab,query=''){
+    const z=tab.archive;
+    if(z.loading)return '<p class="empty-message">Carregando conteúdo do ZIP…</p>';
+    if(z.error)return '<div class="tool-page"><p class="empty-message">'+esc(z.error)+'</p><button class="action secondary" data-zip-retry>Tentar novamente</button></div>';
+    const all=archiveItems(tab,query);
+    const grid=explorerGridHTML(tab,all.slice(0,z.limit),prefs(tab),false,'data-zip-file',query?'Nenhum resultado encontrado.':'Pasta vazia.');
+    return grid+(all.length>z.limit?'<button type="button" class="action secondary" data-zip-more style="display:block;margin:12px auto">Carregar mais</button>':'');
+  };
+  const zipPreviewBase=window.PandoraFilePreview;
+  window.PandoraFilePreview=(file,tab)=>archiveTab(tab)?iconFor(file.type):zipPreviewBase(file,tab);
+  const zipSearchBase=canSearch;
+  canSearch=t=>Boolean(archiveTab(t))||zipSearchBase(t);
+  const zipSearchHTML=searchResultsHTML;
+  searchResultsHTML=(t,query)=>archiveTab(t)?window.PandoraArchiveHTML(t,query):zipSearchHTML(t,query);
+  const zipRenderBase=render;
+  render=function(...args){
+    const result=zipRenderBase(...args),t=current();
+    if(archiveObserver){archiveObserver.disconnect();archiveObserver=null}
+    if(archiveTab(t)){
+      const z=t.archive;
+      $('navLabel').innerHTML=esc(z.name)+(z.folder?'<small>'+esc(z.folder.split('/').join(' / '))+'</small>':'<small>ZIP</small>');
+      const page=$('pages').querySelector('[data-page="'+t.id+'"]'),more=page?.querySelector('[data-zip-more]');
+      if(more&&typeof IntersectionObserver!=='undefined'){
+        archiveObserver=new IntersectionObserver(entries=>{
+          if(current()!==t||!entries.some(x=>x.isIntersecting))return;
+          archiveObserver?.disconnect();z.limit+=100;render();
+        },{root:page,rootMargin:'250px'});
+        archiveObserver.observe(more);
+      }
+    }
+    return result;
+  };
+  const zipParentBase=parent;
+  parent=function(){
+    const t=current();
+    if(!archiveTab(t))return zipParentBase();
+    if(searchOpen){closeSearch();return}
+    if(t.archive.folder){archiveLoad(t,t.archive.folder.split('/').slice(0,-1).join('/'));return}
+    const origin=t.archive.origin;closeTab(t.id);
+    if(tabs.some(x=>x.id===origin))activate(origin);
+  };
+  const zipMenuBase=mainMenu;
+  mainMenu=function(){
+    if(!archiveTab(current()))return zipMenuBase();
+    showMenu([['Visualização　›','visual'],['Atualizar','zip:refresh'],['Fechar janela','zip:close']]);
+  };
+  const zipCommandBase=command;
+  command=function(action){
+    const t=current();
+    if(!archiveTab(t))return zipCommandBase(action);
+    if(action==='zip:refresh'){hideMenu();archiveLoad(t,t.archive.folder,true);return}
+    if(action==='zip:close'){hideMenu();closeTab(t.id);return}
+    if(action==='visual'||action==='main'||action==='new')return zipCommandBase(action);
+    hideMenu();
+  };
+  function zipPreview(tab,entry){
+    const z=tab.archive,id=++archivePreviewId;
+    const alive=()=>id===archivePreviewId&&current()===tab&&!$('modal').classList.contains('hidden')&&Boolean($('zipFilePreview'));
+    modal('Prévia do ZIP','<div id="zipFilePreview"><p>Carregando arquivo...</p></div>');
+    perform('archivePreview',{path:z.path,entry:entry.path},r=>{
+      if(!alive())return;
       let body='<div class="special-file">'+iconLabel('file',esc(entry.name))+'</div>';
       if(!r.ok)body+='<p class="note">'+esc(r.message||'Prévia indisponível.')+'</p>';
       else if(r.kind==='image'&&/^[A-Za-z0-9+/=]+$/.test(r.data||'')){
-        body+='<img alt="'+esc(entry.name)+'" style="display:block;max-width:100%;max-height:60vh;object-fit:contain;margin:auto" src="data:image/png;base64,'+r.data+'">';
+        body+='<img alt="'+esc(entry.name)+'" style="display:block;max-width:100%;max-height:65vh;object-fit:contain;margin:auto" src="data:image/png;base64,'+r.data+'">';
       }else if(r.kind==='text'){
-        body+='<pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto">'+esc(r.text||'')+'</pre>';
+        body+='<pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow:auto">'+esc(r.text||'')+'</pre>';
         if(r.truncated)body+='<p class="note">Prévia limitada aos primeiros 128 KiB.</p>';
       }
-      zipModal('Prévia do ZIP',body+'<div class="dialog-actions"><button class="action" data-zip-back>Voltar à pasta</button></div>');
+      modal('Prévia do ZIP','<div id="zipFilePreview">'+body+'<div class="dialog-actions"><button class="action" data-modal-action="close">Voltar</button></div></div>');
     });
   }
-  $('modal').addEventListener('click',event=>{
-    const button=event.target.closest('[data-zip-entry],[data-zip-up],[data-zip-page],[data-zip-back]');
-    if(!button||!zipView||!$('zipBrowser'))return;
-    event.preventDefault();event.stopPropagation();
-    if(button.hasAttribute('data-zip-up'))zipLoad(zipView.folder.split('/').slice(0,-1).join('/'),0);
-    else if(button.hasAttribute('data-zip-back'))zipLoad(zipView.folder,zipView.offset);
-    else if(button.hasAttribute('data-zip-page'))zipLoad(zipView.folder,Number(button.dataset.zipPage));
-    else{
-      const entry=zipView.entries[Number(button.dataset.zipEntry)];
-      if(entry){if(entry.folder)zipLoad(entry.path,0);else zipPreview(entry)}
-    }
+  $('pages').addEventListener('click',event=>{
+    const t=current(),button=event.target.closest('[data-zip-file],[data-zip-more],[data-zip-retry]');
+    if(!archiveTab(t)||!button)return;
+    event.preventDefault();event.stopImmediatePropagation();
+    if(button.hasAttribute('data-zip-more')){t.archive.limit+=100;render();return}
+    if(button.hasAttribute('data-zip-retry')){archiveLoad(t,t.archive.folder,true);return}
+    const entry=t.archive.entries.find(f=>f.name===button.dataset.zipFile);
+    if(entry){if(entry.type==='folder')archiveLoad(t,entry.path);else zipPreview(t,entry)}
   },true);
 
   applyExtract = function() {

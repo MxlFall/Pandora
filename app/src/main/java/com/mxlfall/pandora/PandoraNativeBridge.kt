@@ -258,7 +258,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val queue=when{
             command=="mediaIndex"||command=="mediaIndexFull"->mediaWorker
             command=="moduleIndex"||command=="moduleMetadata"->catalogueWorker
-            command=="archiveBrowse"||command=="archivePreview"->archiveReader
+            command=="archiveBrowse"||command=="archivePreview"||command=="archiveDirectory"->archiveReader
             else->workers
         }
         queue.execute{
@@ -686,7 +686,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val sources=selected(request);val destination=folder("destination")
                 sources.map{it.canonicalPath}+(if(request.optBoolean("separate",true))sources.map{File(destination,it.nameWithoutExtension).canonicalPath}else listOf(destination.canonicalPath))
             }
-            "archiveBrowse","archivePreview"->listOf(readFile(request.getJSONArray("path")).canonicalPath)
+            "archiveBrowse","archivePreview","archiveDirectory"->listOf(readFile(request.getJSONArray("path")).canonicalPath)
             "archiveCreate"->names()+File(folder("folder"),checkName(request.getString("name"))).canonicalPath
             "moduleConvert"->listOf(resolve(request.getJSONArray("path")).canonicalPath,moduleFolder("Cópia de Conversão").canonicalPath)
             "moduleExtract"->{
@@ -922,6 +922,10 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 PandoraRpgImage.decode(file, keyValue)
                 rpgSessionKeys[rpgKeyScope(file)] = keyValue
                 success("Chave autorizada para as imagens deste projeto durante a sessão.")
+            }
+            "archiveDirectory" -> {
+                PandoraArchiveBrowser.directory(readFile(request.getJSONArray("path")),
+                    request.optString("folder", ""), request.optInt("offset", 0)).toString()
             }
             "archiveBrowse" -> {
                 PandoraArchiveBrowser.list(readFile(request.getJSONArray("path")),

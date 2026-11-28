@@ -15,7 +15,7 @@ internal object PandoraArchiveBrowser {
     private const val PAGE_SIZE = 100
     private const val TEXT_LIMIT = 128 * 1024
     private const val IMAGE_LIMIT = 8 * 1024 * 1024
-    data class Item(val name: String, val path: String, val folder: Boolean, val size: Long)
+    data class Item(val name: String, val path: String, val folder: Boolean, val size: Long, val modified: Long = 0)
     data class Page(val items: List<Item>, val total: Int)
     private data class Index(val key: String, val folders: Map<String, List<Item>>)
     private var cached: Index? = null
@@ -30,9 +30,9 @@ internal object PandoraArchiveBrowser {
     fun invalidate() { cached = null }
 
     @Synchronized
-    fun children(file: File, folder: String, offset: Int): Page {
+    fun children(file: File, folder: String, offset: Int, limit: Int = PAGE_SIZE): Page {
         checkArchive(file)
-        require(offset in 0..MAX_ENTRIES) { "Página inválida." }
+        require(offset in 0..MAX_ENTRIES * 2 && limit in 1..MAX_ENTRIES * 2) { "Página inválida." }
         if (folder.isNotEmpty()) PandoraZipOperations.safeEntryParts(folder)
         val key = file.canonicalPath + ":" + file.length() + ":" + file.lastModified()
         val index = cached?.takeIf { it.key == key } ?: run {
@@ -52,7 +52,7 @@ internal object PandoraArchiveBrowser {
                         require(path.length <= 4096) { "Caminho interno longo demais." }
                         val isFolder = i < parts.lastIndex || entry.isDirectory
                         val map = folders.getOrPut(parent) { linkedMapOf() }
-                        val item = Item(name, path, isFolder, if (isFolder) 0 else entry.size.coerceAtLeast(0))
+                        val item = Item(name, path, isFolder, if (isFolder) 0 else entry.size.coerceAtLeast(0), if (i == parts.lastIndex) entry.time.coerceAtLeast(0) else 0)
                         val previous = map[name]
                         require(previous == null || (previous.folder && isFolder)) {
                             "Nomes duplicados ou conflitantes no ZIP."
@@ -74,7 +74,7 @@ internal object PandoraArchiveBrowser {
         }
         val items = index.folders[folder] ?: error("Pasta interna não encontrada.")
         val start = offset.coerceAtMost(items.size)
-        return Page(items.subList(start, minOf(start + PAGE_SIZE, items.size)), items.size)
+        return Page(items.subList(start, minOf(start + limit, items.size)), items.size)
     }
 
     fun list(file: File, folder: String, offset: Int): JSONObject {
@@ -84,6 +84,14 @@ internal object PandoraArchiveBrowser {
             .put("path", it.path).put("folder", it.folder).put("size", it.size)) }
         return JSONObject().put("ok", true).put("entries", result)
             .put("count", page.total).put("offset", offset)
+    }
+
+    /** Compact metadata only; the UI renders a bounded number of rows at a time. */
+    fun directory(file: File, folder: String, offset: Int): JSONObject {
+        val page = children(file, folder, offset, 500)
+        val rows = JSONArray()
+        page.items.forEach { rows.put(JSONArray().put(it.name).put(it.folder).put(it.size).put(it.modified)) }
+        return JSONObject().put("ok", true).put("items", rows).put("count", page.total).put("offset", offset)
     }
 
     private fun readBounded(file: File, path: String, limit: Int, truncate: Boolean): Pair<ByteArray, Boolean> {
