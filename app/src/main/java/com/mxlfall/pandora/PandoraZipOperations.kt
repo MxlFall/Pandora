@@ -124,6 +124,7 @@ internal object PandoraZipOperations {
         require(target.isDirectory && target.canWrite()) { "Destino indisponível." }
         require(files.isNotEmpty() && files.size <= 100) { "Seleção inválida." }
         var totalEntries = 0
+        var declaredBytes=0L
         for (file in files) {
             require(file.isFile && file.canRead() &&
                 file.extension.equals("zip", ignoreCase = true)) {
@@ -137,6 +138,7 @@ internal object PandoraZipOperations {
                     safeEntryParts(entry.name)
                     if (entry.size >= 0) {
                         require(entry.size <= MAX_ONE_FILE) { "Entrada grande demais." }
+                        if(!entry.isDirectory)declaredBytes=Math.addExact(declaredBytes,entry.size)
                         if (entry.compressedSize > 0 && entry.size > 100_000_000L) {
                             require(entry.size / entry.compressedSize <= 1000) {
                                 "Possível ZIP de expansão excessiva."
@@ -147,6 +149,7 @@ internal object PandoraZipOperations {
                 }
             }
         }
+        PandoraStorageErrors.requireSpace(target,declaredBytes)
         PandoraOperation.total(totalEntries)
         val staging = File(target, ".pandora-unpack-" + UUID.randomUUID())
         require(staging.mkdir()) { "Não foi possível preparar o destino." }

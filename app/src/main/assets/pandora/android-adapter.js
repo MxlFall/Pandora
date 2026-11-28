@@ -170,21 +170,25 @@
   }
   const mutationCommands=new Set(['create','rename','transfer','trash','archiveCreate','archiveExtract','restore','erase','eraseBatch','moduleConvert','moduleExtract']);
   let operationErrors=[];
+  const errorBadge=document.createElement('button');errorBadge.className='operation-error-badge';errorBadge.hidden=true;document.body.append(errorBadge);
+  function refreshErrorBadge(){errorBadge.hidden=!operationErrors.length;errorBadge.innerHTML=iconLabel('info',operationErrors.length+' falha(s) · Detalhes')}
+  errorBadge.addEventListener('click',()=>showOperationErrors());
   function operationError(command,response){
     if(response.ok||!mutationCommands.has(command)||response.safRequired)return;
     const entries=Array.isArray(response.errors)&&response.errors.length?response.errors:[response.message||'O Android não informou a causa da falha.'];
     operationErrors.push({command,completed:Number(response.completed||0),entries});
     if(operationErrors.length>30)operationErrors.shift();
-    showOperationErrors();
+    refreshErrorBadge();showOperationErrors();
   }
   function showOperationErrors(){
     if(!operationErrors.length)return;
+    if(!$('modal').classList.contains('hidden')||!operationOverlay.hidden)return;
     const currentError=operationErrors[0];
     modal('Falha na operação','<div class="operation-error-details"><p>'+esc(progressActions[currentError.command]||({'create':'Criar','rename':'Renomear'})[currentError.command]||'Operação')+' · '+currentError.completed+' concluído(s)</p>'+currentError.entries.map(s=>'<div class="operation-error-entry">'+esc(String(s))+'</div>').join('')+'</div><button class="action" data-operation-error-ok>'+iconLabel('check','OK')+'</button>');
   }
   $('modal').addEventListener('click',e=>{
     if(!e.target.closest('[data-operation-error-ok]'))return;
-    e.preventDefault();e.stopImmediatePropagation();operationErrors.shift();closeModal();if(operationErrors.length)showOperationErrors();
+    e.preventDefault();e.stopImmediatePropagation();operationErrors.shift();refreshErrorBadge();closeModal();if(operationErrors.length)showOperationErrors();
   },true);
   function perform(command, payload, onDone) {
     const heavy=Boolean(progressActions[command]);
@@ -1196,7 +1200,7 @@
     try{localStorage.setItem(modulePrefKey,JSON.stringify(modulePrefs))}catch(_){}
   }
   function moduleMode(t){return t.moduleMode||moduleOptions[t.title]?.[0]||''}
-  const moduleCategoryIcons={'Todos':'list','Músicas':'music','Álbum':'album','Artista':'artist','Gênero':'genre','Outros':'file','Pastas':'folder','Filmes':'video','Episódios':'playlist','Curtos':'play','Sem duração':'info','PDF':'text','E-books':'books','Quadrinhos':'books','Arquivos':'file','Instalados':'app','ZIP':'archive'};
+  const moduleCategoryIcons={'Todos':'list','Músicas':'music','Álbum':'album','Artista':'artist','Gênero':'genre','Outros':'file','Pastas':'folder','Filmes':'video','Episódios':'playlist','Curtos':'play','Sem duração':'info','PDF':'text','DOCX':'text','E-books':'books','Quadrinhos':'books','Arquivos':'file','Instalados':'app','ZIP':'archive'};
   function moduleToggleView(t){t.moduleView=t.moduleView==='grid'?'list':'grid';saveModulePrefs(t);render()}
   function moduleSortDialog(t){
     modal('Ordenar','<div class="module-dialog-actions">'+[['name','Nome'],['size','Tamanho'],['date','Modificação'],['duration','Duração']].filter(([v])=>v!=='duration'||['Música','Vídeo'].includes(t.title)).map(([v,label])=>'<button class="action secondary" data-module-sort-value="'+v+'">'+iconLabel(({name:'name',size:'size',date:'date',duration:'info'})[v],esc(label))+'</button>').join('')+'</div>');

@@ -30,7 +30,10 @@ internal object PandoraBookReader {
                 if(Thread.currentThread().isInterrupted)throw InterruptedException("Leitura interrompida.")
                 val event=x.nextToken()
                 if(event==XmlPullParser.END_DOCUMENT)break
-                require(event!=XmlPullParser.DOCDECL){"Documento com DTD não suportado por segurança."}
+                if(event==XmlPullParser.DOCDECL){
+                    val declaration=x.text.orEmpty().trim()
+                    require(!declaration.contains('[')&&declaration.startsWith("html",true)){"Documento com DTD personalizado não suportado."}
+                }
                 require(++events<=2_000_000&&x.depth<=128){"Estrutura do documento grande demais."}
                 visit(x,event)
             }
@@ -69,7 +72,7 @@ internal object PandoraBookReader {
                     "tab"->append(out,"\t")
                     "br","cr"->line(out)
                 }
-            }else if(event in setOf(XmlPullParser.TEXT,XmlPullParser.CDSECT)&&textDepth>=0)append(out,x.text.orEmpty())
+            }else if(event in setOf(XmlPullParser.TEXT,XmlPullParser.CDSECT,XmlPullParser.ENTITY_REF)&&textDepth>=0)append(out,x.text.orEmpty())
             else if(event==XmlPullParser.END_TAG&&word){
                 if(x.name=="t"&&textDepth==x.depth)textDepth=-1
                 if(x.name=="p"||x.name=="tr")line(out)
