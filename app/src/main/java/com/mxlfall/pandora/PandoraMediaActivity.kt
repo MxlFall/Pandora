@@ -1446,8 +1446,15 @@ class PandoraMediaActivity:ComponentActivity(){
         if(inTrash()){Toast.makeText(this,"Abra um vídeo fora da lixeira ou compactado.",Toast.LENGTH_SHORT).show();return}
         if(p.playbackState==Player.STATE_ENDED)p.seekTo(0)
         setBackgroundVideo(true);p.play()
-        // Allow the foreground service to initialize before leaving the visible activity.
-        ui.postDelayed({if(!dead&&player===p){if(handoffVideo())finish()else Toast.makeText(this,"Segundo plano ainda indisponível. Tente novamente.",Toast.LENGTH_SHORT).show()}},450)
+        // Wait only for the foreground-service acknowledgement; do not leave the player on failure.
+        val deadline=android.os.SystemClock.elapsedRealtime()+3000
+        backgroundButton.isEnabled=false
+        ui.post(object:Runnable{override fun run(){
+            if(dead||player!==p)return
+            if(handoffVideo()){finish();return}
+            if(android.os.SystemClock.elapsedRealtime()<deadline){ui.postDelayed(this,150);return}
+            backgroundButton.isEnabled=true;Toast.makeText(this@PandoraMediaActivity,"Segundo plano indisponível. Tente novamente.",Toast.LENGTH_SHORT).show()
+        }})
     }
     private fun handoffVideo():Boolean{
         val p=player?:return false

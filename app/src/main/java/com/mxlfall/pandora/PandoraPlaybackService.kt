@@ -60,6 +60,7 @@ class PandoraPlaybackService:Service(){
         }
     }
     private val handler=Handler(Looper.getMainLooper())
+    private val positionTick=object:Runnable{override fun run(){val current=attached?:return;if(slot!==current)return;saveVideoPosition(current);handler.postDelayed(this,5000)}}
     private var attached:Slot?=null
     private var session:MediaSession?=null
     private val listener=object:Player.Listener{
@@ -95,13 +96,14 @@ class PandoraPlaybackService:Service(){
             // Start while viewer is visible, not at the moment the screen locks.
             startForeground(ID,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             current.ready=true
+            handler.removeCallbacks(positionTick);handler.postDelayed(positionTick,5000)
             refresh()
         }catch(e:Exception){
             current.ready=false
             if(slot===current){slot=null;if(current.owned)runCatching{current.player.release()}}
             stopSelf(startId);return START_NOT_STICKY
         }
-        if(intent?.getStringExtra("token")==current.token)intent.action?.let{control(it)}
+        if(intent?.getStringExtra("token")==current.token)intent?.action?.let{control(it)}
         return START_NOT_STICKY
     }
     private fun openApp():PendingIntent=PendingIntent.getActivity(this,0,
@@ -120,7 +122,7 @@ class PandoraPlaybackService:Service(){
             "toggle"->{if(p.playWhenReady)p.pause()else{if(p.playbackState==Player.STATE_ENDED)p.seekTo(0);p.play()}}
             "previous"->{if(p.hasPreviousMediaItem())p.seekToPreviousMediaItem()else if(p.isCurrentMediaItemSeekable)p.seekBack()}
             "next"->{if(p.hasNextMediaItem())p.seekToNextMediaItem()else if(p.isCurrentMediaItemSeekable)p.seekForward()}
-            "stop"->{p.pause();slot=null;detach();if(current.owned)p.release();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return}
+            "stop"->{p.pause();saveVideoPosition(current);slot=null;detach();if(current.owned)p.release();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return}
         }
         refresh()
     }
@@ -160,12 +162,27 @@ class PandoraPlaybackService:Service(){
             .setState(state,p.currentPosition,if(p.isPlaying)p.playbackParameters.speed else 0f).build())
         runCatching{getSystemService(NotificationManager::class.java).notify(ID,notification())}
     }
+    private fun saveVideoPosition(current:Slot){
+        if(!current.owned||current.kind!="video")return
+        val p=current.player
+        val prefs=getSharedPreferences("pandora.playback.v2",MODE_PRIVATE)
+        if(!prefs.getBoolean("remember",true)||p.duration<=0)return
+        val uri=p.currentMediaItem?.localConfiguration?.uri?:return
+        if(uri.scheme!="file")return
+        val file=java.io.File(uri.path?:return)
+        val key="pos."+UUID.nameUUIDFromBytes((file.absolutePath+":"+file.lastModified()+":"+file.length()).toByteArray()).toString()
+        val pos=p.currentPosition;val edit=prefs.edit()
+        if(p.playbackState==Player.STATE_ENDED||pos<3000||p.duration-pos<2000)edit.remove(key)else edit.putLong(key,pos)
+        edit.apply()
+    }
     private fun detach(){
+        handler.removeCallbacks(positionTick)
         attached?.player?.let{runCatching{it.removeListener(listener)}}
         attached=null;session?.release();session=null
     }
     override fun onDestroy(){
         val old=attached
+        if(old!=null&&slot===old)saveVideoPosition(old)
         detach()
         if(old!=null&&slot===old){
             slot=null

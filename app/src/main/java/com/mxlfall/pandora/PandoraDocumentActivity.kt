@@ -562,7 +562,13 @@ class PandoraDocumentActivity:ComponentActivity(){
         if(!backgroundAllowed()){toast("Abra o arquivo fora do compactado.");return}
         if(p.playbackState==Player.STATE_ENDED)p.seekTo(0)
         setBackgroundMusic(true);p.play()
-        ui.postDelayed({if(!dead&&player===p){if(handoffMusic())finish()else toast("Segundo plano ainda indisponível. Tente novamente.")}},450)
+        val deadline=android.os.SystemClock.elapsedRealtime()+3000
+        ui.post(object:Runnable{override fun run(){
+            if(dead||player!==p)return
+            if(handoffMusic()){finish();return}
+            if(android.os.SystemClock.elapsedRealtime()<deadline){ui.postDelayed(this,150);return}
+            toast("Segundo plano indisponível. Tente novamente.")
+        }})
     }
     private fun handoffMusic():Boolean{
         val p=player?:return false
