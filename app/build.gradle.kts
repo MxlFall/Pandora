@@ -23,8 +23,8 @@ android {
         applicationId = "com.mxlfall.pandora"
         minSdk = 29
         targetSdk = 35
-        versionCode = 44
-        versionName = "0.17.3"
+        versionCode = 45
+        versionName = "0.17.4"
     }
 
     buildTypes {
@@ -56,6 +56,7 @@ dependencies {
     implementation("com.github.junrar:junrar:8.1.2")
     implementation("net.lingala.zip4j:zip4j:2.11.5")
     implementation("org.apache.commons:commons-compress:1.27.1")
+    implementation("org.tukaani:xz:1.10")
     implementation("com.caverock:androidsvg-aar:1.4")
     implementation("pl.droidsonroids.gif:android-gif-drawable:1.2.29")
     testImplementation("junit:junit:4.13.2")

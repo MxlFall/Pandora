@@ -283,6 +283,75 @@ internal class PandoraSafStorage(private val context:Context,private val removab
             throw e
         }finally{stage.deleteRecursively()}
     }
+    data class ZipEditResult(val changed:Int,val backup:String?)
+    fun editZip(archive:File,edit:(File)->Int):ZipEditResult{
+        val parent=directory(archive.parentFile?:error("Pasta indisponível."))
+        val original=child(parent,archive.name)?:error("ZIP não encontrado no cartão SD.")
+        require(!original.directory&&archive.extension.equals("zip",true)){"Selecione um ZIP."}
+        val stage=staging()
+        val local=File(stage,archive.name)
+        val id=UUID.randomUUID().toString()
+        val backupName="Pandora_backup_"+id+".zip"
+        val pendingName="Pandora_pending_"+id+".zip"
+        var pending:Node?=null
+        var commitStarted=false
+        fun fingerprint(node:Node,output:File?=null):Pair<Long,ByteArray>{
+            val digest=MessageDigest.getInstance("SHA-256")
+            var total=0L
+            val buffer=ByteArray(65536)
+            val input=resolver.openInputStream(node.uri)?:error("Não foi possível ler o ZIP no cartão SD.")
+            val out=output?.outputStream()?.buffered()
+            try{
+                input.buffered().use{stream->
+                    while(true){
+                        PandoraOperation.check()
+                        val count=stream.read(buffer);if(count<0)break
+                        total+=count
+                        require(total<=6L*1024*1024*1024){"ZIP grande demais para edição via cartão SD."}
+                        digest.update(buffer,0,count);out?.write(buffer,0,count)
+                    }
+                }
+            }finally{out?.close()}
+            return total to digest.digest()
+        }
+        try{
+            val expectedLength=archive.length()
+            val expectedTime=archive.lastModified()
+            PandoraStorageErrors.requireSpace(stage,expectedLength)
+            val before=fingerprint(original,local)
+            require(before.first==expectedLength&&archive.length()==expectedLength&&archive.lastModified()==expectedTime){"ZIP mudou durante a leitura."}
+            val changed=edit(local)
+            if(changed==0)return ZipEditResult(0,null)
+            PandoraOperation.check()
+            // Validate the new archive before publishing any changes to the SD.
+            PandoraArchiveEditor.verify(local)
+            val candidate=newNode(parent,pendingName,false)
+            pending=candidate
+            copyFile(local,candidate)
+            val live=child(parent,archive.name)?:error("ZIP original não encontrado.")
+            val current=fingerprint(live)
+            require(live.id==original.id&&current.first==before.first&&current.second.contentEquals(before.second)){"ZIP original foi alterado durante a edição."}
+            PandoraOperation.check()
+            // SAF has no atomic replace. After this point never remove either copy.
+            // A crash leaves recognizable backup/pending names rather than losing data.
+            commitStarted=true
+            val backup=renameNode(parent,live,backupName)
+            require(backup.name==backupName){"Provedor alterou o nome da cópia de recuperação."}
+            val published=try{
+                renameNode(parent,candidate,archive.name)
+            }catch(e:Exception){
+                if(child(parent,archive.name)==null)runCatching{renameNode(parent,backup,archive.name)}
+                throw e
+            }
+            require(published.name==archive.name){"Provedor alterou o nome do ZIP final."}
+            PandoraArchiveBrowser.invalidate()
+            return ZipEditResult(changed,backupName)
+        }catch(e:Exception){
+            if(!commitStarted){pending?.let{runCatching{remove(it)}};throw e}
+            PandoraArchiveBrowser.invalidate()
+            throw IllegalStateException("Edição interrompida durante a troca no cartão SD. Confira o ZIP original e os arquivos de recuperação "+backupName+" / "+pendingName+". Não apague a cópia de recuperação antes de conferir os dados.",e)
+        }finally{stage.deleteRecursively()}
+    }
     private fun staging():File=File(context.cacheDir,"pandora-saf-"+UUID.randomUUID()).also{
         require(it.mkdir()){"Não foi possível preparar o cache interno."}
     }

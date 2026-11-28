@@ -1,0 +1,7 @@
+# Pandora 0.17.4 — 7Z, SD and ZIP transfer
+Base assinada 0.17.3, run 46119779617, versionCode 45; assinatura preservada.
+
+- 7Z somente leitura via Commons Compress e XZ: navegação, miniaturas, abertura nativa, cópia/extração seletiva e verificação. Limite de memória do decodificador 64 MiB; arquivos sólidos podem ser lentos. Sem senha, gravação ou volumes divididos.
+- Edição de ZIP normal no SD por SAF: cópia privada, edição transacional, validação, upload com SHA-256, revalidação do original e troca de nomes. Mantém backup Pandora_backup_<UUID>.zip no mesmo diretório, não apaga automaticamente. Se troca falhar, tenta restaurar nome original e informa arquivos de recuperação. Não é atomicidade garantida pelo SAF, nem recuperação automática após desligamento. Exige espaço interno e no SD.
+- Cortar/colar entre ZIPs normais distintos: bloqueia os dois arquivos, prepara seleção com CRC, grava destino, verifica destino, só depois remove origem. Falha/cancelamento após gravação retorna conclusão parcial e preserva destino. Não é uma transação atômica entre dois arquivos; duplicatas são possíveis. Para SAF usa mesma estratégia de backups. Mover para fora do ZIP ainda não incluído.
+- Testar em dispositivo: 7Z LZMA2, arquivo sólido, senha não suportada, SD autorizado/revogado, pouco espaço, retirada do SD durante troca, backup, restauração, movimentação entre ZIPs e falha/cancelamento entre commits. Verificar integridade de origem/destino e regressão das funções anteriores.

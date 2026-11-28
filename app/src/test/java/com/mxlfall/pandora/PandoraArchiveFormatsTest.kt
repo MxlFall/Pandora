@@ -27,6 +27,18 @@ class PandoraArchiveFormatsTest {
         PandoraArchiveFormats.clear(temp.root)
         assertFalse(PandoraArchiveFormats.unlocked(zip))
     }
+    @Test fun sevenZipReadAndStage(){
+        val source=temp.newFile("sample.txt").apply{writeText("seven")}
+        val archive=File(temp.root,"sample.7z")
+        org.apache.commons.compress.archivers.sevenz.SevenZOutputFile(archive).use{out->
+            val entry=out.createArchiveEntry(source,"dir/sample.txt")
+            out.putArchiveEntry(entry);out.write("seven".toByteArray());out.closeArchiveEntry()
+        }
+        assertEquals("seven",String(PandoraArchiveFormats.bytes(archive,"dir/sample.txt",128)))
+        val stage=temp.newFolder("seven-stage")
+        assertEquals("seven",File(PandoraArchiveFormats.stage(archive,"",listOf("dir"),stage).single(),"sample.txt").readText())
+        assertEquals(5L,PandoraArchiveFormats.verify(archive).bytes)
+    }
     @Test fun tarAndGzipRead(){
         val tar=temp.newFile("sample.tar")
         val data="hello".toByteArray()

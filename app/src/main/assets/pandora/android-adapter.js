@@ -615,7 +615,7 @@
       toast('Este módulo ainda não tem acesso nativo a esses arquivos.');
       return;
     }
-    if(/\.(zip|rar|tar|gz|tgz)$/i.test(name)) { nativeArchiveList(path,name);return; }
+    if(/\.(zip|rar|tar|gz|tgz|7z)$/i.test(name)) { nativeArchiveList(path,name);return; }
     const mediaType=PandoraFormats.identify(name,type).type;
     if(mediaType==='image'||mediaType==='video'){nativeFolderMedia(name,path,mediaType);return}
     if(openDocument(name,mediaType,path))return;
@@ -950,18 +950,20 @@
     if(!zipWritable(t)){toast('Este compactado está em modo somente leitura.');return false}
     const z=t.archive,folder=z.folder;
     const payload={path:[...z.path],internalFolder:folder,operation,entries,newName,revision:z.revision||''};
-    if(source?.archivePath){payload.sourceArchive=[...source.archivePath];payload.sourceFolder=source.archiveFolder;payload.sourceRevision=source.archiveRevision||'';payload.entries=source.items.map(x=>x[0]);if(operation!=='copyZip')payload.revision=source.archiveRevision||payload.revision;}
+    if(source?.archivePath){payload.sourceArchive=[...source.archivePath];payload.sourceFolder=source.archiveFolder;payload.sourceRevision=source.archiveRevision||'';payload.entries=source.items.map(x=>x[0]);if(operation!=='copyZip'&&operation!=='moveZip')payload.revision=source.archiveRevision||payload.revision;}
     else if(source){payload.folder=[...source.sourcePath];payload.names=source.items.map(x=>x[0]);}
     return perform('archiveEdit',payload,r=>{
-      if(r.ok){
+      if(r.ok||r.partial){
         if(source&&clipboard===source)clipboard=null;
-        for(const key of [...archiveThumbCache.keys()]){try{if(pathKey(JSON.parse(key)[0])===pathKey(z.path))archiveThumbCache.delete(key)}catch(_){archiveThumbCache.delete(key)}}
-        for(const tab of tabs.filter(x=>archiveTab(x)&&pathKey(x.archive.path)===pathKey(z.path))){
+        const affected=[pathKey(z.path),...(operation==='moveZip'&&source?.archivePath?[pathKey(source.archivePath)]:[])];
+        for(const key of [...archiveThumbCache.keys()]){try{if(affected.includes(pathKey(JSON.parse(key)[0])))archiveThumbCache.delete(key)}catch(_){archiveThumbCache.delete(key)}}
+        for(const tab of tabs.filter(x=>archiveTab(x)&&affected.includes(pathKey(x.archive.path)))){
           if(current()===tab)archiveLoad(tab,tab.archive.folder,true);
           else{tab.archive.dirty=true;tab.archive.generation++}
         }
       }
-      toast(r.message||'Não foi possível atualizar o ZIP.');
+      if(r.partial||r.backups?.length){modal(r.partial?'Movimentação parcial':'ZIP atualizado', '<p>'+esc(r.message||'Confira os arquivos de recuperação.')+'</p><button class="action" data-modal-action="close">OK</button>')}
+      else toast(r.message||'Não foi possível atualizar o ZIP.');
       render();
     });
   }
@@ -989,7 +991,7 @@
     if(action==='delete'||action==='rename'){if(action==='rename'&&files.length!==1)return;zipEditDialog(t,action,files);return}
     if(action==='cut'&&!zipWritable(t)){toast('ZIP somente leitura.');return}
     if(action==='copy'&&z.locked){unlockArchive(t);return}
-    if(action==='copy'||action==='cut'){clipboard=clip;exitSelection();toast(action==='cut'?'Escolha outra pasta dentro deste ZIP.':'Itens copiados — escolha a pasta de destino.');return}
+    if(action==='copy'||action==='cut'){clipboard=clip;exitSelection();toast(action==='cut'?'Escolha outra pasta deste ZIP ou de outro ZIP editável.':'Itens copiados — escolha a pasta de destino.');return}
     if(action==='extract'){
       if(z.locked){unlockArchive(t);return}
       if(z.path[0]==='@nested'){clipboard=clip;exitSelection();toast('Escolha uma pasta real e cole para extrair a seleção.');return}
@@ -1005,7 +1007,7 @@
     if(!zipWritable(t)||!clipboard||t.archive.loading||t.archive.error)return false;
     if(!clipboard.archivePath)return !clipboard.cut&&Boolean(clipboard.sourcePath);
     const same=pathKey(clipboard.archivePath)===pathKey(t.archive.path);
-    return same?clipboard.archiveFolder!==t.archive.folder:!clipboard.cut;
+    return same?clipboard.archiveFolder!==t.archive.folder:(!clipboard.cut||clipboard.archivePath[0]!=='@nested');
   }
   const zipPasteBase=startPaste;
   startPaste=function(t){
@@ -1015,7 +1017,7 @@
       if(clip.archivePath){
         const same=pathKey(clip.archivePath)===pathKey(t.archive.path);
         if(same&&clip.archiveRevision!==t.archive.revision){toast('O ZIP foi alterado. Selecione novamente.');return}
-        zipEdit(t,same?(clip.cut?'move':'copy'):'copyZip',[],'',clip);
+        zipEdit(t,same?(clip.cut?'move':'copy'):(clip.cut?'moveZip':'copyZip'),[],'',clip);
       }else zipEdit(t,'add',[],'',clip);
       return;
     }
@@ -1116,7 +1118,7 @@
   function zipPreview(tab,entry){
     const z=tab.archive;
     if(z.locked){unlockArchive(tab);return}
-    if(/\.(zip|rar|tar|gz|tgz)$/i.test(entry.name)){
+    if(/\.(zip|rar|tar|gz|tgz|7z)$/i.test(entry.name)){
       perform('archiveNested',{path:z.path,entry:entry.path},r=>{if(r.ok&&Array.isArray(r.path))openZipTab(r.path,entry.name);else toast(r.message||'Não foi possível abrir ZIP interno.')});return;
     }
     if(['image','video'].includes(entry.type)){

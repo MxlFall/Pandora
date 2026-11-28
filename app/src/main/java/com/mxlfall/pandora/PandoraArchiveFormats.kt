@@ -40,7 +40,7 @@ internal object PandoraArchiveFormats {
     fun special(file:File)=!file.extension.equals("zip",true)||encrypted(file)
     fun revision(file:File)=PandoraArchiveEncoding.revision(file)+if(encrypted(file))":"+unlocked(file) else ""
     private fun supported(file:File){
-        require(file.isFile&&file.canRead()&&file.extension.lowercase() in setOf("zip","rar","tar","gz","tgz")){"Compactado indisponível."}
+        require(file.isFile&&file.canRead()&&file.extension.lowercase() in setOf("zip","rar","tar","gz","tgz","7z")){"Compactado indisponível."}
     }
     @Synchronized private fun password(file:File)=passwords[key(file)]?.chars?.copyOf()
     @Synchronized fun unlocked(file:File)=passwords.containsKey(key(file))
@@ -123,6 +123,18 @@ internal object PandoraArchiveFormats {
                         }
                     }
                 }finally{secret?.fill('\u0000')}
+            }
+            lower.endsWith(".7z")->{
+                org.apache.commons.compress.archivers.sevenz.SevenZFile.builder()
+                    .setFile(file).setMaxMemoryLimitKiB(64*1024).get().use{seven->
+                    for(h in seven.entries){
+                        require(!h.isAntiItem){"7Z contém entrada especial não suportada."}
+                        val path=normalized(h.name)?:continue
+                        emit(Entry(path,h.isDirectory,h.size)){out->
+                            seven.getInputStream(h).use{copyStream(it,out,h.size,MAX_ONE,false)}
+                        }
+                    }
+                }
             }
             lower.endsWith(".rar")->{
                 val options=com.github.junrar.ArchiveOptions.builder().maxDictionarySize(16L*1024*1024).build()
