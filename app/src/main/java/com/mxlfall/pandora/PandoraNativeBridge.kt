@@ -254,7 +254,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     @JavascriptInterface
     fun submit(id: String, command: String, requestJson: String) {
         if (!id.matches(Regex("[a-zA-Z0-9_-]{1,40}"))) return
-        val heavy=command in setOf("transfer","trash","archiveCreate","archiveExtract","archiveExtractSelection","eraseBatch","moduleConvert","moduleExtract","restore","erase")
+        val heavy=command in setOf("transfer","trash","archiveCreate","archiveExtract","archiveExtractSelection","archiveEdit","eraseBatch","moduleConvert","moduleExtract","restore","erase")
         if(heavy){
             val request=try{JSONObject(requestJson)}catch(e:Exception){
                 activity.runOnUiThread{responder?.invoke(id,failureJson(e))};return
@@ -713,6 +713,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 sources.map{it.canonicalPath}+(if(request.optBoolean("separate",true))sources.map{File(destination,it.nameWithoutExtension).canonicalPath}else listOf(destination.canonicalPath))
             }
             "archiveBrowse","archivePreview","archiveDirectory","archiveThumbnails","archiveOpen"->listOf(readFile(request.getJSONArray("path")).canonicalPath)
+            "archiveEdit"->{
+                val archive=resolve(request.getJSONArray("path"))
+                val inputs=if(request.optString("operation")=="add")selected(request)else emptyList()
+                listOf(archive.canonicalPath)+inputs.map{it.canonicalPath}
+            }
             "archiveExtractSelection"->{
                 val destination=folder("destination");val names=request.getJSONArray("names")
                 listOf(resolve(request.getJSONArray("path")).canonicalPath)+(0 until names.length()).map{File(destination,checkName(names.getString(it))).canonicalPath}
@@ -748,6 +753,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val count=selected(request).size
                 pathLocks.withAccess(paths.take(count),paths.drop(count)){executeAction(command,request)}
             }
+            command=="archiveEdit" -> pathLocks.withAccess(paths.drop(1),paths.take(1)){executeAction(command,request)}
             command=="archiveExtractSelection" -> pathLocks.withAccess(paths.take(1),paths.drop(1)){executeAction(command,request)}
             else -> pathLocks.withPaths(paths){executeAction(command,request)}
         }
@@ -996,6 +1002,16 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     }
                 }
                 success("Abrindo arquivo interno.")
+            }
+            "archiveEdit" -> {
+                val archive=resolve(request.getJSONArray("path"))
+                require(!saf.useSaf(archive.parentFile?:error("Pasta indisponível."))){"Edição direta deste ZIP no cartão SD ainda não está disponível. Copie para o armazenamento interno."}
+                val op=request.getString("operation")
+                val raw=request.optJSONArray("entries")?:JSONArray()
+                val names=(0 until raw.length()).map{raw.getString(it)}
+                val inputs=if(op=="add")selected(request)else emptyList()
+                val changed=PandoraArchiveEditor.edit(archive,request.optString("internalFolder",""),op,names,request.optString("newName",""),inputs)
+                JSONObject().put("ok",true).put("completed",changed).put("message","ZIP atualizado: "+changed+" item(ns).").toString()
             }
             "archiveExtractSelection" -> {
                 val source=resolve(request.getJSONArray("path"))

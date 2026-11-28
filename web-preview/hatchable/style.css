@@ -616,3 +616,9 @@ input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit
 #zipSelectionBottom.selection-bottom{grid-template-columns:repeat(2,minmax(0,1fr));padding:3px 6px max(3px,env(safe-area-inset-bottom))}
 #zipSelectionBottom button{min-height:38px;flex-direction:row;justify-content:center;gap:5px;font-size:12px}
 #zipSelectionBottom button>.p-icon{width:18px;height:18px}
+
+/* Consistent type marker for photographic thumbnails, never a second large icon. */
+.file-media-thumb,.gallery-cover,.book-cover{position:relative}
+.file-type-badge{position:absolute;bottom:3px;right:3px;background:#241f1bcc;border-radius:4px;padding:3px;color:#f0dfbf;display:flex;z-index:2;pointer-events:none;line-height:0}
+.file-type-badge .p-icon{width:12px!important;height:12px!important;min-width:0;max-width:none;stroke:currentColor;color:inherit;flex:none}
+.file-grid.list-view .file-type-badge,.file-grid.compact-view .file-type-badge{padding:2px;bottom:2px;right:2px}

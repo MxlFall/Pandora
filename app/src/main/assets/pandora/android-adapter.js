@@ -106,7 +106,7 @@
     try{callback(asJson(raw))}finally{android.acknowledgeOperation(id)}
   };
   let progressJob=null;
-  const progressActions={transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',archiveExtractSelection:'Extraindo seleção',eraseBatch:'Apagando definitivamente',moduleConvert:'Convertendo',moduleExtract:'Descompactando',restore:'Restaurando',erase:'Apagando definitivamente'};
+  const progressActions={transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',archiveExtractSelection:'Extraindo seleção',archiveEdit:'Atualizando ZIP',eraseBatch:'Apagando definitivamente',moduleConvert:'Convertendo',moduleExtract:'Descompactando',restore:'Restaurando',erase:'Apagando definitivamente'};
   const operationOverlay=document.createElement('div');
   operationOverlay.id='nativeOperationOverlay';operationOverlay.hidden=true;
   operationOverlay.innerHTML='<section class="native-operation" role="dialog" aria-label="Progresso da operação"><h3></h3><div class="op-route"></div><div class="op-name"></div><div class="op-item-text"></div><progress class="op-item"></progress><div class="op-total-text"></div><progress class="op-total"></progress><div class="op-conflict" hidden></div><div class="op-buttons"><button data-op="switch">Outra tarefa</button><button data-op="cancel">Cancelar</button><button data-op="hide">Ocultar</button></div></section>';
@@ -168,7 +168,7 @@
     if(!progressJobs.size){clearInterval(progressTimer);progressTimer=null;operationOverlay.hidden=true;opBadge.hidden=true;op('.op-conflict').hidden=true}
     else pollOperation();
   }
-  const mutationCommands=new Set(['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','restore','erase','eraseBatch','moduleConvert','moduleExtract']);
+  const mutationCommands=new Set(['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','archiveEdit','restore','erase','eraseBatch','moduleConvert','moduleExtract']);
   let operationErrors=[];
   const errorBadge=document.createElement('button');errorBadge.className='operation-error-badge';errorBadge.hidden=true;document.body.append(errorBadge);
   function refreshErrorBadge(){errorBadge.hidden=!operationErrors.length;errorBadge.innerHTML=iconLabel('info',operationErrors.length+' falha(s) · Detalhes')}
@@ -203,7 +203,7 @@
       if(mutationCommands.has(command)){dirCache.clear();metadataCache.clear();}
       if (onDone) onDone(response);
       else { toast(response.message || 'Operação concluída.'); render(); }
-      if((response.ok||response.completed>0)&&['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','restore','erase','eraseBatch','moduleConvert','moduleExtract'].includes(command)){
+      if((response.ok||response.completed>0)&&['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','archiveEdit','restore','erase','eraseBatch','moduleConvert','moduleExtract'].includes(command)){
         galleryCache.clear();requestMediaIndex(true);
         moduleDirty=true;if(current()?.kind==='module')requestModuleIndex(true);
       }
@@ -348,10 +348,9 @@
         (!['image','video'].includes(file.type)&&!apk&&!book)) return iconFor(file.type);
     const src=tab.path[0]==='Lixeira'?metadataCache.get(pathKey([...tab.path,file.name]))?.thumbUrl:thumbnailFor({...file,path:tab.path});
     if (!src) return iconFor(file.type);
-    if(apk||book)return '<span class="file-media-thumb module-app-icon">'+icon(apk?'app':'books')+'<img loading="lazy" decoding="async" src="'+esc(src)+'" alt=""></span>';
+    if(apk||book)return '<span class="file-media-thumb module-app-icon">'+icon(apk?'app':'books')+'<img loading="lazy" decoding="async" src="'+esc(src)+'" alt="">'+thumbnailTypeBadge(apk?'app':'doc',file.name)+'</span>';
     return '<span class="file-media-thumb"><img loading="lazy" decoding="async" src="' +
-      esc(src)+'" alt="">'+(file.type==='video'?
-      '<span class="gallery-video-badge">'+icon('play')+'</span>':'')+'</span>';
+      esc(src)+'" alt="">'+thumbnailTypeBadge(file.type,file.name)+'</span>';
   };
   const browserPreview = galleryPreview;
   galleryPreview = function(file) {
@@ -878,7 +877,7 @@
   const archiveThumbCache=new Map(),archiveThumbPending=new Set();
   let archiveThumbObserver=null;
   const thumbKey=(tab,f)=>pathKey([tab.archive.path,tab.archive.generation,f.path]);
-  function thumbHTML(data,name){return '<span class="file-media-thumb"><img loading="lazy" alt="'+esc(name)+'" src="data:image/png;base64,'+data+'"></span>'}
+  function thumbHTML(data,name){return '<span class="file-media-thumb"><img loading="lazy" alt="'+esc(name)+'" src="data:image/png;base64,'+data+'">'+thumbnailTypeBadge('image',name)+'</span>'}
   window.PandoraFilePreview=(file,tab)=>{
     if(!archiveTab(tab))return zipPreviewBase(file,tab);
     if(file.type!=='image')return iconFor(file.type);
@@ -941,11 +940,43 @@
       if(done)done(r);render();toast(r.message||'Extração concluída.');
     });
   }
+  function zipEdit(t,operation,entries=[],newName='',source=null){
+    const z=t.archive,folder=z.folder;
+    const payload={path:[...z.path],internalFolder:folder,operation,entries,newName};
+    if(source){payload.folder=[...source.sourcePath];payload.names=source.items.map(x=>x[0]);}
+    return perform('archiveEdit',payload,r=>{
+      if(r.ok){
+        if(source&&clipboard===source)clipboard=null;
+        for(const key of [...archiveThumbCache.keys()])archiveThumbCache.delete(key);
+        if(tabs.includes(t)&&current()===t){archiveLoad(t,folder,true)}
+        else if(tabs.includes(t)){t.archive.dirty=true;t.archive.generation++}
+      }
+      toast(r.message||'Não foi possível atualizar o ZIP.');
+      render();
+    });
+  }
+  function zipEditDialog(t,action,files=[]){
+    const z=t.archive,gen=z.generation;
+    hideMenu();
+    const names=files.map(f=>f.name);
+    const title=action==='delete'?'Apagar do ZIP':action==='rename'?'Renomear':'Nova pasta';
+    const field=action==='delete'?'<p>Apagar definitivamente '+names.length+' item(ns) do ZIP, incluindo subpastas?</p>':
+      '<input id="zipEditName" autocomplete="off" value="'+esc(action==='rename'?names[0]:'')+'" placeholder="Nome">';
+    modal(title,field+'<p class="note">O ZIP será reconstruído com segurança.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-zip-edit-confirm>Confirmar</button></div>');
+    $('modalBody').querySelector('[data-zip-edit-confirm]').addEventListener('click',()=>{
+      if(current()!==t||z.generation!==gen)return;
+      const name=$('zipEditName')?.value.trim()||'';
+      if(action!=='delete'&&!validItemName(name)){toast('Nome inválido.');return}
+      closeModal();
+      if(zipEdit(t,action,names,name)){exitSelection()}
+    });
+  }
   function zipSelectionAction(action){
     const t=current();if(!archiveTab(t)||!t.selected.size)return;
     const z=t.archive,files=zipSelected(t);
     const clip={archivePath:[...z.path],archiveFolder:z.folder,items:files.map(f=>[f.name,f.type]),cut:false};
     hideMenu();
+    if(action==='delete'||action==='rename'){if(action==='rename'&&files.length!==1)return;zipEditDialog(t,action,files);return}
     if(action==='copy'){clipboard=clip;exitSelection();toast('Itens copiados — escolha a pasta de destino.');return}
     if(action==='extract'){
       const destination=z.path.slice(0,-1);
@@ -958,6 +989,11 @@
   zipSelectionBar.addEventListener('click',e=>{const button=e.target.closest('[data-zip-action]');if(button)zipSelectionAction(button.dataset.zipAction)});
   const zipPasteBase=startPaste;
   startPaste=function(t){
+    if(archiveTab(t)){
+      const clip=clipboard;
+      if(!clip||clip.cut||clip.archivePath||!clip.sourcePath){toast('Copie arquivos de uma pasta normal para adicionar ao ZIP.');return}
+      zipEdit(t,'add',[],'',clip);return;
+    }
     if(!clipboard?.archivePath)return zipPasteBase(t);
     if(!isNativeFolder(t.path))return;
     const clip=clipboard;
@@ -976,6 +1012,8 @@
     if(archiveTab(t)){
       const z=t.archive;
       $('selectionBottom').classList.add('hidden');
+      if(!selectionMode&&clipboard&&!clipboard.cut&&!clipboard.archivePath&&clipboard.sourcePath)$('pasteBottom').classList.remove('hidden');
+      if(z.dirty){z.dirty=false;setTimeout(()=>{if(current()===t)archiveLoad(t,z.folder,true);else z.dirty=true},0)}
       zipSelectionBar.querySelectorAll('button').forEach(b=>b.disabled=!t.selected.size);
       if(!selectionMode)$('navLabel').innerHTML=esc(z.name)+(z.folder?'<small>'+esc(z.folder.split('/').join(' / '))+'</small>':'<small>ZIP</small>');
       const page=$('pages').querySelector('[data-page="'+t.id+'"]'),more=page?.querySelector('[data-zip-more]');
@@ -1002,8 +1040,8 @@
   const zipMenuBase=mainMenu;
   mainMenu=function(){
     if(!archiveTab(current()))return zipMenuBase();
-    if(selectionMode){const files=zipSelected(current());const options=[['Extrair','zip:extract'],['Copiar','zip:copy']];if(files.length===1&&files[0].name.toLowerCase().endsWith('.apk'))options.unshift(['Instalar','zip:install']);showMenu(files.length?options:[],'Opções de seleção');return}
-    showMenu([['Visualização　›','visual'],['Selecionar','select'],['Atualizar','zip:refresh'],['Fechar janela','zip:close']]);
+    if(selectionMode){const files=zipSelected(current());const options=[['Extrair','zip:extract'],['Copiar','zip:copy'],['Apagar','zip:delete']];if(files.length===1)options.push(['Renomear','zip:rename']);if(files.length===1&&files[0].name.toLowerCase().endsWith('.apk'))options.unshift(['Instalar','zip:install']);showMenu(files.length?options:[],'Opções de seleção');return}
+    showMenu([['Visualização　›','visual'],['Selecionar','select'],['Nova pasta','zip:mkdir'],...(clipboard&&!clipboard.cut&&!clipboard.archivePath&&clipboard.sourcePath?[['Colar no ZIP','zip:paste']]:[]),['Atualizar','zip:refresh'],['Fechar janela','zip:close']]);
   };
   const zipCommandBase=command;
   command=function(action){
@@ -1011,11 +1049,13 @@
     if(!archiveTab(t))return zipCommandBase(action);
     if(action==='select'){hideMenu();clearSearch();t.selected.clear();selectionMode=true;render();return}
     if(action==='selectall'){hideMenu();const names=archiveItems(t).map(f=>f.name);selectionMode=true;if(names.every(n=>t.selected.has(n)))t.selected.clear();else names.forEach(n=>t.selected.add(n));render();return}
-    if(action==='zip:copy'||action==='zip:extract'){zipSelectionAction(action.split(':')[1]);return}
+    if(['zip:copy','zip:extract','zip:delete','zip:rename'].includes(action)){zipSelectionAction(action.split(':')[1]);return}
+    if(action==='zip:mkdir'){zipEditDialog(t,'mkdir');return}
+    if(action==='zip:paste'){hideMenu();startPaste(t);return}
     if(action==='zip:install'){const files=zipSelected(t);hideMenu();if(files.length===1)zipPreview(t,files[0]);return}
     if(action==='zip:refresh'){hideMenu();archiveLoad(t,t.archive.folder,true);return}
     if(action==='zip:close'){hideMenu();closeTab(t.id);return}
-    if(action==='visual'||action==='main'||action==='new')return zipCommandBase(action);
+    if(action==='visual'||action==='main')return zipCommandBase(action);
     hideMenu();
   };
   function zipPreview(tab,entry){
@@ -1296,11 +1336,12 @@
   $('pages').addEventListener('error', event => {
     const image=event.target;
     if (image.tagName!=='IMG') return;
-    if(image.closest('.book-cover,.module-app-icon,.chooser-target')){image.remove();return}
+    if(image.closest('.book-cover,.module-app-icon,.chooser-target')){const holder=image.parentElement;holder?.querySelector('.file-type-badge')?.remove();image.remove();return}
     const container=image.closest('.file-media-thumb,.gallery-cover');
     if(!container) return;
     image.insertAdjacentHTML('afterend',
       icon(container.querySelector('.gallery-video-badge')?'video':'image'));
+    container.querySelector('.file-type-badge')?.remove();
     image.remove();
   }, true);
 
@@ -1481,7 +1522,7 @@
   }
   function moduleIcon(r){
     if(r.kind==='app')return appIconHTML(r.thumb);
-    if(r.kind==='video'&&r.thumb)return '<span class="module-thumb file-media-thumb"><img loading="lazy" decoding="async" src="'+esc(r.thumb)+'" alt=""></span>';
+    if(r.kind==='video'&&r.thumb)return '<span class="module-thumb file-media-thumb"><img loading="lazy" decoding="async" src="'+esc(r.thumb)+'" alt="">'+thumbnailTypeBadge('video',r.name)+'</span>';
     return '<span class="module-thumb">'+icon(r.kind==='audio'?'music':r.kind==='book'?'books':r.kind==='archive'?'archive':r.kind==='app'?'app':'image')+'</span>';
   }
   function moduleRow(r,t){
@@ -1491,7 +1532,7 @@
     return '<article class="module-row '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button class="module-open" data-module-open="'+r.id+'">'+moduleIcon(r)+'<span class="module-row-label"><strong>'+esc(title)+'</strong><small>'+esc(extra)+'</small><small>'+esc(secondary)+'</small></span></button><button class="module-more" data-module-more="'+r.id+'" aria-label="Opções de '+esc(r.name)+'">'+icon('more')+'</button></article>';
   }
   function moduleBooks(rows,t){
-    return '<div class="module-books">'+rows.map(r=>'<article class="module-book '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button data-module-open="'+r.id+'"><span class="book-cover">'+icon('books')+'<strong>'+esc(r.name.replace(/\.[^.]+$/,''))+'</strong><small>'+esc(r.ext.toUpperCase())+'</small>'+(r.thumb?'<img loading="lazy" decoding="async" src="'+esc(r.thumb)+'" alt="">':'')+'</span><span class="book-caption">'+esc(r.name)+'</span></button><button class="book-options" data-module-more="'+r.id+'" aria-label="Opções">'+icon('more')+'</button></article>').join('')+'</div>';
+    return '<div class="module-books">'+rows.map(r=>'<article class="module-book '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button data-module-open="'+r.id+'"><span class="book-cover">'+icon('books')+'<strong>'+esc(r.name.replace(/\.[^.]+$/,''))+'</strong><small>'+esc(r.ext.toUpperCase())+'</small>'+(r.thumb?'<img loading="lazy" decoding="async" src="'+esc(r.thumb)+'" alt="">'+thumbnailTypeBadge('doc',r.name):'')+'</span><span class="book-caption">'+esc(r.name)+'</span></button><button class="book-options" data-module-more="'+r.id+'" aria-label="Opções">'+icon('more')+'</button></article>').join('')+'</div>';
   }
   window.PandoraModuleHTML=function(t){
     const mode=moduleMode(t);

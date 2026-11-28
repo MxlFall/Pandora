@@ -179,6 +179,10 @@ function closeTab(id){if(tabs.length===1){tabs=[{id:next++,title:'Início',path:
  else{const i=tabs.findIndex(t=>t.id===id);tabs.splice(i,1);if(active===id)active=tabs[Math.min(i,tabs.length-1)].id}
  selectionMode=false;clearSearch();render()}
 function parent(){const t=current();if(searchOpen){closeSearch();return}if(t.kind==='gallery'){if(t.path.length){galleryNavigate(galleryGrouping==='subfolders'&&t.path.length>2?t.path.slice(0,-1):[]);return}activate(tabs.find(x=>x.kind==='home')?.id||tabs[0].id);return}if(t.kind==='home'){return}if(t.path.length>1){t.path.pop();t.title=t.path.at(-1)}else{activate(tabs.find(x=>x.kind==='home')?.id||tabs[0].id);return}t.selected.clear();selectionMode=false;render()}
+function thumbnailTypeBadge(type,name=''){
+ const ext=String(name).split('.').at(-1).toUpperCase(),kind=type==='video'?'play':type==='image'?'image':type==='app'?'app':type==='audio'?'music':type==='archive'?'archive':'books';
+ return '<span class="'+(type==='video'?'gallery-video-badge':'file-type-badge')+'" title="'+esc(ext)+'" aria-label="'+esc(ext)+'">'+icon(kind)+'</span>';
+}
 function iconFor(type){const name={folder:'folder',doc:'text',image:'image',video:'video',audio:'music',archive:'archive',app:'app'}[type]||'file';return '<span class="file-icon file-'+esc(type)+'">'+icon(name)+'</span>'}
 const viewOnlyStorageKey='pandora.view-only.v1';
 let viewOnlyRules={};try{viewOnlyRules=JSON.parse(localStorage.getItem(viewOnlyStorageKey)||'{}')||{}}catch(_){}
@@ -318,9 +322,9 @@ function galleryPreview(f){
 window.PandoraFilePreview = function(file, tab) {
  if(!['image','video'].includes(file.type))return iconFor(file.type);
  const src=galleryPreview({...file,path:[...tab.path]});
- return src?'<span class="file-media-thumb"><img loading="lazy" src="'+esc(src)+'" alt="">'+(file.type==='video'?'<span class="gallery-video-badge">'+icon('play')+'</span>':'')+'</span>':iconFor(file.type)
+ return src?'<span class="file-media-thumb"><img loading="lazy" src="'+esc(src)+'" alt="">'+thumbnailTypeBadge(file.type,file.name)+'</span>':iconFor(file.type)
 };
-function galleryCover(f,eager=false){const src=galleryPreview(f);return (src?'<img src="'+esc(src)+'" alt="" decoding="async" loading="'+(eager?'eager':'lazy')+'">':icon(f?.type==='video'?'video':f?'image':'folder'))+(f?.type==='video'?'<span class="gallery-video-badge">'+icon('play')+'</span>':'')}
+function galleryCover(f,eager=false){const src=galleryPreview(f);return (src?'<img src="'+esc(src)+'" alt="" decoding="async" loading="'+(eager?'eager':'lazy')+'">':icon(f?.type==='video'?'video':f?'image':'folder'))+(f&&(src||f.type==='video')?thumbnailTypeBadge(f.type,f.name):'')}
 function galleryHTML(t,query=''){
  const p=galleryPrefs(t),data=galleryMedia(t),flat=Boolean(t.galleryFlat),q=searchKey(query),inAlbum=t.path.length>0;
  const matches=f=>!q||searchKey(f.name).includes(q)||searchKey(f.path.join('/')).includes(q);
