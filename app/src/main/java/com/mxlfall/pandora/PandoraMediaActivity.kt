@@ -93,7 +93,7 @@ class PandoraMediaActivity:ComponentActivity(){
     private var trashProgressDialog:AlertDialog?=null
     private data class ExportRequest(val path:String,val mime:String,val ext:String)
     private var exportRequest:ExportRequest?=null
-    private fun inTrash()=paths.getOrNull(index)?.let{session.bridge.isTrashPath(it)}==true
+    private fun inTrash()=paths.getOrNull(index)?.let{session.bridge.isTrashPath(it)||session.bridge.isArchivePath(it)}==true
     private var imageBackground="auto"
     private var pixelZoom=false
     private var imageDeepZoom=false
@@ -1137,7 +1137,7 @@ class PandoraMediaActivity:ComponentActivity(){
         dialog.show()
     }
     private fun selectMedia(){
-        if(busy||paths.isEmpty())return
+        if(busy||paths.isEmpty()||inTrash())return
         val chosen=BooleanArray(paths.size)
         chosen[index]=true
         val names=paths.map{path->
@@ -1159,7 +1159,7 @@ class PandoraMediaActivity:ComponentActivity(){
         dialog.show()
     }
     private fun trashSelected(selected:List<String>){
-        if(busy||selected.isEmpty())return
+        if(busy||selected.isEmpty()||selected.any{session.bridge.isArchivePath(it)})return
         val oldPath=paths[index];val oldIndex=index
         busy=true;++generation;releasePlayer();clearImage();updateNav();setStatus("Movendo para a lixeira…")
         val operation=PandoraOperation("viewer-trash");operation.total=selected.distinct().size
@@ -1231,6 +1231,7 @@ class PandoraMediaActivity:ComponentActivity(){
         dialog.show();dialog.listView.setSelection(index)
     }
     private fun confirmTrash(){
+        if(inTrash())return
         val f=file?:return
         if(busy)return
         AlertDialog.Builder(this).setTitle("Mover para a lixeira?")

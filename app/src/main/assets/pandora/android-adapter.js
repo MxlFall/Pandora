@@ -106,7 +106,7 @@
     try{callback(asJson(raw))}finally{android.acknowledgeOperation(id)}
   };
   let progressJob=null;
-  const progressActions={transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',eraseBatch:'Apagando definitivamente',moduleConvert:'Convertendo',moduleExtract:'Descompactando',restore:'Restaurando',erase:'Apagando definitivamente'};
+  const progressActions={transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',archiveExtractSelection:'Extraindo seleção',eraseBatch:'Apagando definitivamente',moduleConvert:'Convertendo',moduleExtract:'Descompactando',restore:'Restaurando',erase:'Apagando definitivamente'};
   const operationOverlay=document.createElement('div');
   operationOverlay.id='nativeOperationOverlay';operationOverlay.hidden=true;
   operationOverlay.innerHTML='<section class="native-operation" role="dialog" aria-label="Progresso da operação"><h3></h3><div class="op-route"></div><div class="op-name"></div><div class="op-item-text"></div><progress class="op-item"></progress><div class="op-total-text"></div><progress class="op-total"></progress><div class="op-conflict" hidden></div><div class="op-buttons"><button data-op="switch">Outra tarefa</button><button data-op="cancel">Cancelar</button><button data-op="hide">Ocultar</button></div></section>';
@@ -168,7 +168,7 @@
     if(!progressJobs.size){clearInterval(progressTimer);progressTimer=null;operationOverlay.hidden=true;opBadge.hidden=true;op('.op-conflict').hidden=true}
     else pollOperation();
   }
-  const mutationCommands=new Set(['create','rename','transfer','trash','archiveCreate','archiveExtract','restore','erase','eraseBatch','moduleConvert','moduleExtract']);
+  const mutationCommands=new Set(['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','restore','erase','eraseBatch','moduleConvert','moduleExtract']);
   let operationErrors=[];
   const errorBadge=document.createElement('button');errorBadge.className='operation-error-badge';errorBadge.hidden=true;document.body.append(errorBadge);
   function refreshErrorBadge(){errorBadge.hidden=!operationErrors.length;errorBadge.innerHTML=iconLabel('info',operationErrors.length+' falha(s) · Detalhes')}
@@ -192,7 +192,7 @@
   },true);
   function perform(command, payload, onDone) {
     const heavy=Boolean(progressActions[command]);
-    const archiveRead=command==='archiveBrowse'||command==='archivePreview'||command==='archiveDirectory';
+    const archiveRead=['archiveBrowse','archivePreview','archiveDirectory','archiveThumbnails'].includes(command);
     if(heavy&&progressJobs.size>=3){toast('Limite de 3 operações em andamento.');return false}
     if(!heavy&&!archiveRead&&quickWorking){toast('Aguarde a operação rápida.');return false}
     if(!heavy&&!archiveRead)quickWorking=true;
@@ -203,7 +203,7 @@
       if(!archiveRead){dirCache.clear();metadataCache.clear();}
       if (onDone) onDone(response);
       else { toast(response.message || 'Operação concluída.'); render(); }
-      if((response.ok||response.completed>0)&&['create','rename','transfer','trash','archiveCreate','archiveExtract','restore','erase','eraseBatch','moduleConvert','moduleExtract'].includes(command)){
+      if((response.ok||response.completed>0)&&['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','restore','erase','eraseBatch','moduleConvert','moduleExtract'].includes(command)){
         galleryCache.clear();requestMediaIndex(true);
         moduleDirty=true;if(current()?.kind==='module')requestModuleIndex(true);
       }
@@ -863,11 +863,98 @@
     if(z.loading)return '<p class="empty-message">Carregando conteúdo do ZIP…</p>';
     if(z.error)return '<div class="tool-page"><p class="empty-message">'+esc(z.error)+'</p><button class="action secondary" data-zip-retry>Tentar novamente</button></div>';
     const all=archiveItems(tab,query);
-    const grid=explorerGridHTML(tab,all.slice(0,z.limit),prefs(tab),false,'data-zip-file',query?'Nenhum resultado encontrado.':'Pasta vazia.');
+    const grid=explorerGridHTML(tab,all.slice(0,z.limit),prefs(tab),selectionMode&&tab.id===active,'data-zip-file',query?'Nenhum resultado encontrado.':'Pasta vazia.');
     return grid+(all.length>z.limit?'<button type="button" class="action secondary" data-zip-more style="display:block;margin:12px auto">Carregar mais</button>':'');
   };
   const zipPreviewBase=window.PandoraFilePreview;
-  window.PandoraFilePreview=(file,tab)=>archiveTab(tab)?iconFor(file.type):zipPreviewBase(file,tab);
+  const archiveThumbCache=new Map(),archiveThumbPending=new Set();
+  let archiveThumbObserver=null;
+  const thumbKey=(tab,f)=>pathKey([tab.archive.path,tab.archive.generation,f.path]);
+  function thumbHTML(data,name){return '<span class="file-media-thumb"><img loading="lazy" alt="'+esc(name)+'" src="data:image/png;base64,'+data+'"></span>'}
+  window.PandoraFilePreview=(file,tab)=>{
+    if(!archiveTab(tab))return zipPreviewBase(file,tab);
+    if(file.type!=='image')return iconFor(file.type);
+    const key=thumbKey(tab,file),cached=archiveThumbCache.get(key);
+    return '<span data-zip-thumb="'+esc(file.name)+'">'+(cached?thumbHTML(cached,file.name):iconFor(file.type))+'</span>';
+  };
+  function watchZipThumbs(tab,page){
+    if(archiveThumbObserver)archiveThumbObserver.disconnect();
+    archiveThumbObserver=null;
+    if(!page||typeof IntersectionObserver==='undefined')return;
+    const pending=new Set();
+    let timer=null;
+    const z=tab.archive,gen=z.generation;
+    function flush(){
+      timer=null;
+      if(current()!==tab||z.generation!==gen)return;
+      const batch=[...pending].slice(0,12);batch.forEach(x=>pending.delete(x));
+      const files=batch.map(name=>z.entries.find(f=>f.name===name)).filter(Boolean)
+        .filter(f=>!archiveThumbCache.has(thumbKey(tab,f))&&!archiveThumbPending.has(thumbKey(tab,f)));
+      if(files.length){
+        const keys=files.map(f=>thumbKey(tab,f));keys.forEach(x=>archiveThumbPending.add(x));
+        perform('archiveThumbnails',{path:z.path,entries:files.map(f=>f.path)},r=>{
+          keys.forEach(x=>archiveThumbPending.delete(x));
+          if(z.generation!==gen||!tabs.includes(tab))return;
+          if(r.ok)for(const [path,data] of r.items||[]){
+            const f=files.find(x=>x.path===path);if(!f)continue;
+            const key=thumbKey(tab,f),safe=/^[A-Za-z0-9+/=]+$/.test(data||'')?data:'';
+            archiveThumbCache.set(key,safe);
+            while(archiveThumbCache.size>96)archiveThumbCache.delete(archiveThumbCache.keys().next().value);
+            if(safe&&current()===tab){
+              for(const el of $('pages').querySelectorAll('[data-zip-thumb]')){
+                if(el.dataset.zipThumb===f.name)el.innerHTML=thumbHTML(safe,f.name);
+              }
+            }
+          }
+          if(pending.size&&current()===tab&&!timer)timer=setTimeout(flush,30);
+        });
+      }else if(pending.size&&!timer)timer=setTimeout(flush,30);
+    }
+    archiveThumbObserver=new IntersectionObserver(entries=>{
+      for(const x of entries)if(x.isIntersecting){
+        archiveThumbObserver?.unobserve(x.target);pending.add(x.target.dataset.zipThumb);
+      }
+      if(pending.size&&!timer)timer=setTimeout(flush,30);
+    },{root:page,rootMargin:'100px'});
+    for(const el of page.querySelectorAll('[data-zip-thumb]')){
+      const f=z.entries.find(x=>x.name===el.dataset.zipThumb);
+      if(f&&!archiveThumbCache.has(thumbKey(tab,f)))archiveThumbObserver.observe(el);
+    }
+  }
+  const zipItemListBase=itemList;
+  itemList=(t,ignore)=>archiveTab(t)?archiveItems(t,searchQuery(t)):zipItemListBase(t,ignore);
+  const zipSelectionBar=document.createElement('div');
+  zipSelectionBar.id='zipSelectionBottom';zipSelectionBar.className='selection-bottom hidden';
+  zipSelectionBar.innerHTML='<button data-zip-action="extract">'+iconLabel('extract','Extrair')+'</button><button data-zip-action="copy">'+iconLabel('copy','Copiar')+'</button>';
+  $('selectionBottom').after(zipSelectionBar);
+  function zipSelected(t){return t.archive.entries.filter(f=>t.selected.has(f.name))}
+  function zipExtract(clip,destination,done){
+    return perform('archiveExtractSelection',{path:clip.archivePath,folder:clip.archiveFolder,names:clip.items.map(x=>x[0]),destination:[...destination]},r=>{
+      if(done)done(r);render();toast(r.message||'Extração concluída.');
+    });
+  }
+  function zipSelectionAction(action){
+    const t=current();if(!archiveTab(t)||!t.selected.size)return;
+    const z=t.archive,files=zipSelected(t);
+    const clip={archivePath:[...z.path],archiveFolder:z.folder,items:files.map(f=>[f.name,f.type]),cut:false};
+    hideMenu();
+    if(action==='copy'){clipboard=clip;exitSelection();toast('Itens copiados — escolha a pasta de destino.');return}
+    if(action==='extract'){
+      const destination=z.path.slice(0,-1);
+      modal('Extrair seleção','<p>'+files.length+' item(ns) para '+esc(displayPath(destination))+'</p><p class="note">Os arquivos originais do ZIP não serão alterados.</p><button class="action" data-zip-extract-confirm>Extrair</button>');
+      $('modalBody').querySelector('[data-zip-extract-confirm]').addEventListener('click',()=>{
+        closeModal();exitSelection();zipExtract(clip,destination);
+      },{once:true});
+    }
+  }
+  zipSelectionBar.addEventListener('click',e=>{const button=e.target.closest('[data-zip-action]');if(button)zipSelectionAction(button.dataset.zipAction)});
+  const zipPasteBase=startPaste;
+  startPaste=function(t){
+    if(!clipboard?.archivePath)return zipPasteBase(t);
+    if(!isNativeFolder(t.path))return;
+    const clip=clipboard;
+    if(zipExtract(clip,t.path,r=>{if(r.safRequired&&!clipboard)clipboard=clip;})){if(clipboard===clip)clipboard=null;render()}
+  };
   const zipSearchBase=canSearch;
   canSearch=t=>Boolean(archiveTab(t))||zipSearchBase(t);
   const zipSearchHTML=searchResultsHTML;
@@ -876,10 +963,15 @@
   render=function(...args){
     const result=zipRenderBase(...args),t=current();
     if(archiveObserver){archiveObserver.disconnect();archiveObserver=null}
+    if(archiveThumbObserver){archiveThumbObserver.disconnect();archiveThumbObserver=null}
+    zipSelectionBar.classList.toggle('hidden',!archiveTab(t)||!selectionMode);
     if(archiveTab(t)){
       const z=t.archive;
-      $('navLabel').innerHTML=esc(z.name)+(z.folder?'<small>'+esc(z.folder.split('/').join(' / '))+'</small>':'<small>ZIP</small>');
+      $('selectionBottom').classList.add('hidden');
+      zipSelectionBar.querySelectorAll('button').forEach(b=>b.disabled=!t.selected.size);
+      if(!selectionMode)$('navLabel').innerHTML=esc(z.name)+(z.folder?'<small>'+esc(z.folder.split('/').join(' / '))+'</small>':'<small>ZIP</small>');
       const page=$('pages').querySelector('[data-page="'+t.id+'"]'),more=page?.querySelector('[data-zip-more]');
+      watchZipThumbs(t,page);
       if(more&&typeof IntersectionObserver!=='undefined'){
         archiveObserver=new IntersectionObserver(entries=>{
           if(current()!==t||!entries.some(x=>x.isIntersecting))return;
@@ -902,34 +994,43 @@
   const zipMenuBase=mainMenu;
   mainMenu=function(){
     if(!archiveTab(current()))return zipMenuBase();
-    showMenu([['Visualização　›','visual'],['Atualizar','zip:refresh'],['Fechar janela','zip:close']]);
+    if(selectionMode){const files=zipSelected(current());const options=[['Extrair','zip:extract'],['Copiar','zip:copy']];if(files.length===1&&files[0].name.toLowerCase().endsWith('.apk'))options.unshift(['Instalar','zip:install']);showMenu(files.length?options:[],'Opções de seleção');return}
+    showMenu([['Visualização　›','visual'],['Selecionar','select'],['Atualizar','zip:refresh'],['Fechar janela','zip:close']]);
   };
   const zipCommandBase=command;
   command=function(action){
     const t=current();
     if(!archiveTab(t))return zipCommandBase(action);
+    if(action==='select'){hideMenu();clearSearch();t.selected.clear();selectionMode=true;render();return}
+    if(action==='selectall'){hideMenu();const names=archiveItems(t).map(f=>f.name);selectionMode=true;if(names.every(n=>t.selected.has(n)))t.selected.clear();else names.forEach(n=>t.selected.add(n));render();return}
+    if(action==='zip:copy'||action==='zip:extract'){zipSelectionAction(action.split(':')[1]);return}
+    if(action==='zip:install'){const files=zipSelected(t);hideMenu();if(files.length===1)zipPreview(t,files[0]);return}
     if(action==='zip:refresh'){hideMenu();archiveLoad(t,t.archive.folder,true);return}
     if(action==='zip:close'){hideMenu();closeTab(t.id);return}
     if(action==='visual'||action==='main'||action==='new')return zipCommandBase(action);
     hideMenu();
   };
   function zipPreview(tab,entry){
-    const z=tab.archive,id=++archivePreviewId;
-    const alive=()=>id===archivePreviewId&&current()===tab&&!$('modal').classList.contains('hidden')&&Boolean($('zipFilePreview'));
-    modal('Prévia do ZIP','<div id="zipFilePreview"><p>Carregando arquivo...</p></div>');
-    perform('archivePreview',{path:z.path,entry:entry.path},r=>{
-      if(!alive())return;
-      let body='<div class="special-file">'+iconLabel('file',esc(entry.name))+'</div>';
-      if(!r.ok)body+='<p class="note">'+esc(r.message||'Prévia indisponível.')+'</p>';
-      else if(r.kind==='image'&&/^[A-Za-z0-9+/=]+$/.test(r.data||'')){
-        body+='<img alt="'+esc(entry.name)+'" style="display:block;max-width:100%;max-height:65vh;object-fit:contain;margin:auto" src="data:image/png;base64,'+r.data+'">';
-      }else if(r.kind==='text'){
-        body+='<pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow:auto">'+esc(r.text||'')+'</pre>';
-        if(r.truncated)body+='<p class="note">Prévia limitada aos primeiros 128 KiB.</p>';
-      }
-      modal('Prévia do ZIP','<div id="zipFilePreview">'+body+'<div class="dialog-actions"><button class="action" data-modal-action="close">Voltar</button></div></div>');
-    });
+    const z=tab.archive;
+    if(['image','video'].includes(entry.type)){
+      const queue=archiveItems(tab,searchQuery(tab)).filter(f=>['image','video'].includes(f.type));
+      let index=queue.findIndex(f=>f.path===entry.path);
+      if(index<0){index=0;queue.unshift(entry)}
+      const start=Math.max(0,index-10000);
+      const items=queue.slice(start,start+20000).map(f=>['@archive',JSON.stringify(z.path),f.path,f.name]);
+      perform('mediaViewer',{items,index:index-start},r=>{if(!r.ok)toast(r.message||'Não foi possível abrir mídia.')});
+      return;
+    }
+    if(entry.name.toLowerCase().endsWith('.apk')){
+      modal('Instalar aplicativo','<p>'+esc(entry.name)+'</p><p class="note">O Android verificará o APK e solicitará confirmação. Instale apenas arquivos de origem confiável.</p><button class="action" data-zip-install-confirm>Continuar</button>');
+      $('modalBody').querySelector('[data-zip-install-confirm]').addEventListener('click',()=>{
+        closeModal();perform('archiveOpen',{path:z.path,entry:entry.path},r=>{if(!r.ok)toast(r.message)});
+      },{once:true});
+      return;
+    }
+    perform('archiveOpen',{path:z.path,entry:entry.path},r=>{if(!r.ok)toast(r.message||'Não foi possível abrir arquivo.')});
   }
+
   $('pages').addEventListener('click',event=>{
     const t=current(),button=event.target.closest('[data-zip-file],[data-zip-more],[data-zip-retry]');
     if(!archiveTab(t)||!button)return;
@@ -937,7 +1038,7 @@
     if(button.hasAttribute('data-zip-more')){t.archive.limit+=100;render();return}
     if(button.hasAttribute('data-zip-retry')){archiveLoad(t,t.archive.folder,true);return}
     const entry=t.archive.entries.find(f=>f.name===button.dataset.zipFile);
-    if(entry){if(entry.type==='folder')archiveLoad(t,entry.path);else zipPreview(t,entry)}
+    if(entry){if(selectionMode){t.selected.has(entry.name)?t.selected.delete(entry.name):t.selected.add(entry.name);render();return}if(entry.type==='folder')archiveLoad(t,entry.path);else zipPreview(t,entry)}
   },true);
 
   applyExtract = function() {

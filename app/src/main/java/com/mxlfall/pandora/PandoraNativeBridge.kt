@@ -150,13 +150,33 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         require(folder.isDirectory||folder.mkdirs()){"Não foi possível criar a pasta de conversão."}
         return folder
     }
+    internal fun isArchivePath(path:String):Boolean=runCatching{JSONArray(path).optString(0)=="@archive"}.getOrDefault(false)
+    private fun archiveSource(parts:JSONArray):Pair<File,String>{
+        require(parts.length()==4&&parts.optString(0)=="@archive"){"Localização ZIP inválida."}
+        val source=resolve(JSONArray(parts.getString(1)))
+        val entry=parts.getString(2)
+        require(PandoraZipOperations.safeEntryParts(entry).last()==parts.getString(3)){"Nome interno inválido."}
+        return source to entry
+    }
     internal fun viewerFile(path: String): File {
+        if(isArchivePath(path)){
+            val (source,entry)=archiveSource(JSONArray(path))
+            return pathLocks.withPaths(listOf(source.canonicalPath)){
+                val file=PandoraArchiveAccess.materialize(activity.cacheDir,source,entry)
+                require(fileType(file) in setOf("image","video")){"Mídia indisponível."}
+                file
+            }
+        }
         val file = readFile(JSONArray(path))
         require(mediaAllowed(file) && fileType(file) in setOf("image", "video")) { "Mídia indisponível." }
         return file
     }
     internal fun viewerType(file: File): String = fileType(file)
     internal fun viewerThumbnail(path: String): android.graphics.Bitmap? {
+        if(isArchivePath(path)){
+            val (source,entry)=archiveSource(JSONArray(path))
+            return pathLocks.withPaths(listOf(source.canonicalPath)){PandoraArchiveBrowser.thumbnail(source,entry)}
+        }
         val file = viewerFile(path)
         val ext = file.extension.lowercase()
         if(ext == "svg" || ext == "svgz") {
@@ -176,6 +196,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
     internal fun viewerRename(path: String, name: String): String {
         require(!isTrashPath(path)){"Restaure o arquivo antes de renomear."}
+        require(!isArchivePath(path)){"Extraia o arquivo antes de modificá-lo."}
         val original = viewerFile(path)
         val newName = checkName(name)
         require(newName.substringAfterLast('.', "").equals(original.extension, ignoreCase = true)) {
@@ -194,6 +215,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     internal fun viewerReturn(command: String, path: String) {
         require(!isTrashPath(path)){"Restaure o arquivo primeiro."}
+        require(!isArchivePath(path)){"Extraia o arquivo antes de modificá-lo."}
         require(command in setOf("copy", "cut", "locate")) { "Ação inválida." }
         viewerFile(path)
         val host = activity as? PandoraWebActivity ?: error("Explorador indisponível.")
@@ -202,6 +224,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     internal fun viewerTrash(path: String): TrashReport {
         require(!isTrashPath(path)){"Use as operações da lixeira."}
+        require(!isArchivePath(path)){"Extraia o arquivo antes de modificá-lo."}
         val source=viewerFile(path)
         val report=pathLocks.withPaths(listOf(source.canonicalPath)){
             val viaSaf=saf.useSaf(source.parentFile?:error("Origem inválida."))
@@ -229,7 +252,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     @JavascriptInterface
     fun submit(id: String, command: String, requestJson: String) {
         if (!id.matches(Regex("[a-zA-Z0-9_-]{1,40}"))) return
-        val heavy=command in setOf("transfer","trash","archiveCreate","archiveExtract","eraseBatch","moduleConvert","moduleExtract","restore","erase")
+        val heavy=command in setOf("transfer","trash","archiveCreate","archiveExtract","archiveExtractSelection","eraseBatch","moduleConvert","moduleExtract","restore","erase")
         if(heavy){
             val request=try{JSONObject(requestJson)}catch(e:Exception){
                 activity.runOnUiThread{responder?.invoke(id,failureJson(e))};return
@@ -258,7 +281,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val queue=when{
             command=="mediaIndex"||command=="mediaIndexFull"->mediaWorker
             command=="moduleIndex"||command=="moduleMetadata"->catalogueWorker
-            command=="archiveBrowse"||command=="archivePreview"||command=="archiveDirectory"->archiveReader
+            command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveThumbnails")->archiveReader
             else->workers
         }
         queue.execute{
@@ -686,7 +709,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val sources=selected(request);val destination=folder("destination")
                 sources.map{it.canonicalPath}+(if(request.optBoolean("separate",true))sources.map{File(destination,it.nameWithoutExtension).canonicalPath}else listOf(destination.canonicalPath))
             }
-            "archiveBrowse","archivePreview","archiveDirectory"->listOf(readFile(request.getJSONArray("path")).canonicalPath)
+            "archiveBrowse","archivePreview","archiveDirectory","archiveThumbnails","archiveOpen"->listOf(readFile(request.getJSONArray("path")).canonicalPath)
+            "archiveExtractSelection"->listOf(resolve(request.getJSONArray("path")).canonicalPath,folder("destination").canonicalPath)
             "archiveCreate"->names()+File(folder("folder"),checkName(request.getString("name"))).canonicalPath
             "moduleConvert"->listOf(resolve(request.getJSONArray("path")).canonicalPath,moduleFolder("Cópia de Conversão").canonicalPath)
             "moduleExtract"->{
@@ -922,6 +946,46 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 PandoraRpgImage.decode(file, keyValue)
                 rpgSessionKeys[rpgKeyScope(file)] = keyValue
                 success("Chave autorizada para as imagens deste projeto durante a sessão.")
+            }
+            "archiveThumbnails" -> {
+                PandoraArchiveBrowser.thumbnails(resolve(request.getJSONArray("path")),request.getJSONArray("entries")).toString()
+            }
+            "archiveOpen" -> {
+                val source=resolve(request.getJSONArray("path"))
+                val entry=request.getString("entry")
+                val file=PandoraArchiveAccess.materialize(activity.cacheDir,source,entry)
+                if(file.extension.equals("apk",true)){
+                    val uri=FileProvider.getUriForFile(activity,activity.packageName+".files",file)
+                    val intent=Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    activity.runOnUiThread{
+                        try{activity.startActivity(intent)}
+                        catch(e:Exception){Toast.makeText(activity,e.message?:"Instalador indisponível.",Toast.LENGTH_LONG).show()}
+                    }
+                }else{
+                    val kind=PandoraDocumentFormats.kind(file.name)?:error("Formato sem visualizador interno; extraia para abrir externamente.")
+                    val token=PandoraDocumentSessions.put(PandoraDocumentSession(listOf(file),0,kind))
+                    activity.runOnUiThread{
+                        if(!activity.isFinishing&&!activity.isDestroyed)activity.startActivity(Intent(activity,PandoraDocumentActivity::class.java).putExtra("session",token))
+                        else PandoraDocumentSessions.take(token)
+                    }
+                }
+                success("Abrindo arquivo interno.")
+            }
+            "archiveExtractSelection" -> {
+                val source=resolve(request.getJSONArray("path"))
+                val destination=resolve(request.getJSONArray("destination"))
+                saf.useSaf(destination)
+                val names=request.getJSONArray("names")
+                val selection=(0 until names.length()).map{names.getString(it)}
+                val stage=java.nio.file.Files.createTempDirectory(activity.cacheDir.toPath(),"archive-stage-").toFile()
+                try{
+                    val inputs=PandoraArchiveAccess.stageSelection(source,request.optString("folder",""),selection,stage)
+                    PandoraOperation.check()
+                    val report=saf.transfer(inputs,destination,false)
+                    JSONObject().put("ok",report.errors.isEmpty()).put("completed",report.completed)
+                        .put("errors",JSONArray(report.errors)).put("message",report.summary()).toString()
+                }finally{stage.deleteRecursively()}
             }
             "archiveDirectory" -> {
                 PandoraArchiveBrowser.directory(readFile(request.getJSONArray("path")),

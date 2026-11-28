@@ -1317,7 +1317,7 @@ $('pages').addEventListener('click',e=>{
 );
 // Long press works for Explorer rows and Gallery media, including thumbnail children.
 let longTimer=null,longStart=null,longClickBlocked=false;
-const selectionTarget=e=>e.target.closest?.('[data-file],[data-gallery-media]');
+const selectionTarget=e=>e.target.closest?.('[data-file],[data-gallery-media],[data-zip-file]');
 function cancelLongPress(){clearTimeout(longTimer);longTimer=null;longStart=null}
 $('pages').addEventListener('contextmenu',e=>{if(selectionTarget(e)||e.target.closest('.gallery-tile'))e.preventDefault()},true);
 $('pages').addEventListener('selectstart',e=>{if(selectionTarget(e)||e.target.closest('.gallery-tile'))e.preventDefault()},true);
@@ -1328,7 +1328,7 @@ document.addEventListener('pointerdown',e=>{
  const target=selectionTarget(e);if(!target||!$('pages').contains(target)||e.button>0)return;
  const gallery=target.hasAttribute('data-gallery-media'),t=current();
  if(gallery&&t.kind!=='gallery')return;
- longStart={x:e.clientX,y:e.clientY,id:e.pointerId,tab:active,key:gallery?target.dataset.galleryMedia:target.dataset.file,gallery};
+ longStart={x:e.clientX,y:e.clientY,id:e.pointerId,tab:active,key:gallery?target.dataset.galleryMedia:(target.dataset.file??target.dataset.zipFile),gallery};
  longTimer=setTimeout(()=>{
   const p=longStart;if(!p||p.tab!==active)return;
   longClickBlocked=true;cancelLongPress();

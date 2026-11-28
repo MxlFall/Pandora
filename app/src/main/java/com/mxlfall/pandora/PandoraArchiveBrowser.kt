@@ -122,6 +122,39 @@ internal object PandoraArchiveBrowser {
         return data.toString(Charsets.UTF_8) to truncated
     }
 
+    fun thumbnail(file: File, path: String): Bitmap? {
+        val ext = path.substringAfterLast('.', "").lowercase()
+        if (ext !in setOf("jpg","jpeg","png","webp","bmp","gif","heic","heif","avif")) return null
+        val (bytes, _) = readBounded(file, path, IMAGE_LIMIT, false)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if(bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
+            bounds.outWidth.toLong() * bounds.outHeight > 100_000_000L) return null
+        var sample = 1
+        while(maxOf(bounds.outWidth,bounds.outHeight)/sample > 288) sample *= 2
+        return BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})
+    }
+
+    fun thumbnails(file:File, paths:JSONArray):JSONObject {
+        require(paths.length() in 1..12){"Seleção de miniaturas inválida."}
+        val rows=JSONArray()
+        for(i in 0 until paths.length()){
+            if(Thread.currentThread().isInterrupted)break
+            val path=paths.getString(i)
+            val data=try{
+                thumbnail(file,path)?.let{bitmap->
+                    try{
+                        val out=ByteArrayOutputStream()
+                        if(bitmap.compress(Bitmap.CompressFormat.PNG,100,out)&&out.size()<=400_000)
+                            Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP) else ""
+                    }finally{bitmap.recycle()}
+                }?:""
+            }catch(_:Exception){""}catch(_:OutOfMemoryError){""}
+            rows.put(JSONArray().put(path).put(data))
+        }
+        return JSONObject().put("ok",true).put("items",rows)
+    }
+
     fun preview(file: File, path: String): JSONObject {
         val ext = path.substringAfterLast('.', "").lowercase()
         val result = JSONObject().put("ok", true)
