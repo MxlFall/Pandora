@@ -105,10 +105,11 @@ class PandoraDocumentActivity:ComponentActivity(){
     @Volatile private var generation=0
     private val worker=Executors.newSingleThreadExecutor()
     private val ui=Handler(Looper.getMainLooper())
-    private val ink get()=if(light)0xff382e25.toInt()else 0xffdcc8a8.toInt()
-    private val surface get()=if(light)0xfff3ede3.toInt()else 0xff302a25.toInt()
-    private val card get()=if(light)0xfffff9f0.toInt()else 0xff494137.toInt()
-    private val accent=0xffb59a76.toInt()
+    private val palette by lazy{PandoraTheme.get(this)}
+    private val ink get()=palette.ink
+    private val surface get()=palette.background
+    private val card get()=palette.card
+    private val accent get()=palette.accent
     private fun dp(n:Int)=(n*resources.displayMetrics.density).roundToInt()
     private fun row(vertical:Boolean=false)=LinearLayout(this).apply{orientation=if(vertical)LinearLayout.VERTICAL else LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
     private fun label(value:String,size:Float=14f)=TextView(this).apply{text=value;textSize=size;setTextColor(ink)}
@@ -140,8 +141,8 @@ class PandoraDocumentActivity:ComponentActivity(){
     }
     private fun LinearLayout.addWeighted(view:View,height:Int=44){addView(view,LinearLayout.LayoutParams(0,dp(height),1f).apply{setMargins(dp(2),dp(2),dp(2),dp(2))})}
     override fun onCreate(savedInstanceState:Bundle?){
-        light=getSharedPreferences("pandora.appearance",MODE_PRIVATE).getString("theme","dark")=="light"
-        if(light)setTheme(R.style.PandoraViewerLightTheme)
+        light=PandoraTheme.key(this)=="light"
+        setTheme(palette.style)
         super.onCreate(savedInstanceState)
         val value=PandoraDocumentSessions.take(intent.getStringExtra("session").orEmpty())
         if(value==null){finish();return}

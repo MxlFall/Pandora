@@ -259,7 +259,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     @JavascriptInterface
     fun setViewerTheme(value: String) {
-        if(value in setOf("light","dark")) activity.getSharedPreferences("pandora.appearance",0).edit().putString("theme",value).apply()
+        if(value in PandoraTheme.keys) activity.getSharedPreferences("pandora.appearance",0).edit().putString("theme",value).apply()
     }
 
     @JavascriptInterface

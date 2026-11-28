@@ -190,9 +190,11 @@ class PandoraMediaActivity:ComponentActivity(){
     private var startX=0f
     private var startY=0f
     private var swipe=false
-    private val panelColor=0xe6302a25.toInt()
-    private val ink=0xffdcc8a8.toInt()
-    private val accent=0xffb59a76.toInt()
+    private val palette by lazy{PandoraTheme.get(this)}
+    private val panelColor get()=(palette.background and 0x00ffffff) or 0xe6000000.toInt()
+    // Overlay text must remain readable above arbitrary photos/video, even in light theme.
+    private val ink get()=if(lightTheme)0xfff3ede3.toInt()else palette.bright
+    private val accent get()=if(lightTheme)0xffd9c4a5.toInt()else palette.accent
     private fun dp(n:Int)=(n*resources.displayMetrics.density+.5f).toInt()
     private fun label(s:String,size:Float)=TextView(this).apply{
         text=s;textSize=size;setTextColor(ink);gravity=Gravity.CENTER_VERTICAL
@@ -218,8 +220,8 @@ class PandoraMediaActivity:ComponentActivity(){
         }
     }
     override fun onCreate(state:Bundle?){
-        lightTheme=getSharedPreferences("pandora.appearance",MODE_PRIVATE).getString("theme","dark")=="light"
-        if(lightTheme)setTheme(R.style.PandoraViewerLightTheme)
+        lightTheme=PandoraTheme.key(this)=="light"
+        setTheme(palette.style)
         super.onCreate(state)
         autoNext=playbackPrefs.getBoolean("autoNext",false)
         rememberPosition=playbackPrefs.getBoolean("remember",true)
@@ -324,9 +326,9 @@ class PandoraMediaActivity:ComponentActivity(){
         status.addView(message);status.addView(retry)
         stage.addView(status,FrameLayout.LayoutParams(-1,-2,Gravity.CENTER))
         feedback=label("",15f).apply{gravity=Gravity.CENTER;setPadding(dp(16),dp(10),dp(16),dp(10));visibility=View.GONE
-            background=GradientDrawable().apply{setColor(panelColor);cornerRadius=dp(12).toFloat()}}
+            background=GradientDrawable().apply{setColor(0xd9000000.toInt());cornerRadius=dp(12).toFloat()}}
         stage.addView(feedback,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
-        header=row(true).apply{setBackgroundColor(Color.TRANSPARENT);setPadding(dp(4),0,dp(4),0)}
+        header=row(true).apply{background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xb0000000.toInt(),0x65000000,0x00000000));setPadding(dp(4),0,dp(4),0)}
         header.addView(iconButton(R.drawable.mv_back,"Voltar"){if(!busy)finish()},LinearLayout.LayoutParams(dp(44),dp(48)))
         val titles=row(false)
         titleText=label("",14f).apply{maxLines=1;isSingleLine=true;ellipsize=android.text.TextUtils.TruncateAt.END;setShadowLayer(3f,0f,1f,Color.BLACK)}
@@ -340,7 +342,7 @@ class PandoraMediaActivity:ComponentActivity(){
         lockButton=iconButton(R.drawable.mv_lock,"Bloquear controles"){setLocked(true)};lockButton.visibility=View.GONE;header.addView(lockButton,LinearLayout.LayoutParams(dp(40),dp(48)))
         menu=iconButton(R.drawable.mv_more,"Mais opções"){showMenu()};header.addView(menu,LinearLayout.LayoutParams(dp(44),dp(48)))
         stage.addView(header,FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
-        controls=row(false).apply{setBackgroundColor(Color.TRANSPARENT)}
+        controls=row(false).apply{background=GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,intArrayOf(0xb0000000.toInt(),0x65000000,0x00000000))}
         transport=row(false).apply{visibility=View.GONE;setPadding(dp(8),dp(2),dp(8),0)}
         val progress=row(true)
         elapsed=label("0:00",11f);duration=label("0:00",11f)
@@ -411,6 +413,7 @@ class PandoraMediaActivity:ComponentActivity(){
         stage.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
         unlock=iconButton(R.drawable.mv_lock,"Desbloquear controles"){setLocked(false)}
         unlock.visibility=View.GONE
+        unlock.background=GradientDrawable().apply{setColor(0xb0000000.toInt());cornerRadius=dp(8).toFloat()}
         stage.addView(unlock,FrameLayout.LayoutParams(dp(44),dp(44),Gravity.TOP or Gravity.END))
         setContentView(stage)
         stage.setOnApplyWindowInsetsListener{_,insets->
@@ -597,7 +600,7 @@ class PandoraMediaActivity:ComponentActivity(){
             if(backgroundVideo&&!inTrash())PandoraPlaybackService.arm(this,p,"video")
         }catch(e:Exception){loadingPreview.visibility=View.GONE;releasePlayer();setStatus(e.message?:"Reprodução indisponível.",true)}
     }
-    private fun themeImageColor()=if(lightTheme)0xffe9dfd1.toInt() else 0xffb59a76.toInt()
+    private fun themeImageColor()=palette.surface
     private fun showExport(){
         val f=file?:return
         if(isVideo||busy)return
@@ -706,11 +709,11 @@ class PandoraMediaActivity:ComponentActivity(){
     private fun choose(title:String,names:List<String>,selected:Int=-1,action:(Int)->Unit){
         val panel=row(false).apply{
             background=GradientDrawable().apply{
-                setColor(if(lightTheme)0xfffff9f0.toInt()else 0xff494137.toInt())
+                setColor(palette.card)
                 cornerRadius=dp(12).toFloat()
             };setPadding(dp(12),dp(10),dp(12),dp(8))
         }
-        val fg=if(lightTheme)0xff382e25.toInt()else ink
+        val fg=palette.ink
         panel.addView(label(title,16f).apply{setTextColor(fg);setPadding(dp(8),dp(5),dp(8),dp(12))})
         val list=row(false)
         val scroll=ScrollView(this).apply{addView(list)}
@@ -1239,7 +1242,7 @@ class PandoraMediaActivity:ComponentActivity(){
     }
     private fun showTrashProgress(operation:PandoraOperation):AlertDialog{
         val panel=row(false).apply{setPadding(dp(20),dp(12),dp(20),dp(12))}
-        val fg=if(lightTheme)0xff382e25.toInt()else ink
+        val fg=palette.ink
         val name=label("Preparando…",14f).apply{setTextColor(fg);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
         val item=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=1000}
         val total=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=operation.total.coerceAtLeast(1)}
@@ -1322,10 +1325,10 @@ class PandoraMediaActivity:ComponentActivity(){
     private fun showMenu(){
         if(busy||file==null)return
         val panel=row(false).apply{
-            background=GradientDrawable().apply{setColor(if(lightTheme)0xfffff9f0.toInt()else 0xff494137.toInt());cornerRadius=dp(8).toFloat();setStroke(dp(1),if(lightTheme)0xffbda98f.toInt()else 0xff67594a.toInt())}
+            background=GradientDrawable().apply{setColor(palette.card);cornerRadius=dp(8).toFloat();setStroke(dp(1),palette.line)}
             setPadding(dp(4),dp(4),dp(4),dp(4))
         }
-        val fg=if(lightTheme)0xff382e25.toInt()else ink
+        val fg=palette.ink
         val scroll=ScrollView(this).apply{addView(panel)}
         val popup=PopupWindow(scroll,dp(268),min(dp(540),max(dp(150),stage.height-dp(100))),true)
         popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT));popup.isOutsideTouchable=true;popup.elevation=dp(8).toFloat()
