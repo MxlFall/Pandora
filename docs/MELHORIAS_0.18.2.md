@@ -1,0 +1,7 @@
+# Pandora 0.18.2 — Estrutura Visual
+Base 0.18.1 corrigida (9c29cee8), versionCode 53, mesma assinatura.
+- Modo lista grande: data de modificação (— quando desconhecida), tamanho para arquivos e contagem de pastas/arquivos diretamente contidos para diretórios. Médio: apenas tamanho/contagem. Pequeno: nome e ícone. Detalhes alinhados à direita e nomes truncados sem ocupar o espaço reservado.
+- Contagem real sob demanda apenas das pastas visíveis: worker dedicado, lotes até 16, 10 mil itens por pasta (resultado parcial marcado ≥), sem recursão ou acesso a subpastas. Cache de 15s, máximo 3 mil, invalidado em mutações. Indisponibilidade explícita. Inclui Lixeira via IDs resolvidos e compactados via índices existentes; compactados sem data apresentam —. Módulos de catálogo usam detalhes do próprio arquivo no modo lista. Galeria tem fluxo próprio e requer revisão posterior.
+- Abas e cabeçalhos alinhados; nomes longos nas abas truncados; ajuste de altura em paisagem. Barra inferior da Lixeira em 2 colunas ou 4 quando selecionando, oculta menu de opções na seleção. Mantém temas e assinatura.
+- Indicador de formato exato desativado por padrão previsto para 0.18.4. Menus, filtros temporários e ícones são fases seguintes.
+- Validar visual em aparelhos, SD, arquivos/pastas grandes, arquivos ocultos, contagem parcial, compactados, mudança de abas e 5 temas. Não considera compilação substituto de testes reais.

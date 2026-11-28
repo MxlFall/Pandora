@@ -305,7 +305,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val queue=when{
             command=="mediaIndex"||command=="mediaIndexFull"->mediaWorker
             command=="moduleIndex"||command=="moduleMetadata"->catalogueWorker
-            command=="directoryList"->directoryReader
+            command in setOf("directoryList","folderCounts")->directoryReader
             command=="archiveThumbnails"->archiveThumbWorker
             command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveNested","archiveEncoding","archiveUnlock","archiveProperties","archiveSearch")->archiveReader
             else->workers
@@ -746,6 +746,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val sources=selected(request);val destination=folder("destination")
                 sources.map{it.canonicalPath}+(if(request.optBoolean("separate",true))sources.map{File(destination,it.nameWithoutExtension).canonicalPath}else listOf(destination.canonicalPath))
             }
+            "folderCounts"->{val items=request.getJSONArray("paths");require(items.length() in 1..16){"Quantidade inválida."};(0 until items.length()).map{readFile(items.getJSONArray(it)).canonicalPath}}
             "archiveBrowse","archivePreview","archiveDirectory","archiveThumbnails","archiveOpen","archiveNested","archiveEncoding","archiveUnlock","archiveProperties","archiveSearch"->listOf(archiveFile(request.getJSONArray("path")).canonicalPath)
             "archiveEdit"->{
                 val archive=resolve(request.getJSONArray("path"))
@@ -790,7 +791,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val count=selected(request).size
                 pathLocks.withAccess(paths.take(count),paths.drop(count)){executeAction(command,request)}
             }
-            command=="archiveVerify" -> pathLocks.withReadPaths(paths){executeAction(command,request)}
+            command in setOf("archiveVerify","folderCounts") -> pathLocks.withReadPaths(paths){executeAction(command,request)}
             command=="archiveEdit" -> if(request.optString("operation") in setOf("moveZip","moveLocal"))pathLocks.withPaths(paths){executeAction(command,request)}else pathLocks.withAccess(paths.drop(1),paths.take(1)){executeAction(command,request)}
             command=="archiveExtractSelection" -> if(request.optBoolean("move",false))pathLocks.withPaths(paths){executeAction(command,request)}else pathLocks.withAccess(paths.take(1),paths.drop(1)){executeAction(command,request)}
             else -> pathLocks.withPaths(paths){executeAction(command,request)}
@@ -1208,6 +1209,28 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     }else JSONObject().put("ok",report.errors.isEmpty()&&(!moving||report.completed==selection.size)).put("completed",report.completed)
                         .put("partial",moving&&report.completed>0).put("errors",JSONArray(report.errors)).put("message",report.summary()+if(moving)" Origem mantida." else "").toString()
                 }finally{stage.deleteRecursively()}
+            }
+            "folderCounts" -> {
+                val paths=request.getJSONArray("paths")
+                require(paths.length() in 1..16){"Quantidade inválida."}
+                val rows=JSONArray()
+                for(i in 0 until paths.length()){
+                    val row=JSONObject().put("index",i)
+                    try{
+                        val dir=readFile(paths.getJSONArray(i));require(dir.isDirectory&&dir.canRead()){"Pasta inacessível."}
+                        var folders=0;var files=0;var partial=false
+                        java.nio.file.Files.newDirectoryStream(dir.toPath()).use{stream->
+                            for(child in stream){
+                                if(Thread.currentThread().isInterrupted)throw java.io.IOException("Consulta interrompida.")
+                                if(folders+files>=10000){partial=true;break}
+                                if(java.nio.file.Files.isDirectory(child,java.nio.file.LinkOption.NOFOLLOW_LINKS))folders++ else files++
+                            }
+                        }
+                        row.put("folders",folders).put("files",files).put("partial",partial)
+                    }catch(e:Exception){row.put("error",true)}
+                    rows.put(row)
+                }
+                JSONObject().put("ok",true).put("items",rows).toString()
             }
             "directoryList" -> listDirectoryBounded(request.getJSONArray("path").toString(),10000)
             "archiveProperties" -> PandoraArchiveManagement.properties(archiveFile(request.getJSONArray("path"))).toString()

@@ -223,9 +223,14 @@ internal object PandoraArchiveFormats {
     fun allItems(file:File):List<PandoraArchiveBrowser.Item> = index(file).folders.values.flatten().map{PandoraArchiveBrowser.Item(it.path.substringAfterLast('/'),it.path,it.folder,it.size,0)}
     fun directory(file:File,folder:String,offset:Int):JSONObject{
         require(offset in 0..MAX_ENTRIES*2){"Página inválida."}
-        val list=index(file).folders[folder]?:error("Pasta não encontrada.")
+        val indexed=index(file).folders
+        val list=indexed[folder]?:error("Pasta não encontrada.")
         val rows=JSONArray()
-        list.subList(offset.coerceAtMost(list.size),minOf(offset+500,list.size)).forEach{rows.put(JSONArray().put(it.path.substringAfterLast('/')).put(it.folder).put(it.size.coerceAtLeast(0)).put(0))}
+        list.subList(offset.coerceAtMost(list.size),minOf(offset+500,list.size)).forEach{item->
+            val row=JSONArray().put(item.path.substringAfterLast('/')).put(item.folder).put(item.size).put(0)
+            if(item.folder){val children=indexed[item.path].orEmpty();val dirs=children.count{it.folder};row.put(dirs).put(children.size-dirs)}
+            rows.put(row)
+        }
         val protected=encrypted(file)
         val locked=protected&&!unlocked(file)
         return JSONObject().put("ok",true).put("items",rows).put("count",list.size).put("offset",offset)

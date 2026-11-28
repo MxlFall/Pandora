@@ -102,7 +102,12 @@ internal object PandoraArchiveBrowser {
         if(PandoraArchiveFormats.special(file))return PandoraArchiveFormats.directory(file,folder,offset)
         val page = children(file, folder, offset, 500)
         val rows = JSONArray()
-        page.items.forEach { rows.put(JSONArray().put(it.name).put(it.folder).put(it.size).put(it.modified)) }
+        val folders=index(file).folders
+        page.items.forEach { item ->
+            val row=JSONArray().put(item.name).put(item.folder).put(item.size).put(item.modified)
+            if(item.folder){val children=folders[item.path].orEmpty();val dirs=children.count{it.folder};row.put(dirs).put(children.size-dirs)}
+            rows.put(row)
+        }
         return JSONObject().put("ok", true).put("items", rows).put("count", page.total).put("offset", offset)
             .put("revision",PandoraArchiveEncoding.revision(file)).put("encoding",PandoraArchiveEncoding.name(file))
     }

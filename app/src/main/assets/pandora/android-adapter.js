@@ -29,8 +29,9 @@
   const metadataCache = new Map();
   const directoryPending=new Map(),directoryErrors=new Map(),sortedDirectories=new WeakMap();
   let directoryEpoch=0,renderingExplorer=false;
-  function invalidateDirectories(){directoryEpoch++;directoryPending.clear();directoryErrors.clear();dirCache.clear();metadataCache.clear()}
-  function removeDirectory(key){const old=dirCache.get(key);if(old){for(const name of old.entries)metadataCache.delete(pathKey([...old.path,name[0]]));dirCache.delete(key)}}
+  const folderCountCache=new Map();let folderCountObserver=null,folderCountBusy=false;
+  function invalidateDirectories(){directoryEpoch++;directoryPending.clear();directoryErrors.clear();dirCache.clear();metadataCache.clear();folderCountCache.clear()}
+  function removeDirectory(key){const old=dirCache.get(key);if(old){for(const name of old.entries){const itemKey=pathKey([...old.path,name[0]]);metadataCache.delete(itemKey);folderCountCache.delete(itemKey)}dirCache.delete(key)}}
   function rememberDirectory(path,response,limit){
     const key=pathKey(path);removeDirectory(key);directoryErrors.delete(key);
     const entries=(response.items||[]).map(row=>{const name=String(row[0]);metadataCache.set(pathKey([...path,name]),{size:Number(row[2])||0,thumbUrl:typeof row[4]==='string'?row[4]:'',date:Number(row[3])||0,created:null,modified:Number(row[3])||0});return [name,row[1]]});
@@ -352,7 +353,57 @@
     more.outerHTML=explorerMoreHTML(end,all.length);
     watchExplorer(t);
   }
+  window.PandoraFolderCount=function(t,f){
+    if(t.kind==='archive')return f.folderCount||{error:true};
+    const key=pathKey([...t.path,f.name]),found=folderCountCache.get(key);
+    return found&&Date.now()-found.time<15000?found.value:null;
+  };
+  function countVisibleFolders(t){
+    if(folderCountBusy||current()!==t||t.kind!=='folder'||searchQuery(t))return;
+    const p=prefs(t);if(p.view!=='lista'||p.size==='small')return;
+    const page=$('pages').querySelector('[data-page="'+t.id+'"]');
+    if(!page)return;
+    const boundary=page.getBoundingClientRect(),pending=[];
+    for(const node of page.querySelectorAll('[data-folder-count]')){
+      const rect=node.getBoundingClientRect();
+      if(rect.bottom<boundary.top-140||rect.top>boundary.bottom+140)continue;
+      const name=node.dataset.folderCount,key=pathKey([...t.path,name]),cached=folderCountCache.get(key);
+      if(cached&&Date.now()-cached.time<15000){node.textContent=listCountText(cached.value);node.removeAttribute('data-folder-count');continue}
+      const full=[...t.path,name],native=full[0]==='Lixeira'?trashNativePath(full):isNativeFolder(t.path)?full:null;
+      if(!native){node.textContent='Indisponível';node.removeAttribute('data-folder-count');continue}
+      pending.push({key,native,name});
+      if(pending.length>=16)break;
+    }
+    if(!pending.length)return;
+    const epoch=directoryEpoch,key=pathKey(t.path),id=sessionPrefix+(++counter);
+    const snapshot=dirCache.get(key);
+    folderCountBusy=true;
+    callbacks.set(id,response=>{
+      folderCountBusy=false;
+      if(epoch!==directoryEpoch||dirCache.get(key)!==snapshot){watchFolderCounts(current());return}
+      const rows=new Map((response.items||[]).map(r=>[Number(r.index),r]));
+      pending.forEach((entry,i)=>{
+        const r=rows.get(i),value=response.ok&&r&&!r.error?{folders:Number(r.folders),files:Number(r.files),partial:!!r.partial}:{error:true};
+        folderCountCache.set(entry.key,{value,time:Date.now()});
+      });
+      while(folderCountCache.size>3000)folderCountCache.delete(folderCountCache.keys().next().value);
+      if(current()===t&&pathKey(t.path)===key)watchFolderCounts(t);else watchFolderCounts(current());
+    });
+    try{android.submit(id,'folderCounts',JSON.stringify({paths:pending.map(e=>e.native)}))}
+    catch(e){callbacks.delete(id);folderCountBusy=false;for(const entry of pending)folderCountCache.set(entry.key,{value:{error:true},time:Date.now()});}
+  }
+  function watchFolderCounts(t){
+    folderCountObserver?.disconnect();folderCountObserver=null;
+    if(t?.kind!=='folder'||searchQuery(t)||prefs(t).view!=='lista'||prefs(t).size==='small')return;
+    const page=$('pages').querySelector('[data-page="'+t.id+'"]');
+    if(!page)return;
+    countVisibleFolders(t);
+    if(typeof IntersectionObserver==='undefined')return;
+    folderCountObserver=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))countVisibleFolders(t)},{root:page,rootMargin:'140px'});
+    page.querySelectorAll('[data-folder-count]').forEach(node=>folderCountObserver.observe(node));
+  }
   function watchExplorer(t){
+    watchFolderCounts(t);
     explorerObserver?.disconnect();explorerObserver=null;
     if(t?.kind!=='folder'||!isNativeFolder(t.path)||searchQuery(t)||typeof IntersectionObserver==='undefined')return;
     const page=$('pages').querySelector('[data-page="'+t.id+'"]'),more=page?.querySelector('[data-explorer-more]');
@@ -953,7 +1004,7 @@
         z.total=Number(r.count)||0;
         for(const row of rows){
           const name=String(row[0]),type=row[1]?'folder':classifiedType(name,'file');
-          const item={name,type,path:folder?folder+'/'+name:name,size:Number(row[2])||0,modified:Number(row[3])||0,date:Number(row[3])||0,created:null};
+          const item={name,type,path:folder?folder+'/'+name:name,size:Math.max(0,Number(row[2])||0),sizeKnown:Number(row[2])>=0,modified:Number(row[3])||0,date:Number(row[3])||0,created:null,folderCount:row[1]&&row.length>=6?{folders:Number(row[4]),files:Number(row[5])}:null};
           z.entries.push(item);z.byName.set(name,item);
         }
         const nextOffset=offset+rows.length;
@@ -1756,8 +1807,10 @@
   function moduleRow(r,t){
     const title=r.kind==='audio'?cleanTag(r.title,r.name):r.name;
     const extra=r.kind==='audio'?[cleanTag(r.artist,'Artista desconhecido'),cleanTag(r.album,'Sem álbum')].join(' · '):displayPath(r.folder);
-    const secondary=[r.ext.toUpperCase(),compactBytes(r.size),fmtDuration(r.duration)].filter(Boolean).join(' · ');
-    return '<article class="module-row '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button class="module-open" data-module-open="'+r.id+'">'+moduleIcon(r)+'<span class="module-row-label"><strong>'+esc(title)+'</strong><small>'+esc(extra)+'</small><small>'+esc(secondary)+'</small></span></button><button class="module-more" data-module-more="'+r.id+'" aria-label="Opções de '+esc(r.name)+'">'+icon('more')+'</button></article>';
+    const list=t.moduleView==='list';
+    const secondary=[r.ext.toUpperCase(),fmtDuration(r.duration)].filter(Boolean).join(' · ');
+    const details=list?listDetailHTML({type:r.type,size:r.size,modified:r.modified},t,{view:'lista',size:t.moduleSize}):'';
+    return '<article class="module-row '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button class="module-open" data-module-open="'+r.id+'">'+moduleIcon(r)+'<span class="module-row-label"><strong>'+esc(title)+'</strong>'+(t.moduleView==='compact'?'':'<small>'+esc(extra)+'</small><small>'+esc(secondary)+'</small>')+'</span>'+details+'</button><button class="module-more" data-module-more="'+r.id+'" aria-label="Opções de '+esc(r.name)+'">'+icon('more')+'</button></article>';
   }
   function moduleBooks(rows,t){
     return '<div class="module-books">'+rows.map(r=>'<article class="module-book '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button data-module-open="'+r.id+'"><span class="book-cover">'+icon('books')+'<strong>'+esc(r.name.replace(/\.[^.]+$/,''))+'</strong><small>'+esc(r.ext.toUpperCase())+'</small>'+(r.thumb?'<img loading="lazy" decoding="async" src="'+esc(r.thumb)+'" alt="">'+thumbnailTypeBadge('doc',r.name):'')+'</span><span class="book-caption">'+esc(r.name)+'</span></button><button class="book-options" data-module-more="'+r.id+'" aria-label="Opções">'+icon('more')+'</button></article>').join('')+'</div>';
