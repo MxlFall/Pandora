@@ -8,7 +8,9 @@ class PandoraDocumentFormatsTest {
     @Test fun routesFormats(){
         assertEquals("pdf",PandoraDocumentFormats.kind("a.PDF"));assertEquals("text",PandoraDocumentFormats.kind("a.json"))
         assertEquals("audio",PandoraDocumentFormats.kind("a.flac"));assertEquals("cbz",PandoraDocumentFormats.kind("a.cbz"));assertEquals("cbz",PandoraDocumentFormats.kind("a.CBR"))
-        assertEquals("hex",PandoraDocumentFormats.kind("a.dat"));assertNull(PandoraDocumentFormats.kind("a.docx"))
+        assertEquals("hex",PandoraDocumentFormats.kind("a.dat"));assertEquals("docx",PandoraDocumentFormats.kind("a.docx"))
+        assertEquals("epub",PandoraDocumentFormats.kind("a.EPUB"));assertEquals("fb2",PandoraDocumentFormats.kind("a.fb2"))
+        assertNull(PandoraDocumentFormats.kind("a.unknown"));assertNull(PandoraDocumentFormats.kind("a.doc"));assertNull(PandoraDocumentFormats.kind("a.mobi"))
     }
     @Test fun pageBoundariesAndUtf8(){
         val f=temp.newFile()
