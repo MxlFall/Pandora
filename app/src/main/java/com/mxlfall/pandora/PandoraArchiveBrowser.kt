@@ -34,11 +34,11 @@ internal object PandoraArchiveBrowser {
         checkArchive(file)
         require(offset in 0..MAX_ENTRIES * 2 && limit in 1..MAX_ENTRIES * 2) { "Página inválida." }
         if (folder.isNotEmpty()) PandoraZipOperations.safeEntryParts(folder)
-        val key = file.canonicalPath + ":" + file.length() + ":" + file.lastModified()
+        val key = file.canonicalPath + ":" + PandoraArchiveEncoding.revision(file)
         val index = cached?.takeIf { it.key == key } ?: run {
             val folders = linkedMapOf<String, MutableMap<String, Item>>()
             folders[""] = linkedMapOf()
-            ZipFile(file, Charsets.UTF_8).use { zip ->
+            ZipFile(file, PandoraArchiveEncoding.charset(file)).use { zip ->
                 require(zip.size() <= MAX_ENTRIES) { "ZIP contém itens demais." }
                 val entries = zip.entries()
                 var nodes = 0
@@ -92,13 +92,13 @@ internal object PandoraArchiveBrowser {
         val rows = JSONArray()
         page.items.forEach { rows.put(JSONArray().put(it.name).put(it.folder).put(it.size).put(it.modified)) }
         return JSONObject().put("ok", true).put("items", rows).put("count", page.total).put("offset", offset)
-            .put("revision",file.length().toString()+":"+file.lastModified())
+            .put("revision",PandoraArchiveEncoding.revision(file)).put("encoding",PandoraArchiveEncoding.name(file))
     }
 
     private fun readBounded(file: File, path: String, limit: Int, truncate: Boolean): Pair<ByteArray, Boolean> {
         checkArchive(file)
         PandoraZipOperations.safeEntryParts(path)
-        return ZipFile(file, Charsets.UTF_8).use { zip ->
+        return ZipFile(file, PandoraArchiveEncoding.charset(file)).use { zip ->
             val entry = zip.getEntry(path) ?: error("Arquivo interno não encontrado.")
             require(!entry.isDirectory) { "Selecione um arquivo." }
             if (!truncate) require(entry.size in 0..limit.toLong()) { "Arquivo grande demais para a prévia." }

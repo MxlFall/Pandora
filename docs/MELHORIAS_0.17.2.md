@@ -1,0 +1,7 @@
+# Pandora 0.17.2 — Nested ZIP & Reader Gestures
+Base assinada 0.17.1, run 46117275480; versionCode 43, mesma configuração de assinatura.
+- ZIP dentro de ZIP abre nova aba, com identificador privado de sessão, sem expor caminho arbitrário de cache. Até três níveis, 24 identificadores por sessão e limites de cache/arquivo preexistentes (512 MiB por materialização, 1 GiB). Navegação e visualizadores, copiar para pasta real e para ZIP normal; edição do ZIP interno bloqueada.
+- Definir caracteres (UTF-8, CP437, Windows-1252, Shift_JIS, GBK), preferência por arquivo durante a sessão, fallback em entradas sem flag UTF-8. Não altera bytes originais. Indexação, miniaturas, leitura, extração e verificação usam a mesma codificação. Escrita com fallback alternativo bloqueada.
+- PDF, CBZ e CBR: direção horizontal/vertical selecionável em Opções, preferência por tipo, gesto de página acompanha dedo, transição de 135 ms e duas páginas adjacentes pré-renderizadas com limite de bitmap existente. Zoom mantém prioridade. Vertical paginado, não rolagem contínua; CBR conserva limites do motor atual.
+- Testes: ZIP CP437 e integridade sem modificação. Testar dispositivo com ZIP aninhado, voltar às abas, extrair por copiar/colar, limite cache, nomes legados, PDF/CBZ/CBR deslizar nos dois eixos, zoom, mudança de direção, troca rápida de página, memória e retorno.
+- Senhas/Zip4j, novos formatos gerais, escrita SAF e movimentação entre arquivos ZIP distintos permanecem pendentes.

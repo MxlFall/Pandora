@@ -107,7 +107,7 @@ internal object PandoraZipOperations {
         ) { "Selecione um arquivo ZIP acessível." }
         val result = JSONArray()
         var count = 0
-        ZipFile(archive, Charsets.UTF_8).use { zip ->
+        ZipFile(archive, PandoraArchiveEncoding.charset(archive)).use { zip ->
             val entries = zip.entries()
             while (entries.hasMoreElements()) {
                 val entry = entries.nextElement()
@@ -136,7 +136,7 @@ internal object PandoraZipOperations {
                 "Descompactação disponível atualmente para ZIP."
             }
             if (separate) PandoraPathPolicy.validateSegment(file.nameWithoutExtension)
-            ZipFile(file, Charsets.UTF_8).use { zip ->
+            ZipFile(file, PandoraArchiveEncoding.charset(file)).use { zip ->
                 val entries = zip.entries()
                 while (entries.hasMoreElements()) {
                     val entry = entries.nextElement()
@@ -164,7 +164,7 @@ internal object PandoraZipOperations {
         try {
             for (archive in files) {
                 val prefix = if (separate) archive.nameWithoutExtension else ""
-                ZipFile(archive, Charsets.UTF_8).use { zip ->
+                ZipFile(archive, PandoraArchiveEncoding.charset(archive)).use { zip ->
                     val entries = zip.entries()
                     while (entries.hasMoreElements()) {
                         PandoraOperation.check()

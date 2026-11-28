@@ -87,6 +87,15 @@ class PandoraDocumentActivity:ComponentActivity(){
     private var dead=false
     private var changingSeek=false
     private var bitmap:Bitmap?=null
+    private val adjacent=linkedMapOf<Long,Rendered>()
+    private var displayedPage=-1L
+    private var pageLoading=false
+    private var verticalPages=false
+    private lateinit var neighborPage:ImageView
+    private var pageDragging=false
+    private var pageSettling=false
+    private var pageDelta=0
+    private val visualPages get()=session.kind in setOf("pdf","cbz")
     @Volatile private var generation=0
     private val worker=Executors.newSingleThreadExecutor()
     private val ui=Handler(Looper.getMainLooper())
@@ -131,6 +140,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         val value=PandoraDocumentSessions.take(intent.getStringExtra("session").orEmpty())
         if(value==null){finish();return}
         session=value;index=value.index
+        verticalPages=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("vertical_"+session.kind,false)
         if(bookKind){
             val prefs=getSharedPreferences("pandora.reading",MODE_PRIVATE)
             page=prefs.getLong(readingKey,0L).coerceAtLeast(0L);textSize=prefs.getFloat("font",16f).coerceIn(10f,30f)
@@ -151,6 +161,8 @@ class PandoraDocumentActivity:ComponentActivity(){
         stage.addView(textScroll,FrameLayout.LayoutParams(-1,-1))
         pageImage=MediaZoomView(this).apply{visibility=View.GONE;setBackgroundColor(surface)}
         stage.addView(pageImage,FrameLayout.LayoutParams(-1,-1))
+        neighborPage=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_CENTER;visibility=View.GONE;setBackgroundColor(surface)}
+        stage.addView(neighborPage,FrameLayout.LayoutParams(-1,-1))
         audioPanel=row(true).apply{gravity=Gravity.CENTER;setPadding(dp(20),dp(12),dp(20),dp(12));visibility=View.GONE}
         artwork=ImageView(this).apply{setImageResource(android.R.drawable.ic_media_play);setColorFilter(accent);scaleType=ImageView.ScaleType.FIT_CENTER;setBackgroundColor(card);contentDescription="Capa do álbum"}
         audioPanel.addView(artwork,LinearLayout.LayoutParams(-1,0,1f).apply{setMargins(0,0,0,dp(16))})
@@ -224,7 +236,13 @@ class PandoraDocumentActivity:ComponentActivity(){
     private data class Rendered(val count:Long,val text:String?=null,val bitmap:Bitmap?=null,val names:List<String>?=null)
     private fun load(){
         val token=++generation;val target=page;val source=file;val kind=session.kind;val names=comicNames
-        status("Carregando…");nav()
+        resetPageMotion()
+        pageLoading=true
+        if(visualPages){
+            val cached=adjacent.remove(target)
+            if(cached!=null){showRendered(cached,target);return}
+        }
+        status(if(visualPages&&bitmap!=null)"" else "Carregando…");nav()
         worker.execute{
             if(token!=generation)return@execute
             val result=try{Result.success(when(kind){
@@ -240,21 +258,57 @@ class PandoraDocumentActivity:ComponentActivity(){
             })}catch(e:Exception){Result.failure(e)}catch(e:OutOfMemoryError){Result.failure(IllegalStateException("Página grande demais."))}
             ui.post{
                 if(dead||token!=generation){result.getOrNull()?.bitmap?.recycle();return@post}
-                result.onSuccess{r->
-                    pages=r.count.coerceAtLeast(1);comicNames=r.names?:comicNames
-                    if(target>=pages){r.bitmap?.recycle();page=pages-1;load();return@onSuccess}
-                    if(r.text!=null){
-                        textScroll.visibility=View.VISIBLE;pageImage.visibility=View.GONE
-                        currentText=r.text;showText();textScroll.scrollTo(0,0)
-                    }else{
-                        textScroll.visibility=View.GONE;pageImage.visibility=View.VISIBLE;resetZoom()
-                        pageImage.setImageBitmap(r.bitmap);pageImage.reset();bitmap?.recycle();bitmap=r.bitmap
-                    }
-                    status("");nav();saveReading()
-                }.onFailure{status(it.message?:"Não foi possível abrir o arquivo.")}
+                result.onSuccess{r->showRendered(r,target)}.onFailure{
+                    pageLoading=false
+                    if(visualPages&&displayedPage>=0)page=displayedPage
+                    status(it.message?:"Não foi possível abrir o arquivo.");nav()
+                }
             }
         }
     }
+    private fun showRendered(r:Rendered,target:Long){
+        pages=r.count.coerceAtLeast(1);comicNames=r.names?:comicNames
+        if(target>=pages){r.bitmap?.recycle();page=pages-1;load();return}
+        if(r.text!=null){
+            textScroll.visibility=View.VISIBLE;pageImage.visibility=View.GONE
+            currentText=r.text;showText();textScroll.scrollTo(0,0)
+        }else{
+            resetPageMotion()
+            textScroll.visibility=View.GONE;pageImage.visibility=View.VISIBLE;resetZoom()
+            val previous=bitmap;val previousPage=displayedPage
+            pageImage.setImageBitmap(r.bitmap);pageImage.reset();bitmap=r.bitmap;displayedPage=target
+            if(previous!=null&&previous!==r.bitmap){
+                if(visualPages&&previousPage>=0&&abs(previousPage-target)==1L)
+                    remember(previousPage,Rendered(pages,bitmap=previous,names=comicNames))
+                else previous.recycle()
+            }
+        }
+        pageLoading=false;status("");nav();saveReading()
+        if(visualPages)prefetch()
+    }
+    private fun remember(position:Long,rendered:Rendered){
+        adjacent.put(position,rendered)?.bitmap?.let{if(it!==rendered.bitmap&&it!==bitmap)it.recycle()}
+        while(adjacent.size>2){
+            val key=adjacent.keys.first()
+            if(pageDragging&&displayedPage+pageDelta==key){neighborPage.setImageDrawable(null);neighborPage.visibility=View.GONE}
+            adjacent.remove(key)?.bitmap?.let{if(it!==bitmap)it.recycle()}
+        }
+    }
+    private fun prefetch(){
+        val token=generation;val current=displayedPage;val source=file;val kind=session.kind;val names=comicNames
+        val wanted=listOf(current+1,current-1).filter{it in 0 until pages&&!adjacent.containsKey(it)}
+        for(position in wanted)worker.execute{
+            if(dead||token!=generation)return@execute
+            val r=try{if(kind=="pdf")pdf(source,position)else if(source.extension.equals("cbr",true))rarComic(source,position)else comic(source,position,names)}
+            catch(_:Exception){null}catch(_:OutOfMemoryError){null}
+            if(r!=null)ui.post{
+                if(dead||token!=generation||displayedPage!=current){r.bitmap?.recycle();return@post}
+                remember(position,r)
+                if(pageDragging&&current+pageDelta==position){neighborPage.setImageBitmap(r.bitmap);neighborPage.visibility=View.VISIBLE}
+            }
+        }
+    }
+
     private fun pdf(source:File,index:Long):Rendered{
         val fd=ParcelFileDescriptor.open(source,ParcelFileDescriptor.MODE_READ_ONLY)
         val renderer=try{PdfRenderer(fd)}catch(e:Exception){fd.close();throw e}
@@ -352,27 +406,81 @@ class PandoraDocumentActivity:ComponentActivity(){
     private var swipePage=false
     private var startX=0f
     private var startY=0f
+    private fun resetPageMotion(){
+        pageDragging=false;pageSettling=false;pageDelta=0
+        pageImage.animate().cancel();pageImage.translationX=0f;pageImage.translationY=0f
+        neighborPage.animate().cancel();neighborPage.translationX=0f;neighborPage.translationY=0f
+        neighborPage.visibility=View.GONE;neighborPage.setImageDrawable(null)
+    }
+    private fun translatePage(view:View,value:Float){
+        if(verticalPages)view.translationY=value else view.translationX=value
+    }
+    private fun animatePage(view:View,value:Float)=if(verticalPages)view.animate().translationY(value)else view.animate().translationX(value)
+    private fun dragPage(distance:Float){
+        val extent=(if(verticalPages)stage.height else stage.width).toFloat().coerceAtLeast(1f)
+        val delta=if(distance<0)1 else -1
+        val available=displayedPage+delta in 0 until pages
+        val offset=if(available)distance.coerceIn(-extent,extent)else distance*.18f
+        pageDragging=true;pageDelta=delta
+        translatePage(pageImage,offset)
+        val next=if(available)adjacent[displayedPage+delta]?.bitmap else null
+        neighborPage.setImageBitmap(next);neighborPage.visibility=if(next==null)View.GONE else View.VISIBLE
+        translatePage(neighborPage,offset+delta*extent)
+    }
+    private fun settlePage(commit:Boolean){
+        val target=displayedPage+pageDelta
+        val extent=(if(verticalPages)stage.height else stage.width).toFloat()
+        val delta=pageDelta
+        val ready=commit&&adjacent.containsKey(target)
+        pageDragging=false;pageSettling=true
+        animatePage(neighborPage,if(ready)0f else delta*extent).setDuration(135).start()
+        animatePage(pageImage,if(ready)-delta*extent else 0f).setDuration(135).withEndAction{
+            if(dead)return@withEndAction
+            resetPageMotion()
+            if(commit&&target in 0 until pages){page=target;load()}
+        }.start()
+    }
     override fun dispatchTouchEvent(event:android.view.MotionEvent):Boolean{
-        if(::pageImage.isInitialized&&pageImage.visibility==View.VISIBLE){
+        if(::pageImage.isInitialized&&pageImage.visibility==View.VISIBLE&&visualPages){
+            if(pageSettling)return true
             when(event.actionMasked){
                 android.view.MotionEvent.ACTION_DOWN->{
                     val rect=android.graphics.Rect()
-                    swipePage=!pageImage.zoomed&&pageImage.getGlobalVisibleRect(rect)&&rect.contains(event.rawX.toInt(),event.rawY.toInt())
+                    swipePage=!pageLoading&&bitmap!=null&&!pageImage.zoomed&&pageImage.getGlobalVisibleRect(rect)&&rect.contains(event.rawX.toInt(),event.rawY.toInt())
                     startX=event.rawX;startY=event.rawY
                 }
-                android.view.MotionEvent.ACTION_POINTER_DOWN,android.view.MotionEvent.ACTION_CANCEL->swipePage=false
-                android.view.MotionEvent.ACTION_UP->{
+                android.view.MotionEvent.ACTION_MOVE->{
                     val dx=event.rawX-startX;val dy=event.rawY-startY
-                    if(swipePage&&!pageImage.zoomed&&abs(dx)>dp(60)&&abs(dx)>abs(dy)*1.4f){
-                        swipePage=false
-                        val cancel=android.view.MotionEvent.obtain(event);cancel.action=android.view.MotionEvent.ACTION_CANCEL
-                        super.dispatchTouchEvent(cancel);cancel.recycle();move(if(dx<0)1 else -1);return true
+                    val main=if(verticalPages)dy else dx;val cross=if(verticalPages)dx else dy
+                    if(swipePage&&(pageDragging||(!pageImage.zoomed&&abs(main)>dp(12)&&abs(main)>abs(cross)*1.35f))){
+                        if(!pageDragging){val cancel=android.view.MotionEvent.obtain(event);cancel.action=android.view.MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle()}
+                        dragPage(main);return true
                     }
+                }
+                android.view.MotionEvent.ACTION_POINTER_DOWN,android.view.MotionEvent.ACTION_CANCEL->{
                     swipePage=false
+                    if(pageDragging){resetPageMotion();return true}
+                }
+                android.view.MotionEvent.ACTION_UP->{
+                    swipePage=false
+                    if(pageDragging){
+                        val distance=if(verticalPages)event.rawY-startY else event.rawX-startX
+                        val extent=if(verticalPages)stage.height else stage.width
+                        val commit=abs(distance)>max(dp(48).toFloat(),extent*.16f)&&displayedPage+pageDelta in 0 until pages
+                        settlePage(commit);return true
+                    }
                 }
             }
         }
         return super.dispatchTouchEvent(event)
+    }
+    private fun pageDirection(){
+        AlertDialog.Builder(this).setTitle("Direção das páginas")
+            .setSingleChoiceItems(arrayOf("Horizontal — para os lados","Vertical — para cima e para baixo"),if(verticalPages)1 else 0){dialog,which->
+                resetPageMotion();verticalPages=which==1
+                getSharedPreferences("pandora.reading",MODE_PRIVATE).edit().putBoolean("vertical_"+session.kind,verticalPages).apply()
+                dialog.dismiss()
+            }.setNegativeButton("Cancelar",null).show()
     }
     private fun audioModes(){
         val p=player?:return
@@ -463,7 +571,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("Pandora",currentText));toast("Página copiada.")
             }
         }
-        if(session.kind in setOf("pdf","cbz"))actions["Restaurar zoom"]={resetZoom()}
+        if(visualPages){actions["Direção das páginas"]={pageDirection()};actions["Restaurar zoom"]={resetZoom()}}
         if(session.kind=="audio"){
             actions["Velocidade"]={
                 val speeds=listOf(.5f,.75f,1f,1.25f,1.5f,2f)
@@ -495,5 +603,5 @@ class PandoraDocumentActivity:ComponentActivity(){
     }
     private fun toast(value:String)=Toast.makeText(this,value,Toast.LENGTH_SHORT).show()
     override fun onStop(){saveReading();player?.pause();super.onStop()}
-    override fun onDestroy(){dead=true;++generation;ui.removeCallbacksAndMessages(null);worker.shutdownNow();player?.release();player=null;if(::pageImage.isInitialized){pageImage.setImageDrawable(null);pageImage.closeRegions()};bitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){dead=true;++generation;ui.removeCallbacksAndMessages(null);worker.shutdownNow();player?.release();player=null;if(::pageImage.isInitialized){pageImage.animate().cancel();pageImage.setImageDrawable(null);pageImage.closeRegions()};if(::neighborPage.isInitialized){neighborPage.animate().cancel();neighborPage.setImageDrawable(null)};adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear();bitmap?.recycle();super.onDestroy()}
 }

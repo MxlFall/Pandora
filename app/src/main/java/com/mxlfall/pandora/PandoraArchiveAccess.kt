@@ -52,10 +52,10 @@ internal object PandoraArchiveAccess {
         val parts=PandoraZipOperations.safeEntryParts(path)
         val root=File(cache,"archive-view")
         require(root.isDirectory||root.mkdirs()){"Cache indisponível."}
-        val key=UUID.nameUUIDFromBytes((archive.canonicalPath+":"+archive.length()+":"+archive.lastModified()+":"+path).toByteArray(Charsets.UTF_8)).toString()
+        val key=UUID.nameUUIDFromBytes((archive.canonicalPath+":"+PandoraArchiveEncoding.revision(archive)+":"+path).toByteArray(Charsets.UTF_8)).toString()
         val folder=File(root,key)
         val target=File(folder,parts.last())
-        ZipFile(archive,Charsets.UTF_8).use{zip->
+        ZipFile(archive, PandoraArchiveEncoding.charset(archive)).use{zip->
             val entry=zip.getEntry(path)?:error("Arquivo interno não encontrado.")
             require(!entry.isDirectory&&entry.size in 0..MAX_VIEW){"Arquivo grande demais para abrir diretamente; extraia primeiro."}
             if(target.isFile&&target.length()==entry.size){target.setLastModified(System.currentTimeMillis());return target}
@@ -82,7 +82,7 @@ internal object PandoraArchiveAccess {
         val wanted=names.toSet()
         wanted.forEach{PandoraPathPolicy.validateSegment(it)}
         val prefix=if(folder.isEmpty())"" else "$folder/"
-        ZipFile(archive,Charsets.UTF_8).use{zip->
+        ZipFile(archive, PandoraArchiveEncoding.charset(archive)).use{zip->
             require(zip.size()<=MAX_ENTRIES){"ZIP contém itens demais."}
             val selected=mutableListOf<Pair<ZipEntry,List<String>>>()
             val found=hashSetOf<String>()

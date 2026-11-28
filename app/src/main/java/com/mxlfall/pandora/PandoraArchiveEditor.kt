@@ -22,6 +22,7 @@ internal object PandoraArchiveEditor {
     fun edit(archive:File,folder:String,operation:String,names:List<String>,
              newName:String="",inputs:List<File> = emptyList(), sourceFolder:String="", beforeCommit:()->Unit = {}):Int {
         require(archive.isFile&&archive.canRead()&&archive.extension.equals("zip",true)){"ZIP indisponível."}
+        require(PandoraArchiveEncoding.name(archive)=="UTF-8"){"Edição com codificação alternativa ainda não disponível."}
         val parent=archive.parentFile?:error("Pasta indisponível.")
         require(parent.canWrite()&&!Files.isSymbolicLink(archive.toPath())){"ZIP somente leitura."}
         require(operation in setOf("delete","rename","mkdir","add","copy","move")){"Operação inválida."}
@@ -39,7 +40,7 @@ internal object PandoraArchiveEditor {
         val temp=File(parent,".pandora-edit-"+UUID.randomUUID()+".part")
         var affected=0
         try {
-            ZipFile(archive,Charsets.UTF_8).use{zip->
+            ZipFile(archive, PandoraArchiveEncoding.charset(archive)).use{zip->
                 require(zip.size()<=MAX_ENTRIES){"ZIP contém itens demais."}
                 val original=mutableListOf<Item>()
                 val entries=zip.entries()
@@ -174,7 +175,7 @@ internal object PandoraArchiveEditor {
     /** Read every entry and validate declared size and CRC, without extracting files. */
     fun verify(archive:File):Verification{
         require(archive.isFile&&archive.canRead()&&archive.extension.equals("zip",true)){"ZIP indisponível."}
-        ZipFile(archive,Charsets.UTF_8).use{zip->
+        ZipFile(archive, PandoraArchiveEncoding.charset(archive)).use{zip->
             require(zip.size()<=MAX_ENTRIES){"ZIP contém itens demais."}
             val items=zip.entries().asSequence().map{entry->
                 Item(PandoraZipOperations.safeEntryParts(entry.name).joinToString("/"),entry.isDirectory,entry)
