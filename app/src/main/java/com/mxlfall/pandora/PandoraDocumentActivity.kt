@@ -68,6 +68,9 @@ class PandoraDocumentActivity:ComponentActivity(){
     private lateinit var shuffle:Button
     private lateinit var repeat:Button
     private var player:ExoPlayer?=null
+    private var audioListener:Player.Listener?=null
+    private var backgroundMusic=false
+    private val playbackPrefs by lazy{getSharedPreferences("pandora.playback.v2",MODE_PRIVATE)}
     private var page=0L
     private var pages=1L
     private var currentText=""
@@ -143,6 +146,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         val value=PandoraDocumentSessions.take(intent.getStringExtra("session").orEmpty())
         if(value==null){finish();return}
         session=value;index=value.index
+        backgroundMusic=playbackPrefs.getBoolean("backgroundMusic",false)
         verticalPages=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("vertical_"+session.kind,false)
         if(bookKind){
             val prefs=getSharedPreferences("pandora.reading",MODE_PRIVATE)
@@ -195,7 +199,10 @@ class PandoraDocumentActivity:ComponentActivity(){
         extras.addWeighted(repeat)
         extras.addWeighted(button("+10 s"){player?.seekForward()})
         audioPanel.addView(extras)
-        audioPanel.addView(button("Fila de reprodução"){audioQueue()},LinearLayout.LayoutParams(-1,dp(44)))
+        val audioActions=row()
+        audioActions.addWeighted(button("Fila de reprodução"){audioQueue()},40)
+        audioActions.addWeighted(button("Segundo plano"){continueMusic()}.apply{controlIcon(R.drawable.mv_audio_background)},40)
+        audioPanel.addView(audioActions)
         stage.addView(audioPanel,FrameLayout.LayoutParams(-1,-1))
         message=label("",14f).apply{gravity=Gravity.CENTER;setPadding(dp(16),dp(10),dp(16),dp(10));setBackgroundColor(card);visibility=View.GONE}
         stage.addView(message,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
@@ -523,11 +530,12 @@ class PandoraDocumentActivity:ComponentActivity(){
     private fun openAudio(){
         val source=file;title.text=source.name;audioName.text=source.nameWithoutExtension;audioPanel.visibility=View.VISIBLE;status("")
         try{
-            val p=ExoPlayer.Builder(this).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build()
+            PandoraPlaybackService.stopExisting(this)
+            val p=ExoPlayer.Builder(applicationContext).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build()
             player=p
             p.setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(androidx.media3.common.C.USAGE_MEDIA).setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC).build(),true)
             p.setHandleAudioBecomingNoisy(true)
-            p.addListener(object:Player.Listener{
+            val listener=object:Player.Listener{
                 override fun onPlayerError(error:PlaybackException){if(player===p)status("Áudio incompatível ou arquivo inválido.")}
                 override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){
                     if(player!==p)return
@@ -536,10 +544,30 @@ class PandoraDocumentActivity:ComponentActivity(){
                 override fun onMediaMetadataChanged(mediaMetadata:androidx.media3.common.MediaMetadata){if(player===p)audioMetadata(mediaMetadata)}
                 override fun onShuffleModeEnabledChanged(shuffleModeEnabled:Boolean){audioModes()}
                 override fun onRepeatModeChanged(repeatMode:Int){audioModes()}
-            })
-            p.setMediaItems(session.files.map{MediaItem.fromUri(Uri.fromFile(it))},index,0L)
+                override fun onIsPlayingChanged(isPlaying:Boolean){if(player===p&&isPlaying&&backgroundMusic&&backgroundAllowed())PandoraPlaybackService.arm(this@PandoraDocumentActivity,p,"music")}
+            }
+            audioListener=listener;p.addListener(listener)
+            p.setMediaItems(session.files.map{MediaItem.Builder().setUri(Uri.fromFile(it)).setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(it.nameWithoutExtension).build()).build()},index,0L)
             p.prepare();p.playWhenReady=true;audioModes()
+            if(backgroundMusic&&backgroundAllowed())PandoraPlaybackService.arm(this,p,"music")
         }catch(e:Exception){status(e.message?:"Áudio indisponível.")}
+    }
+    private fun backgroundAllowed()=session.files.none{PandoraPathPolicy.isInside(cacheDir.canonicalPath,it.canonicalPath)}
+    private fun setBackgroundMusic(value:Boolean){
+        backgroundMusic=value;playbackPrefs.edit().putBoolean("backgroundMusic",value).apply()
+        player?.let{p->if(value&&backgroundAllowed()){if(!PandoraPlaybackService.arm(this,p,"music"))toast("Segundo plano indisponível.")}else PandoraPlaybackService.disarm(this,p)}
+    }
+    private fun continueMusic(){
+        val p=player?:return
+        if(!backgroundAllowed()){toast("Abra o arquivo fora do compactado.");return}
+        if(p.playbackState==Player.STATE_ENDED)p.seekTo(0)
+        setBackgroundMusic(true);p.play()
+        ui.postDelayed({if(!dead&&player===p){if(handoffMusic())finish()else toast("Segundo plano ainda indisponível. Tente novamente.")}},450)
+    }
+    private fun handoffMusic():Boolean{
+        val p=player?:return false
+        if(!backgroundMusic||!backgroundAllowed()||!p.playWhenReady||!PandoraPlaybackService.handoff(p))return false
+        audioListener?.let{p.removeListener(it)};audioListener=null;player=null;return true
     }
     private fun time(ms:Long):String{val seconds=ms.coerceAtLeast(0)/1000;return "%d:%02d".format(seconds/60,seconds%60)}
     private val tick=object:Runnable{
@@ -554,6 +582,32 @@ class PandoraDocumentActivity:ComponentActivity(){
                 if(play.text.toString()!=caption){play.text=caption;play.contentDescription=caption;play.controlIcon(if(playing)R.drawable.mv_pause else R.drawable.mv_play)}
             }
             ui.postDelayed(this,250)
+        }
+    }
+    private var exportingPage=false
+    private fun savePageImage(){
+        val current=bitmap
+        if(!visualPages||current==null||displayedPage<0||pageLoading||exportingPage){toast("Aguarde a página.");return}
+        val number=displayedPage+1
+        val name=file.nameWithoutExtension.replace(Regex("[^\\p{L}\\p{N}._-]"),"_").take(100)
+        val copy=try{current.copy(Bitmap.Config.ARGB_8888,false)}catch(_:OutOfMemoryError){null}?:run{toast("Memória insuficiente.");return}
+        exportingPage=true
+        worker.execute{
+            val result=runCatching{
+                val root=android.os.Environment.getExternalStorageDirectory()
+                val folder=File(root,"Documents/Pandora/Imagens da Biblioteca")
+                require(PandoraPathPolicy.isChild(root.canonicalPath,folder.canonicalPath)&& (folder.isDirectory||folder.mkdirs())){"Pasta de destino indisponível."}
+                val target=File(folder,name+"_p"+number+"_"+UUID.randomUUID().toString().take(8)+".png")
+                val pending=File(folder,"."+target.name+".part")
+                try{
+                    pending.outputStream().buffered().use{require(copy.compress(Bitmap.CompressFormat.PNG,100,it)){"Não foi possível guardar a imagem."}}
+                    java.nio.file.Files.move(pending.toPath(),target.toPath())
+                }finally{pending.delete()}
+                android.media.MediaScannerConnection.scanFile(applicationContext,arrayOf(target.absolutePath),arrayOf("image/png"),null)
+                target.name
+            }
+            copy.recycle()
+            ui.post{exportingPage=false;if(!dead)toast(result.fold({"Imagem guardada: "+it},{it.message?:"Falha ao guardar imagem."}))}
         }
     }
     private fun info(){
@@ -582,13 +636,15 @@ class PandoraDocumentActivity:ComponentActivity(){
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("Pandora",currentText));toast("Página copiada.")
             }
         }
-        if(visualPages){actions["Direção das páginas"]={pageDirection()};actions["Restaurar zoom"]={resetZoom()}}
+        if(visualPages){actions["Direção das páginas"]={pageDirection()};actions["Guardar imagem"]={savePageImage()};actions["Restaurar zoom"]={resetZoom()}}
         if(session.kind=="audio"){
             actions["Velocidade"]={
                 val speeds=listOf(.5f,.75f,1f,1.25f,1.5f,2f)
                 AlertDialog.Builder(this).setTitle("Velocidade").setItems(speeds.map{"$it×"}.toTypedArray()){_,i->player?.setPlaybackSpeed(speeds[i])}.show()
             }
             actions["Fila de reprodução"]={audioQueue()}
+            actions[if(backgroundMusic)"Desativar segundo plano" else "Ativar segundo plano"]={setBackgroundMusic(!backgroundMusic)}
+            actions["Ouvir em segundo plano"]={continueMusic()}
         }
         val labels=actions.keys.toList()
         val adapter=object:ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,labels){
@@ -602,6 +658,8 @@ class PandoraDocumentActivity:ComponentActivity(){
                     title.startsWith("Buscar")->R.drawable.mv_search
                     title.startsWith("Copiar")->R.drawable.mv_copy
                     title=="Direção das páginas"->R.drawable.mv_page_direction
+                    title=="Guardar imagem"->R.drawable.mv_image
+                    title.contains("segundo plano")->R.drawable.mv_audio_background
                     title=="Restaurar zoom"->R.drawable.mv_restore
                     title=="Velocidade"->R.drawable.mv_forward
                     else->R.drawable.mv_list
@@ -614,6 +672,6 @@ class PandoraDocumentActivity:ComponentActivity(){
         AlertDialog.Builder(this).setTitle("Opções").setAdapter(adapter){_,i->actions.values.elementAt(i).invoke()}.setNegativeButton("Voltar",null).show()
     }
     private fun toast(value:String)=Toast.makeText(this,value,Toast.LENGTH_SHORT).show()
-    override fun onStop(){saveReading();player?.pause();super.onStop()}
-    override fun onDestroy(){dead=true;++generation;ui.removeCallbacksAndMessages(null);worker.shutdownNow();player?.release();player=null;if(::pageImage.isInitialized){pageImage.animate().cancel();pageImage.setImageDrawable(null);pageImage.closeRegions()};if(::neighborPage.isInitialized){neighborPage.animate().cancel();neighborPage.setImageDrawable(null)};adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear();bitmap?.recycle();super.onDestroy()}
+    override fun onStop(){saveReading();if(::session.isInitialized&&session.kind=="audio"&&handoffMusic()){if(!isFinishing)finish()}else player?.pause();super.onStop()}
+    override fun onDestroy(){dead=true;++generation;ui.removeCallbacksAndMessages(null);worker.shutdownNow();player?.let{p->audioListener?.let{p.removeListener(it)};PandoraPlaybackService.disarm(this,p);p.release()};audioListener=null;player=null;if(::pageImage.isInitialized){pageImage.animate().cancel();pageImage.setImageDrawable(null);pageImage.closeRegions()};if(::neighborPage.isInitialized){neighborPage.animate().cancel();neighborPage.setImageDrawable(null)};adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear();bitmap?.recycle();super.onDestroy()}
 }

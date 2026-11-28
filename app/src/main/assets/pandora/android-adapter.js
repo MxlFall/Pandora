@@ -1569,9 +1569,9 @@
   let moduleDialogRow=null,metadataBusy=false;
   const metadataAttempts=new Set(),metadataCacheLocal=new Map();
   const moduleOptions={
-    'Música':['Todos','Músicas','Álbum','Artista','Gênero','Outros'],
+    'Música':['Todos','Pastas','Músicas','Álbum','Artista','Gênero','Outros'],
     'Vídeo':['Todos','Pastas','Filmes','Episódios','Curtos','Sem duração'],
-    'Biblioteca':['Todos','PDF','DOCX','E-books','Quadrinhos'],
+    'Biblioteca':['Todos','Pastas','PDF','DOCX','E-books','Quadrinhos'],
     'Aplicativos':['Arquivos','Instalados'],
     'Compactados':['Todos','ZIP','Outros'],
     'Conversor':[]
@@ -1681,16 +1681,22 @@
     t.moduleMode=moduleOptions[t.title]?.includes(p.mode)?p.mode:undefined;
     t.moduleHidden=p.hidden===undefined?Boolean(globalPrefs.hidden):Boolean(p.hidden);
     t.moduleSort=['name','size','date','duration'].includes(p.sort)?p.sort:'name';
-    t.moduleView=['grid','list'].includes(p.view)?p.view:t.title==='Biblioteca'?'grid':'list';
+    t.moduleView=['grid','compact','list'].includes(p.view)?p.view:t.title==='Biblioteca'?'grid':'list';
+    t.moduleSize=['small','medium','large'].includes(p.size)?p.size:'medium';t.moduleNames=p.names!==false;t.moduleRatio=p.ratio==='square'?'square':'original';
     t._modulePrefsLoaded=true;
   }
   function saveModulePrefs(t){
-    modulePrefs[t.title]={mode:moduleMode(t),hidden:!!t.moduleHidden,sort:t.moduleSort,view:t.moduleView};
+    modulePrefs[t.title]={mode:moduleMode(t),hidden:!!t.moduleHidden,sort:t.moduleSort,view:t.moduleView,size:t.moduleSize,names:t.moduleNames,ratio:t.moduleRatio};
     try{localStorage.setItem(modulePrefKey,JSON.stringify(modulePrefs))}catch(_){}
   }
   function moduleMode(t){return t.moduleMode||moduleOptions[t.title]?.[0]||''}
   const moduleCategoryIcons={'Todos':'list','Músicas':'music','Álbum':'album','Artista':'artist','Gênero':'genre','Outros':'file','Pastas':'folder','Filmes':'video','Episódios':'playlist','Curtos':'play','Sem duração':'info','PDF':'text','DOCX':'text','E-books':'books','Quadrinhos':'books','Arquivos':'file','Instalados':'app','ZIP':'archive'};
-  function moduleToggleView(t){t.moduleView=t.moduleView==='grid'?'list':'grid';saveModulePrefs(t);render()}
+  function moduleToggleView(t){
+    const views=[['grid','Grade','grid'],['compact','Compacto','compact'],['list','Lista','list']];
+    modal('Visualização','<div class="module-view-settings"><label>Modo</label><div class="module-choice">'+views.map(([v,l,i])=>'<button class="action secondary" data-module-view-pref="'+v+'" aria-pressed="'+(t.moduleView===v)+'">'+iconLabel(i,l)+'</button>').join('')+'</div><label>Tamanho</label><div class="module-choice">'+[['small','Pequeno'],['medium','Médio'],['large','Grande']].map(([v,l])=>'<button class="action secondary" data-module-size-pref="'+v+'" aria-pressed="'+(t.moduleSize===v)+'">'+iconLabel(v,l)+'</button>').join('')+'</div>'+(t.title==='Biblioteca'?'<label>Capas</label><div class="module-choice">'+[['original','Original','originalratio'],['square','Quadrado','squarecrop']].map(([v,l,i])=>'<button class="action secondary" data-module-ratio-pref="'+v+'" aria-pressed="'+(t.moduleRatio===v)+'">'+iconLabel(i,l)+'</button>').join('')+'</div><label class="archive-check"><input type="checkbox" data-module-names-pref '+(t.moduleNames?'checked':'')+'>Exibir nomes</label>':'')+'<button class="action" data-modal-action="close">Fechar</button></div>');
+    $('modalBody').querySelectorAll('[data-module-view-pref],[data-module-size-pref],[data-module-ratio-pref]').forEach(b=>b.addEventListener('click',()=>{if(current()!==t)return;if(b.dataset.moduleViewPref)t.moduleView=b.dataset.moduleViewPref;if(b.dataset.moduleSizePref)t.moduleSize=b.dataset.moduleSizePref;if(b.dataset.moduleRatioPref)t.moduleRatio=b.dataset.moduleRatioPref;saveModulePrefs(t);render();moduleToggleView(t)}));
+    $('modalBody').querySelector('[data-module-names-pref]')?.addEventListener('change',e=>{t.moduleNames=e.target.checked;saveModulePrefs(t);render()});
+  }
   function moduleSortDialog(t){
     modal('Ordenar','<div class="module-dialog-actions">'+[['name','Nome'],['size','Tamanho'],['date','Modificação'],['duration','Duração']].filter(([v])=>v!=='duration'||['Música','Vídeo'].includes(t.title)).map(([v,label])=>'<button class="action secondary" data-module-sort-value="'+v+'">'+iconLabel(({name:'name',size:'size',date:'date',duration:'info'})[v],esc(label))+'</button>').join('')+'</div>');
   }
@@ -1744,11 +1750,12 @@
   function moduleToolbar(t){
     const options=moduleOptions[t.title]||[];
     return (options.length?'<nav class="module-filters" aria-label="Categorias">'+options.map(o=>'<button data-module-mode="'+esc(o)+'" aria-pressed="'+(moduleMode(t)===o)+'">'+iconLabel(moduleCategoryIcons[o]||'list',esc(o))+'</button>').join('')+'</nav>':'')+
-      moduleSearchHTML(t)+'<div class="module-tools"><button data-module-refresh>'+icon('refresh')+' Atualizar</button>'+((t.title==='Aplicativos'&&moduleMode(t)==='Instalados')?'':'<button data-module-sort>'+icon('sort')+' Ordenar</button><button data-module-hidden aria-pressed="'+Boolean(t.moduleHidden)+'">'+icon('eye')+' Ocultos</button>')+(['Música','Vídeo'].includes(t.title)?'<button data-module-metadata '+(metadataBusy?'disabled':'')+'>'+icon('info')+(metadataBusy?' Analisando…':' Analisar metadados')+'</button>':'')+'<button data-module-view>'+icon(t.moduleView==='grid'?'list':'grid')+' '+(t.moduleView==='grid'?'Lista':'Grade')+'</button></div>';
+      moduleSearchHTML(t)+'<div class="module-tools"><button data-module-refresh>'+icon('refresh')+' Atualizar</button>'+((t.title==='Aplicativos'&&moduleMode(t)==='Instalados')?'':'<button data-module-sort>'+icon('sort')+' Ordenar</button><button data-module-hidden aria-pressed="'+Boolean(t.moduleHidden)+'">'+icon('eye')+' Ocultos</button>')+(['Música','Vídeo'].includes(t.title)?'<button data-module-metadata '+(metadataBusy?'disabled':'')+'>'+icon('info')+(metadataBusy?' Analisando…':' Analisar metadados')+'</button>':'')+'<button data-module-view>'+icon('eye')+' Visualização'+'</button></div>';
   }
   function moduleIcon(r){
     if(r.kind==='app')return appIconHTML(r.thumb);
     if(r.kind==='video'&&r.thumb)return '<span class="module-thumb file-media-thumb"><img loading="lazy" decoding="async" src="'+esc(r.thumb)+'" alt="">'+thumbnailTypeBadge('video',r.name)+'</span>';
+    if(r.kind==='book'&&r.thumb)return '<span class="module-thumb file-media-thumb"><img loading="lazy" decoding="async" src="'+esc(r.thumb)+'" alt="">'+thumbnailTypeBadge('doc',r.name)+'</span>';
     return '<span class="module-thumb">'+icon(r.kind==='audio'?'music':r.kind==='book'?'books':r.kind==='archive'?'archive':r.kind==='app'?'app':'image')+'</span>';
   }
   function moduleRow(r,t){
@@ -1763,7 +1770,7 @@
   window.PandoraModuleHTML=function(t){
     const mode=moduleMode(t);
     if(t.title==='Conversor'&&!t.conversion)return '<div class="module-page"><h2>Conversores disponíveis</h2><p class="module-note">A cópia será salva em Documents/Pandora/Cópia de Conversão. O original será mantido.</p><div class="conversion-list">'+conversions.map(c=>'<button data-module-conversion="'+c.id+'"><span class="conversion-icon">'+icon('convert')+'</span><span><strong>'+esc(c.from)+' → '+esc(c.to)+'</strong><small>'+esc(c.note)+' · '+moduleRows.filter(r=>r.kind==='convert'&&c.ext.includes(r.ext)&&(t.showModuleExcluded||!hiddenInModule('convert',r.path))&&(t.moduleHidden||!r.path.some(s=>s.startsWith('.')))).length+' arquivo(s)'+(moduleState==='loading'?' · Buscando…':'')+'</small></span>'+icon('chevron')+'</button>').join('')+'</div></div>';
-    let html='<div class="module-page">'+(t.conversion?'<button class="module-back" data-module-back>'+icon('back')+' Conversores</button><h2>'+esc(conversions.find(c=>c.id===t.conversion)?.from||'')+' → '+esc(conversions.find(c=>c.id===t.conversion)?.to||'')+'</h2>':'')+moduleToolbar(t);
+    let html='<div class="module-page module-size-'+t.moduleSize+' module-view-'+t.moduleView+' module-ratio-'+t.moduleRatio+(t.moduleNames?'':' module-no-names')+'">'+(t.conversion?'<button class="module-back" data-module-back>'+icon('back')+' Conversores</button><h2>'+esc(conversions.find(c=>c.id===t.conversion)?.from||'')+' → '+esc(conversions.find(c=>c.id===t.conversion)?.to||'')+'</h2>':'')+moduleToolbar(t);
     if(t.title==='Aplicativos'&&mode==='Instalados'){
       const q=String(t.moduleSearch||'').toLowerCase(),rows=appRows.filter(r=>[r.name,r.package].some(x=>String(x).toLowerCase().includes(q)));
       html+='<p class="module-note">Aplicativos instalados disponíveis neste perfil do Android.</p>';

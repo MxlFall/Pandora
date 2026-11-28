@@ -100,7 +100,19 @@ class PandoraMediaActivity:ComponentActivity(){
     private var videoDeepZoom=false
     private var autoStart=false
     private var repeatVideo=false
-    private var autoRotateVideo=false
+    private var autoRotateVideo=true
+    private var backgroundVideo=false
+    private var videoThumbs=false
+    private var horizontalSeek=false
+    private var horizontalBase=0L
+    private var horizontalTarget=0L
+    private var pageZone=false
+    private var videoListener:Player.Listener?=null
+    private lateinit var lockButton:Button
+    private lateinit var playbackMenuButton:Button
+    private lateinit var fitButton:Button
+    private lateinit var thumbsButton:Button
+    private lateinit var backgroundButton:Button
     private var advancePlayback=false
     private var videoAngle=0f
     private var stopAt=0L
@@ -216,7 +228,10 @@ class PandoraMediaActivity:ComponentActivity(){
         videoDeepZoom=playbackPrefs.getBoolean("videoDeepZoom",false)
         autoStart=playbackPrefs.getBoolean("autoStart",false)
         repeatVideo=playbackPrefs.getBoolean("repeatVideo",false)&&!autoNext
-        autoRotateVideo=playbackPrefs.getBoolean("autoRotateVideo",false)
+        autoRotateVideo=playbackPrefs.getBoolean("autoRotateVideo",true)
+        backgroundVideo=playbackPrefs.getBoolean("backgroundVideo",false)
+        videoThumbs=playbackPrefs.getBoolean("videoThumbs",false)
+        videoFit=playbackPrefs.getInt("videoFit",androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT)
         pixelZoom=playbackPrefs.getBoolean("pixelZoom",false)
         volumeControlStream=android.media.AudioManager.STREAM_MUSIC
         val value=PandoraMediaSessions.take(intent.getStringExtra("session").orEmpty())
@@ -242,7 +257,7 @@ class PandoraMediaActivity:ComponentActivity(){
         loadingPreview=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_CENTER;setBackgroundColor(Color.BLACK);visibility=View.GONE}
         stage.addView(loadingPreview,FrameLayout.LayoutParams(-1,-1))
         val videoTouch=View(this).apply{
-            contentDescription="Vídeo; pinça para ampliar, toque para controles, toque duplo lateral para buscar"
+            contentDescription="Vídeo; toque duplo lateral: 10 segundos; deslize centro: tempo; faixas superior/inferior: trocar mídia; laterais verticais: brilho e volume; pinça: zoom"
             isClickable=true
         }
         val videoScale=ScaleGestureDetector(this,object:ScaleGestureDetector.SimpleOnScaleGestureListener(){
@@ -322,6 +337,7 @@ class PandoraMediaActivity:ComponentActivity(){
         orientationButton=iconButton(R.drawable.mv_rotate,"Girar mídia"){showRotation()}
         header.addView(orientationButton,LinearLayout.LayoutParams(dp(44),dp(48)))
         info=iconButton(R.drawable.mv_info,"Propriedades"){showInfo()};header.addView(info,LinearLayout.LayoutParams(dp(44),dp(48)))
+        lockButton=iconButton(R.drawable.mv_lock,"Bloquear controles"){setLocked(true)};lockButton.visibility=View.GONE;header.addView(lockButton,LinearLayout.LayoutParams(dp(40),dp(48)))
         menu=iconButton(R.drawable.mv_more,"Mais opções"){showMenu()};header.addView(menu,LinearLayout.LayoutParams(dp(44),dp(48)))
         stage.addView(header,FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
         controls=row(false).apply{setBackgroundColor(Color.TRANSPARENT)}
@@ -353,11 +369,11 @@ class PandoraMediaActivity:ComponentActivity(){
         rewind=iconButton(R.drawable.mv_rewind,"Retroceder 10 segundos"){seekBy(-10000)}
         play=iconButton(R.drawable.mv_play,"Reproduzir ou pausar"){togglePlayback()}
         forward=iconButton(R.drawable.mv_forward,"Avançar 10 segundos"){seekBy(10000)}
-        playback.addView(iconButton(R.drawable.mv_window,"Janela pequena"){enterPip()},LinearLayout.LayoutParams(0,dp(44),1f))
-        playback.addView(rewind,LinearLayout.LayoutParams(0,dp(44),1f))
-        playback.addView(play,LinearLayout.LayoutParams(0,dp(44),1f))
-        playback.addView(forward,LinearLayout.LayoutParams(0,dp(44),1f))
-        playback.addView(iconButton(R.drawable.mv_image,"Captura de quadro"){captureFrame()},LinearLayout.LayoutParams(0,dp(44),1f))
+        fitButton=iconButton(R.drawable.mv_fullscreen,"Redimensionar vídeo"){showVideoFit()}
+        playbackMenuButton=iconButton(R.drawable.mv_playback_settings,"Velocidade e qualidade"){showPlaybackOptions()}
+        thumbsButton=iconButton(R.drawable.mv_thumbnails,"Mostrar ou ocultar miniaturas"){videoThumbs=!videoThumbs;playbackPrefs.edit().putBoolean("videoThumbs",videoThumbs).apply();updateVideoControls()}
+        backgroundButton=iconButton(R.drawable.mv_audio_background,"Sair e continuar ouvindo"){continueAudio()}
+        listOf(fitButton,playbackMenuButton,play,thumbsButton,backgroundButton).forEach{playback.addView(it,LinearLayout.LayoutParams(0,dp(44),1f))}
         transport.addView(playback);controls.addView(transport)
         footer=row(true).apply{setPadding(dp(5),0,dp(5),0)}
         prev=iconButton(R.drawable.mv_previous,"Mídia anterior"){move(-1)}
@@ -395,13 +411,14 @@ class PandoraMediaActivity:ComponentActivity(){
         stage.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
         unlock=iconButton(R.drawable.mv_lock,"Desbloquear controles"){setLocked(false)}
         unlock.visibility=View.GONE
-        stage.addView(unlock,FrameLayout.LayoutParams(dp(52),dp(52),Gravity.CENTER))
+        stage.addView(unlock,FrameLayout.LayoutParams(dp(44),dp(44),Gravity.TOP or Gravity.END))
         setContentView(stage)
         stage.setOnApplyWindowInsetsListener{_,insets->
             val i=WindowInsetsCompat.toWindowInsetsCompat(insets,stage)
                 .getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             header.setPadding(dp(4)+i.left,i.top,dp(4)+i.right,0)
             controls.setPadding(i.left,0,i.right,i.bottom)
+            (unlock.layoutParams as FrameLayout.LayoutParams).apply{topMargin=i.top;rightMargin=i.right+dp(4);unlock.layoutParams=this}
             insets
         }
         stage.requestApplyInsets()
@@ -421,14 +438,18 @@ class PandoraMediaActivity:ComponentActivity(){
         count.text=(index+1).toString()+" de "+paths.size
         prev.isEnabled=!busy&&index>0;next.isEnabled=!busy&&index<paths.lastIndex
         queue.isEnabled=!busy;trash.isEnabled=!busy&&file!=null&&!inTrash()
-        trash.visibility=if(inTrash())View.GONE else View.VISIBLE
+        val targetVideo=paths.getOrNull(index)?.let{isVideoPath(it)}==true
+        trash.visibility=if(inTrash()||targetVideo)View.GONE else View.VISIBLE
+        orientationButton.visibility=if(targetVideo)View.GONE else View.VISIBLE
+        lockButton.visibility=if(targetVideo)View.VISIBLE else View.GONE
+        updateVideoControls()
         info.isEnabled=!busy&&file!=null;menu.isEnabled=!busy
         listOf(prev,next,queue,trash,info,menu).forEach{it.alpha=if(it.isEnabled)1f else .4f}
     }
     private fun releasePlayer(){
         ui.removeCallbacks(autoHide);pendingSeek=null;draggingSeek=false
         savePosition()
-        video.player=null;player?.release();player=null;videoAngle=0f;resetVideoZoom()
+        video.player=null;player?.let{p->videoListener?.let{p.removeListener(it)};PandoraPlaybackService.disarm(this,p);p.release()};videoListener=null;player=null;videoAngle=0f;resetVideoZoom()
     }
     private fun clearImage(){
         val old=image.drawable
@@ -535,10 +556,13 @@ class PandoraMediaActivity:ComponentActivity(){
         video.visibility=View.VISIBLE;video.resizeMode=videoFit
         stage.findViewWithTag<View>("videoTouch")?.visibility=View.VISIBLE;transport.visibility=View.VISIBLE;setStatus("")
         try{
-            val p=ExoPlayer.Builder(this).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build()
+            PandoraPlaybackService.stopExisting(this)
+            val p=ExoPlayer.Builder(applicationContext).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build()
+            p.setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true)
+            p.setHandleAudioBecomingNoisy(true)
             p.setSeekParameters(androidx.media3.exoplayer.SeekParameters.EXACT)
             player=p;video.player=p
-            p.addListener(object:Player.Listener{
+            val listener=object:Player.Listener{
                 override fun onPlayerError(error:PlaybackException){
                     if(player!==p)return
                     loadingPreview.visibility=View.GONE;loadingPreview.setImageDrawable(null)
@@ -559,16 +583,18 @@ class PandoraMediaActivity:ComponentActivity(){
                     updateTransport()
                 }
                 override fun onRenderedFirstFrame(){if(player===p){loadingPreview.visibility=View.GONE;loadingPreview.setImageDrawable(null)}}
-                override fun onIsPlayingChanged(isPlaying:Boolean){if(player===p){updateTransport();scheduleHide()}}
+                override fun onIsPlayingChanged(isPlaying:Boolean){if(player===p){if(isPlaying&&backgroundVideo&&!inTrash())PandoraPlaybackService.arm(this@PandoraMediaActivity,p,"video");updateTransport();scheduleHide()}}
                 override fun onVideoSizeChanged(videoSize:androidx.media3.common.VideoSize){if(player===p)applyVideoZoom()}
                 override fun onPositionDiscontinuity(oldPosition:Player.PositionInfo,newPosition:Player.PositionInfo,reason:Int){
                     if(player===p){if(reason!=Player.DISCONTINUITY_REASON_SEEK)pendingSeek=null;updateTransport()}
                 }
-            })
+            }
+            videoListener=listener;p.addListener(listener)
             val resume=if(rememberPosition)playbackPrefs.getLong(positionKey(f),0L)else 0L
             p.setMediaItem(videoItem(f),resume.coerceAtLeast(0L))
             p.repeatMode=if(repeatVideo&&!autoNext)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             p.prepare();p.playWhenReady=autoStart||advancePlayback;advancePlayback=false;updateTransport()
+            if(backgroundVideo&&!inTrash())PandoraPlaybackService.arm(this,p,"video")
         }catch(e:Exception){loadingPreview.visibility=View.GONE;releasePlayer();setStatus(e.message?:"Reprodução indisponível.",true)}
     }
     private fun themeImageColor()=if(lightTheme)0xffe9dfd1.toInt() else 0xffb59a76.toInt()
@@ -738,7 +764,7 @@ class PandoraMediaActivity:ComponentActivity(){
         }
     }
     private fun videoItem(f:File):MediaItem{
-        val builder=MediaItem.Builder().setUri(Uri.fromFile(f))
+        val builder=MediaItem.Builder().setUri(Uri.fromFile(f)).setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(f.nameWithoutExtension).build())
         val uri=subtitleUri
         val mime=uri?.let{subtitleMime(it)}
         if(uri!=null&&mime!=null)builder.setSubtitleConfigurations(listOf(
@@ -1000,7 +1026,7 @@ class PandoraMediaActivity:ComponentActivity(){
             androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
             androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL)
         choose("Enquadramento do vídeo",names.toList(),modes.indexOfFirst{it==videoFit}){i->
-            videoFit=modes[i];video.resizeMode=videoFit;resetVideoZoom()
+            videoFit=modes[i];playbackPrefs.edit().putInt("videoFit",videoFit).apply();video.resizeMode=videoFit;resetVideoZoom()
         }
     }
     private fun time(ms:Long):String{
@@ -1068,9 +1094,17 @@ class PandoraMediaActivity:ComponentActivity(){
         if(keys.size>199)keys.take(keys.size-199).forEach{edit.remove(it)}
         edit.apply()
     }
+    private fun updateVideoControls(){
+        if(!::thumbScroll.isInitialized)return
+        val movie=paths.getOrNull(index)?.let{isVideoPath(it)}==true
+        footer.visibility=if(!movie||videoThumbs)View.VISIBLE else View.GONE
+        if(::thumbsButton.isInitialized){thumbsButton.alpha=if(videoThumbs)1f else .65f;thumbsButton.contentDescription=if(videoThumbs)"Ocultar miniaturas" else "Mostrar miniaturas"}
+        if(::backgroundButton.isInitialized){backgroundButton.isEnabled=!inTrash();backgroundButton.alpha=if(inTrash()).4f else 1f}
+    }
     private fun setLocked(value:Boolean){
         locked=value
         unlock.visibility=if(value&&!pip)View.VISIBLE else View.GONE
+        feedback.visibility=View.GONE
         if(value)setChrome(false)else setChrome(true)
     }
     private fun beginVertical(x:Float){
@@ -1341,8 +1375,13 @@ class PandoraMediaActivity:ComponentActivity(){
             check(improvements,"Habilitar rotação automática",autoRotateVideo){autoRotateVideo=it;persistPlayback();requestedOrientation=if(it)ActivityInfo.SCREEN_ORIENTATION_SENSOR else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED}
             check(improvements,"Habilitar Zoom aprofundado",videoDeepZoom){videoDeepZoom=it;if(!it)resetVideoZoom();persistPlayback()}
             val controls=group(improvements,"Controles de reprodução")
-            item(controls,"Velocidade",R.drawable.mv_play){showSpeed()}
-            item(controls,"Enquadramento",R.drawable.mv_fullscreen){showVideoFit()}
+            item(controls,"Velocidade e qualidade",R.drawable.mv_playback_settings){showPlaybackOptions()}
+            item(controls,"Redimensionar vídeo",R.drawable.mv_fullscreen){showVideoFit()}
+            item(controls,"Janela pequena",R.drawable.mv_window){enterPip()}
+            item(controls,"Capturar quadro",R.drawable.mv_image){captureFrame()}
+            item(controls,"Lista de mídias",R.drawable.mv_list){showQueue()}
+            check(improvements,"Mostrar miniaturas",videoThumbs){videoThumbs=it;playbackPrefs.edit().putBoolean("videoThumbs",it).apply();updateVideoControls()}
+            check(improvements,"Reproduzir em segundo plano",backgroundVideo){setBackgroundVideo(it)}
             item(controls,"Legendas internas"){showTracks(C.TRACK_TYPE_TEXT)}
             item(controls,"Adicionar legenda externa"){subtitlePicker.launch(arrayOf("*/*"))}
             item(controls,"Faixas de áudio"){showTracks(C.TRACK_TYPE_AUDIO)}
@@ -1369,6 +1408,54 @@ class PandoraMediaActivity:ComponentActivity(){
         val future=group(panel,"Futuramente")
         future.addView(label(if(isVideo)"Equalizador" else "Imprimir · Definir como papel de parede",12f).apply{setTextColor(fg);setPadding(dp(8),dp(8),dp(8),dp(8))})
         popup.showAsDropDown(menu,0,0,Gravity.END)
+    }
+    private fun showPlaybackOptions(){
+        val p=player?:return
+        val resolution=p.videoSize.let{if(it.height>0)"${it.width} × ${it.height}" else "Original"}
+        val popup=PopupMenu(this,playbackMenuButton)
+        popup.menu.add("Velocidade · "+p.playbackParameters.speed+"×").setOnMenuItemClickListener{showSpeed();true}
+        popup.menu.add("Qualidade · "+resolution).setOnMenuItemClickListener{showQuality();true}
+        ui.removeCallbacks(autoHide);popup.setOnDismissListener{scheduleHide()};popup.show()
+    }
+    private fun showQuality(){
+        val p=player?:return
+        val options=mutableListOf<Pair<androidx.media3.common.Tracks.Group,Int>>()
+        val names=mutableListOf("Automática / original")
+        var selected=0
+        for(group in p.currentTracks.groups.filter{it.type==C.TRACK_TYPE_VIDEO})for(i in 0 until group.length){
+            if(!group.isTrackSupported(i))continue
+            val f=group.getTrackFormat(i)
+            options.add(group to i)
+            names.add(listOfNotNull(if(f.height>0)"${f.width} × ${f.height}"else null,if(f.bitrate>0)"${f.bitrate/1000} kbps"else null,f.label).joinToString(" · ").ifBlank{"Faixa "+options.size})
+            if(group.isTrackSelected(i))selected=names.lastIndex
+        }
+        if(options.size<=1){AlertDialog.Builder(this).setTitle("Qualidade do vídeo").setMessage("Arquivo local: "+(names.getOrNull(1)?:"resolução original")+". Não há outras qualidades disponíveis neste arquivo.").setPositiveButton("OK",null).show();return}
+        choose("Qualidade do vídeo",names,selected){i->
+            if(player!==p)return@choose
+            val b=p.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).setTrackTypeDisabled(C.TRACK_TYPE_VIDEO,false)
+            if(i>0){val (group,track)=options[i-1];b.addOverride(TrackSelectionOverride(group.mediaTrackGroup,listOf(track)))}
+            p.trackSelectionParameters=b.build()
+        }
+    }
+    private fun setBackgroundVideo(value:Boolean){
+        backgroundVideo=value;playbackPrefs.edit().putBoolean("backgroundVideo",value).apply()
+        player?.let{p->if(value&&!inTrash()){if(!PandoraPlaybackService.arm(this,p,"video"))Toast.makeText(this,"Segundo plano indisponível.",Toast.LENGTH_SHORT).show()}else PandoraPlaybackService.disarm(this,p)}
+    }
+    private fun continueAudio(){
+        val p=player?:return
+        if(inTrash()){Toast.makeText(this,"Abra um vídeo fora da lixeira ou compactado.",Toast.LENGTH_SHORT).show();return}
+        if(p.playbackState==Player.STATE_ENDED)p.seekTo(0)
+        setBackgroundVideo(true);p.play()
+        // Allow the foreground service to initialize before leaving the visible activity.
+        ui.postDelayed({if(!dead&&player===p){if(handoffVideo())finish()else Toast.makeText(this,"Segundo plano ainda indisponível. Tente novamente.",Toast.LENGTH_SHORT).show()}},450)
+    }
+    private fun handoffVideo():Boolean{
+        val p=player?:return false
+        if(!backgroundVideo||inTrash()||!p.playWhenReady)return false
+        savePosition()
+        if(!PandoraPlaybackService.handoff(p))return false
+        video.player=null;videoListener?.let{p.removeListener(it)};videoListener=null;player=null
+        return true
     }
     private fun showSpeed(){
         val p=player?:return
@@ -1411,7 +1498,10 @@ class PandoraMediaActivity:ComponentActivity(){
             when(e.actionMasked){
                 MotionEvent.ACTION_DOWN->{
                     startX=e.rawX;startY=e.rawY
-                    pageDragging=false;verticalGesture=false
+                    pageDragging=false;verticalGesture=false;horizontalSeek=false
+                    val loc=IntArray(2);stage.getLocationOnScreen(loc)
+                    val relY=(startY-loc[1])/stage.height.coerceAtLeast(1)
+                    pageZone=relY<.20f||relY>.80f
                     if(contains(header,startX,startY)||contains(controls,startX,startY))ui.removeCallbacks(autoHide)
                     // Only a touch that begins on the actual media can turn pages.
                     // Controls, sliders, error actions and pinch gestures never do.
@@ -1420,13 +1510,24 @@ class PandoraMediaActivity:ComponentActivity(){
                 }
                 MotionEvent.ACTION_MOVE->{
                     val x=e.rawX-startX;val y=e.rawY-startY
-                    if(isVideo&&swipe&&!pageDragging&&!verticalGesture&&abs(y)>dp(18)&&abs(y)>abs(x)*1.4f){
+                    if(isVideo&&swipe&&!pageDragging&&!verticalGesture&&!horizontalSeek&&abs(y)>dp(18)&&abs(y)>abs(x)*1.4f&&(startX<stage.width*.30f||startX>stage.width*.70f)){
                         val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL
                         super.dispatchTouchEvent(cancel);cancel.recycle()
                         beginVertical(startX)
                     }
                     if(verticalGesture){adjustVertical(y);return true}
-                    if(swipe&&(pageDragging||abs(x)>dp(12)&&abs(x)>abs(y)*1.4f)){
+                    if(isVideo&&swipe&&!pageDragging&&!pageZone&&(horizontalSeek||abs(x)>dp(12)&&abs(x)>abs(y)*1.4f)){
+                        val p=player
+                        if(p!=null&&p.duration>0&&p.isCurrentMediaItemSeekable){
+                            if(!horizontalSeek){val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle();horizontalSeek=true;horizontalBase=p.currentPosition;ui.removeCallbacks(autoHide)}
+                            horizontalTarget=(horizontalBase+(x/stage.width.coerceAtLeast(1)*p.duration.coerceAtMost(120000L)).toLong()).coerceIn(0,p.duration)
+                            val delta=(horizontalTarget-horizontalBase)/1000
+                            feedback.text=time(horizontalTarget)+" / "+time(p.duration)+"  ("+(if(delta>=0)"+" else "")+delta+" s)";feedback.visibility=View.VISIBLE;ui.removeCallbacks(clearFeedback)
+                            return true
+                        }
+                        return true
+                    }
+                    if(swipe&&(!isVideo||pageZone)&&(pageDragging||abs(x)>dp(12)&&abs(x)>abs(y)*1.4f)){
                         if(!pageDragging){
                             val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL
                             super.dispatchTouchEvent(cancel);cancel.recycle()
@@ -1436,11 +1537,13 @@ class PandoraMediaActivity:ComponentActivity(){
                 }
                 MotionEvent.ACTION_POINTER_DOWN,MotionEvent.ACTION_CANCEL->{
                     swipe=false
-                    if(verticalGesture){verticalGesture=false;return true}
+                    if(horizontalSeek){horizontalSeek=false;feedback.visibility=View.GONE;scheduleHide();return true}
+                    if(verticalGesture){verticalGesture=false;feedback.visibility=View.GONE;return true}
                     if(pageDragging){resetPageDrag();return true}
                 }
                 MotionEvent.ACTION_UP->{
-                    if(verticalGesture){verticalGesture=false;swipe=false;scheduleHide();return true}
+                    if(horizontalSeek){horizontalSeek=false;swipe=false;seekTo(horizontalTarget);feedback.visibility=View.GONE;scheduleHide();return true}
+                    if(verticalGesture){verticalGesture=false;swipe=false;feedback.visibility=View.GONE;scheduleHide();return true}
                     if(pageDragging){
                         val dx=e.rawX-startX
                         val commit=abs(dx)>max(dp(56).toFloat(),stage.width*.17f)&&index+pageDelta in paths.indices
@@ -1461,7 +1564,10 @@ class PandoraMediaActivity:ComponentActivity(){
     }
     override fun onStop(){
         savePosition()
-        if(!isInPictureInPictureMode){resumeVideo=player?.playWhenReady==true;player?.pause();if(::image.isInitialized)(image.drawable as? Animatable)?.stop()}
+        if(!isInPictureInPictureMode){
+            if(isVideo&&handoffVideo()){if(!isFinishing)finish()}
+            else{resumeVideo=player?.playWhenReady==true;player?.pause();if(::image.isInitialized)(image.drawable as? Animatable)?.stop()}
+        }
         super.onStop()
     }
     override fun onStart(){
