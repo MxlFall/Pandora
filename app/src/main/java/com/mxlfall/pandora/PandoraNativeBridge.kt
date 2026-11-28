@@ -353,7 +353,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         JSONObject().put("ok", true).put("message", message).toString()
 
     private fun failureJson(t: Throwable): String {
-        val result=JSONObject().put("ok",false).put("message",t.message?:"Operação não permitida.")
+        val result=JSONObject().put("ok",false).put("message",PandoraStorageErrors.describe(t))
         if(t is PandoraSafRequired){
             val path=relativeStoragePath(t.folder)
             if(path!=null)result.put("safRequired",path)
@@ -848,7 +848,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val report = saf.transfer(sources,destination,move)
                 JSONObject().put("ok", report.errors.isEmpty())
                     .put("completed", report.completed)
-                    .put("message", report.summary()).toString()
+                    .put("message", report.summary()).put("errors",JSONArray(report.errors)).toString()
             }
             "documentViewer" -> {
                 val requested = request.getJSONArray("path")
@@ -943,7 +943,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val report=trash.moveToTrash(sources,if(viaSaf){file:File->saf.delete(file)}else null)
                 JSONObject().put("ok", report.failures.isEmpty())
                     .put("completed", report.succeeded)
-                    .put("message", report.summary("movido(s) para a lixeira")).toString()
+                    .put("message", report.summary("movido(s) para a lixeira")).put("errors",JSONArray(report.errors)).toString()
             }
             "eraseBatch" -> {
                 val ids=request.getJSONArray("ids")

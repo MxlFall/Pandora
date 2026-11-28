@@ -186,28 +186,23 @@ function saveViewOnly(){try{localStorage.setItem(viewOnlyStorageKey,JSON.stringi
 let viewOnlyContext=null;
 function viewOnlyDialog(){
  const t=current();if(t.kind!=='folder'||isTrash(t))return;
- const path=pathKey(t.path),activeRule=viewOnlyRules[path],items=itemList(t,true);
- const categories={image:['image','Imagens'],video:['video','Vídeos'],audio:['music','Áudios'],doc:['text','Documentos'],app:['app','Aplicativos'],archive:['archive','Compactados'],file:['file','Outros']};
- const groups=new Map();
- for(const f of items){if(f.type==='folder')continue;const k=categories[f.type]?f.type:'file';if(!groups.has(k))groups.set(k,[]);groups.get(k).push(f)}
- const chosen=new Set(activeRule?.extensions||[]);
+ const path=pathKey(t.path),rule=viewOnlyRules[path],groups=groupExtensions(itemList(t,true));
+ extensionContext={id:t.id,path:[...t.path],groups,viewOnly:true};
  viewOnlyContext={tab:t.id,path};
- const sections=[...groups].map(([type,files])=>{
-   const [symbol,label]=categories[type],exts=groupExtensions(files);
-   return '<details class="view-only-group"><summary>'+iconLabel(symbol,label)+'<small>'+files.length+'</small></summary><div class="view-only-choices">'+exts.map(g=>'<label class="extension-choice"><input type="checkbox" data-view-only-ext value="'+esc(g.ext)+'" '+(chosen.has(g.ext)?'checked':'')+'><span>'+esc(g.ext?'.'+g.ext:'Sem extensão')+'</span><small>'+g.names.length+'</small></label>').join('')+'</div></details>';
- }).join('');
- modal('Visualizar Apenas','<div class="extension-form"><p class="note">Escolha as extensões visíveis nesta pasta. Os arquivos não serão alterados.</p><label class="extension-choice"><input id="viewOnlyFolders" type="checkbox" '+((activeRule?activeRule.folders:true)?'checked':'')+'>'+iconLabel('folder','Pastas')+'</label><div class="extension-options view-only-options">'+(sections||'<p class="empty-message">Nenhum arquivo nesta pasta.</p>')+'</div><button class="action secondary" data-view-only-reset>'+iconLabel('list','Mostrar todos')+'</button><div class="dialog-actions"><button class="action secondary" data-modal-action="close">'+iconLabel('close','Cancelar')+'</button><button class="action" data-view-only-apply>'+iconLabel('check','Aplicar')+'</button></div></div>');
+ const chosen=new Set(rule?.extensions||[]);
+ const options=groups.map((g,i)=>'<label class="extension-choice"><input type="checkbox" data-extension-index="'+i+'" '+(chosen.has(g.ext)?'checked':'')+'><span>'+esc(g.ext?'.'+g.ext:'Sem extensão')+'</span><small>'+g.names.length+' '+(g.names.length===1?'arquivo':'arquivos')+'</small></label>').join('');
+ modal('Visualizar Apenas','<div class="extension-form"><div class="extension-options">'+(options||'<p class="empty-message">Nenhum arquivo nesta pasta.</p>')+'</div><div class="extension-summary" id="extensionSummary">0 arquivos visíveis</div><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-confirm-extension>OK</button></div>'+(rule?'<button class="action secondary" data-view-only-reset>'+iconLabel('list','Mostrar todos')+'</button>':'')+'</div>');
+ updateExtensionCount();
 }
 function applyViewOnly(reset=false){
  const t=current(),c=viewOnlyContext;if(!c||c.tab!==t.id||c.path!==pathKey(t.path))return;
  if(reset)delete viewOnlyRules[c.path];
  else{
-   const extensions=[...new Set([...$('modalBody').querySelectorAll('[data-view-only-ext]:checked')].map(x=>x.value))];
-   const folders=Boolean($('viewOnlyFolders')?.checked);
-   if(!extensions.length&&!folders){toast('Marque ao menos uma extensão ou Pastas.');return}
-   viewOnlyRules[c.path]={extensions,folders};
+   const extensions=chosenExtensions();
+   if(!extensions.length)return;
+   viewOnlyRules[c.path]={extensions,folders:true};
  }
- saveViewOnly();t.selected.clear();selectionMode=false;viewOnlyContext=null;closeModal();render();
+ saveViewOnly();t.selected.clear();selectionMode=false;viewOnlyContext=null;extensionContext=null;closeModal();render();
 }
 function itemList(t,ignoreViewOnly=false){
  const p=prefs(t);
@@ -994,10 +989,11 @@ function chosenExtensions(){
 }
 function updateExtensionCount(){
  const choices=new Set(chosenExtensions()),count=extensionContext.groups.filter(g=>choices.has(g.ext)).reduce((n,g)=>n+g.names.length,0);
- $('extensionSummary').textContent=count+' '+(count===1?'arquivo selecionado':'arquivos selecionados');
+ $('extensionSummary').textContent=count+' '+(extensionContext.viewOnly?(count===1?'arquivo visível':'arquivos visíveis'):(count===1?'arquivo selecionado':'arquivos selecionados'));
  $('modalBody').querySelector('[data-confirm-extension]').disabled=!count
 }
 function applyExtensionSelection(){
+ if(extensionContext?.viewOnly){applyViewOnly();return}
  const t=current();if(!extensionContext||t.id!==extensionContext.id||pathKey(t.path)!==pathKey(extensionContext.path))return;
  const choices=new Set(chosenExtensions());if(!choices.size)return;
  const names=itemList(t).filter(f=>f.type!=='folder'&&choices.has(fileExtension(f.name))).map(f=>f.name);

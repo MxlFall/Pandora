@@ -230,6 +230,7 @@ internal class PandoraSafStorage(private val context:Context,private val removab
                 require(source.parentFile?.canonicalPath!=destination.canonicalPath){"Origem e destino coincidem."}
                 require(!source.isDirectory||!PandoraSafPaths.covers(source,destination)){"Não é permitido copiar uma pasta para dentro dela mesma."}
                 if(parent!=null){
+                    if(source.isFile)PandoraStorageErrors.requireSpace(destination,source.length())
                     val name=targetName(source,parent)?:error("Nome existente; item ignorado.")
                     PandoraFileTasks.locks.withPaths(listOf(File(destination,name).canonicalPath)){
                         copyUnique(source,parent,name)
@@ -246,7 +247,7 @@ internal class PandoraSafStorage(private val context:Context,private val removab
                     require(deleted){"Cópia verificada; origem não removida. Nenhuma cópia foi descartada."}
                 }
                 complete++
-            }catch(e:Exception){errors.add(source.name+": "+(e.message?:"Falha na transferência."))}
+            }catch(e:Exception){errors.add(source.name+": "+PandoraStorageErrors.describe(e))}
             finally{PandoraOperation.next()}
         }
         if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; itens concluídos foram mantidos.")

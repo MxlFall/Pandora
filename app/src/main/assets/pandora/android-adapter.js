@@ -168,6 +168,24 @@
     if(!progressJobs.size){clearInterval(progressTimer);progressTimer=null;operationOverlay.hidden=true;opBadge.hidden=true;op('.op-conflict').hidden=true}
     else pollOperation();
   }
+  const mutationCommands=new Set(['create','rename','transfer','trash','archiveCreate','archiveExtract','restore','erase','eraseBatch','moduleConvert','moduleExtract']);
+  let operationErrors=[];
+  function operationError(command,response){
+    if(response.ok||!mutationCommands.has(command)||response.safRequired)return;
+    const entries=Array.isArray(response.errors)&&response.errors.length?response.errors:[response.message||'O Android não informou a causa da falha.'];
+    operationErrors.push({command,completed:Number(response.completed||0),entries});
+    if(operationErrors.length>30)operationErrors.shift();
+    showOperationErrors();
+  }
+  function showOperationErrors(){
+    if(!operationErrors.length)return;
+    const currentError=operationErrors[0];
+    modal('Falha na operação','<div class="operation-error-details"><p>'+esc(progressActions[currentError.command]||({'create':'Criar','rename':'Renomear'})[currentError.command]||'Operação')+' · '+currentError.completed+' concluído(s)</p>'+currentError.entries.map(s=>'<div class="operation-error-entry">'+esc(String(s))+'</div>').join('')+'</div><button class="action" data-operation-error-ok>'+iconLabel('check','OK')+'</button>');
+  }
+  $('modal').addEventListener('click',e=>{
+    if(!e.target.closest('[data-operation-error-ok]'))return;
+    e.preventDefault();e.stopImmediatePropagation();operationErrors.shift();closeModal();if(operationErrors.length)showOperationErrors();
+  },true);
   function perform(command, payload, onDone) {
     const heavy=Boolean(progressActions[command]);
     if(heavy&&progressJobs.size>=3){toast('Limite de 3 operações em andamento.');return false}
@@ -186,6 +204,7 @@
         moduleDirty=true;if(current()?.kind==='module')requestModuleIndex(true);
       }
       if(Array.isArray(response.safRequired))android.requestSaf(JSON.stringify(response.safRequired));
+      else operationError(command,response);
     });
     try {
       android.submit(id, command, JSON.stringify(payload));
@@ -216,7 +235,7 @@
           dirCache.clear();metadataCache.clear();galleryCache.clear();moduleDirty=true;
           if(current()?.kind==='gallery')requestMediaIndex(true);
           if(current()?.kind==='module')requestModuleIndex(true);
-          render();toast(done.response?.message||'Operação finalizada.');
+          render();toast(done.response?.message||'Operação finalizada.');operationError(done.command,done.response||{});
         }
       }
     }catch(e){console.warn('Falha ao recuperar tarefas',e)}
@@ -564,7 +583,7 @@
   const documentAudioExtensions=new Set('mp3 wav flac ogg oga opus aac m4a m4b amr aiff aif wma ac3 eac3'.split(' '));
   function documentKind(name,type){
     const ext=name.split('.').pop().toLowerCase();
-    if(ext==='pdf')return 'pdf';if(ext==='cbz'||ext==='cbr')return 'cbz';
+    if(ext==='pdf')return 'pdf';if(ext==='cbz'||ext==='cbr')return 'cbz';if(['docx','epub','fb2'].includes(ext))return ext;
     if(documentTextExtensions.has(ext)||type==='text'||type==='code')return 'text';
     if(documentAudioExtensions.has(ext)||type==='audio')return 'audio';
     if(['bin','dat','hex','rom','rawbin','dump'].includes(ext))return 'hex';
@@ -874,9 +893,9 @@
     }
     if(action==='openas'){
       if(!selectedNames(current()).length)return;
-      showMenu([['Texto / código','openas:text'],['PDF','openas:pdf'],['Áudio','openas:audio'],['Quadrinhos CBZ / CBR','openas:cbz'],['Hexadecimal','openas:hex'],['Outro aplicativo','openas:other']],'Abrir como');return;
+      showMenu([['Texto / código','openas:text'],['PDF','openas:pdf'],['DOCX','openas:docx'],['E-book EPUB','openas:epub'],['E-book FB2','openas:fb2'],['Áudio','openas:audio'],['Quadrinhos CBZ / CBR','openas:cbz'],['Hexadecimal','openas:hex'],['Outro aplicativo','openas:other']],'Abrir como');return;
     }
-    if(['openas:text','openas:audio','openas:pdf','openas:cbz','openas:hex','openas:other'].includes(action)){
+    if(['openas:text','openas:audio','openas:pdf','openas:cbz','openas:hex','openas:docx','openas:epub','openas:fb2','openas:other'].includes(action)){
       const t=current(),name=selectedNames(t)[0];hideMenu();if(!name)return;
       if(action==='openas:other'){const path=t.path[0]==='Lixeira'?trashNativePath(filePath(t.path,name)):filePath(t.path,name);if(path)chooserDialog({mode:'open',path});else toast('Arquivo indisponível.');return}
       openDocument(name,classifiedType(name),t.path,action.split(':')[1]);return;
@@ -1065,7 +1084,7 @@
   const moduleOptions={
     'Música':['Todos','Músicas','Álbum','Artista','Gênero','Outros'],
     'Vídeo':['Todos','Pastas','Filmes','Episódios','Curtos','Sem duração'],
-    'Biblioteca':['Todos','PDF','E-books','Quadrinhos'],
+    'Biblioteca':['Todos','PDF','DOCX','E-books','Quadrinhos'],
     'Aplicativos':['Arquivos','Instalados'],
     'Compactados':['Todos','ZIP','Outros'],
     'Conversor':[]
@@ -1199,7 +1218,7 @@
       if(k)rows=rows.filter(r=>r.videoClass===k);
     }
     if(t.title==='Biblioteca'){
-      const k=({'PDF':'pdf','E-books':'ebook','Quadrinhos':'comic'})[mode];if(k)rows=rows.filter(r=>r.bookClass===k);
+      const k=({'PDF':'pdf','DOCX':'docx','E-books':'ebook','Quadrinhos':'comic'})[mode];if(k)rows=rows.filter(r=>r.bookClass===k);
     }
     if(t.title==='Compactados'&&mode!=='Todos')rows=rows.filter(r=>mode==='ZIP'?r.ext==='zip':r.ext!=='zip');
     if(t.title==='Conversor'){

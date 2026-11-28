@@ -105,7 +105,7 @@ internal object PandoraModuleIndex {
             val full=JSONArray().put(location.first);parts.forEach{full.put(it)}
             val tag=metadata[path]?:Tags()
             val kinds=linkedSetOf<String>()
-            if(ext=="pdf"||models.any{it.viewer=="ebook"||it.viewer=="comic"})kinds.add("book")
+            if(ext in setOf("pdf","docx","epub","fb2")||models.any{it.viewer=="ebook"||it.viewer=="comic"})kinds.add("book")
             if(models.any{it.type=="audio"})kinds.add("audio")
             if(models.any{it.type=="video"})kinds.add("video")
             if(models.any{it.type=="archive"}||actualExt in setOf("zip","rar","7z","tar","gz","bz2","xz","zst","tgz","tbz2","txz","cbz","cbr"))kinds.add("archive")
@@ -124,7 +124,7 @@ internal object PandoraModuleIndex {
                 if(kind=="video")row.put("duration",tag.duration).put("videoClass",videoClass(tag.duration))
                     .put("thumb",thumbnail(file,file.lastModified(),file.length()))
                 if(kind=="book"){
-                    row.put("bookClass",when{ext=="pdf"->"pdf";models.any{it.viewer=="comic"}->"comic";else->"ebook"})
+                    row.put("bookClass",when{ext=="pdf"->"pdf";ext=="docx"->"docx";models.any{it.viewer=="comic"}->"comic";else->"ebook"})
                     if(ext in setOf("pdf","cbz"))row.put("thumb",thumbnail(file,file.lastModified(),file.length()))
                 }
                 if(kind=="app"&&ext=="apk")row.put("thumb",thumbnail(file,file.lastModified(),file.length()))

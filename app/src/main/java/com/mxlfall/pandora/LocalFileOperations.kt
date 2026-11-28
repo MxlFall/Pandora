@@ -46,7 +46,7 @@ internal object LocalFileOperations {
                     } else complete++
                 }
             } catch (e: Exception) {
-                errors.add(source.name + ": " + (e.message ?: "erro ao transferir"))
+                errors.add(source.name + ": " + PandoraStorageErrors.describe(e))
             } finally { PandoraOperation.next() }
         }
         if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; itens já concluídos foram mantidos.")
@@ -69,10 +69,12 @@ internal object LocalFileOperations {
                 throw e
             }
         } else {
+            PandoraStorageErrors.requireSpace(target.parentFile?:error("Destino inválido."),source.length())
             val temp = File(target.parentFile, "." + target.name + ".pandora-" + UUID.randomUUID() + ".tmp")
             try {
                 PandoraOperation.item(source.name,source.length())
                 val sourceHash = MessageDigest.getInstance("SHA-256")
+                val expectedLength=source.length();val expectedModified=source.lastModified()
                 var copied = 0L
                 source.inputStream().buffered().use { input ->
                     temp.outputStream().buffered().use { output ->
@@ -104,7 +106,7 @@ internal object LocalFileOperations {
                         verified += n
                     }
                 }
-                check(copied == verified && sourceHash.digest().contentEquals(destinationHash.digest())) {
+                check(copied == expectedLength && source.length()==expectedLength && source.lastModified()==expectedModified && copied == verified && sourceHash.digest().contentEquals(destinationHash.digest())) {
                     "A verificação de integridade falhou."
                 }
                 PandoraOperation.check()

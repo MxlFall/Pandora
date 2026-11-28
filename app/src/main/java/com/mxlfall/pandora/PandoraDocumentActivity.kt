@@ -77,6 +77,12 @@ class PandoraDocumentActivity:ComponentActivity(){
     private var zoom=1f
     private var searching=""
     private var comicNames:List<String>?=null
+    private var bookPages:List<String>?=null
+    private val bookKind get()=session.kind in setOf("docx","epub","fb2")
+    private val readingKey get()=UUID.nameUUIDFromBytes((file.absolutePath+":"+file.lastModified()+":"+file.length()).toByteArray(Charsets.UTF_8)).toString()
+    private fun saveReading(){
+        if(::session.isInitialized&&bookKind&&bookPages!=null)getSharedPreferences("pandora.reading",MODE_PRIVATE).edit().putLong(readingKey,page).putFloat("font",textSize).apply()
+    }
     private var light=false
     private var dead=false
     private var changingSeek=false
@@ -125,6 +131,10 @@ class PandoraDocumentActivity:ComponentActivity(){
         val value=PandoraDocumentSessions.take(intent.getStringExtra("session").orEmpty())
         if(value==null){finish();return}
         session=value;index=value.index
+        if(bookKind){
+            val prefs=getSharedPreferences("pandora.reading",MODE_PRIVATE)
+            page=prefs.getLong(readingKey,0L).coerceAtLeast(0L);textSize=prefs.getFloat("font",16f).coerceIn(10f,30f)
+        }
         root=row(true).apply{setBackgroundColor(surface)}
         val header=row().apply{setPadding(dp(5),dp(3),dp(5),dp(3));setBackgroundColor(card)}
         header.addView(button("‹","Voltar"){finish()},LinearLayout.LayoutParams(dp(44),dp(48)))
@@ -135,7 +145,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         root.addView(header)
         stage=FrameLayout(this)
         root.addView(stage,LinearLayout.LayoutParams(-1,0,1f))
-        textView=label("",textSize).apply{typeface=Typeface.MONOSPACE;setPadding(dp(12),dp(10),dp(12),dp(10));setTextIsSelectable(true)}
+        textView=label("",textSize).apply{typeface=if(bookKind)Typeface.SERIF else Typeface.MONOSPACE;setPadding(dp(12),dp(10),dp(12),dp(10));setTextIsSelectable(true);if(bookKind)setLineSpacing(dp(3).toFloat(),1.12f)}
         textScroll=ScrollView(this).apply{setFillViewport(true);visibility=View.GONE}
         textScroll.addView(textView,FrameLayout.LayoutParams(-1,-2))
         stage.addView(textScroll,FrameLayout.LayoutParams(-1,-1))
@@ -220,6 +230,10 @@ class PandoraDocumentActivity:ComponentActivity(){
             val result=try{Result.success(when(kind){
                 "text"->Rendered(PandoraDocumentFormats.count(source.length(),PandoraDocumentFormats.TEXT_BYTES),PandoraDocumentFormats.textPage(source,target))
                 "hex"->Rendered(PandoraDocumentFormats.count(source.length(),PandoraDocumentFormats.HEX_BYTES),PandoraDocumentFormats.hex(PandoraDocumentFormats.read(source,target*PandoraDocumentFormats.HEX_BYTES,PandoraDocumentFormats.HEX_BYTES),target*PandoraDocumentFormats.HEX_BYTES))
+                "docx","epub","fb2"->{
+                    val content=bookPages?:PandoraBookReader.read(source,kind).also{bookPages=it}
+                    Rendered(content.size.toLong(),content[target.coerceIn(0,content.lastIndex.toLong()).toInt()])
+                }
                 "pdf"->pdf(source,target)
                 "cbz"->if(source.extension.equals("cbr",true))rarComic(source,target)else comic(source,target,names)
                 else->error("Formato indisponível.")
@@ -236,7 +250,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                         textScroll.visibility=View.GONE;pageImage.visibility=View.VISIBLE;resetZoom()
                         pageImage.setImageBitmap(r.bitmap);pageImage.reset();bitmap?.recycle();bitmap=r.bitmap
                     }
-                    status("");nav()
+                    status("");nav();saveReading()
                 }.onFailure{status(it.message?:"Não foi possível abrir o arquivo.")}
             }
         }
@@ -438,10 +452,10 @@ class PandoraDocumentActivity:ComponentActivity(){
     }
     private fun menu(){
         val actions=linkedMapOf<String,()->Unit>("Propriedades" to {info()},"Compartilhar" to {external(true)},"Abrir com" to {external(false)})
-        if(session.kind in setOf("text","hex")){
+        if(session.kind in setOf("text","hex","docx","epub","fb2")){
             actions["Buscar nesta página"]={search()}
-            actions["Aumentar texto"]={textSize=(textSize+2).coerceAtMost(30f);showText()}
-            actions["Diminuir texto"]={textSize=(textSize-2).coerceAtLeast(10f);showText()}
+            actions["Aumentar texto"]={textSize=(textSize+2).coerceAtMost(30f);showText();saveReading()}
+            actions["Diminuir texto"]={textSize=(textSize-2).coerceAtLeast(10f);showText();saveReading()}
             actions[if(wrap)"Desativar quebra de linha"else "Ativar quebra de linha"]={wrap=!wrap;showText()}
             if(session.kind=="text")actions[if(numberLines)"Ocultar números de linha"else "Numerar linhas da página"]={numberLines=!numberLines;showText()}
             actions["Copiar página"]={
@@ -480,6 +494,6 @@ class PandoraDocumentActivity:ComponentActivity(){
         AlertDialog.Builder(this).setTitle("Opções").setAdapter(adapter){_,i->actions.values.elementAt(i).invoke()}.setNegativeButton("Voltar",null).show()
     }
     private fun toast(value:String)=Toast.makeText(this,value,Toast.LENGTH_SHORT).show()
-    override fun onStop(){player?.pause();super.onStop()}
+    override fun onStop(){saveReading();player?.pause();super.onStop()}
     override fun onDestroy(){dead=true;++generation;ui.removeCallbacksAndMessages(null);worker.shutdownNow();player?.release();player=null;if(::pageImage.isInitialized){pageImage.setImageDrawable(null);pageImage.closeRegions()};bitmap?.recycle();super.onDestroy()}
 }

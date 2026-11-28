@@ -89,7 +89,7 @@ internal class PandoraTrash(context: Context) {
                     throw e
                 }
             } catch (e: Exception) {
-                errors.add(source.name + ": " + (e.message ?: "erro de acesso"))
+                errors.add(source.name + ": " + PandoraStorageErrors.describe(e))
             } finally { PandoraOperation.next() }
         }
         if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; itens concluídos permanecem na lixeira.")
