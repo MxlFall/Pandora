@@ -1748,7 +1748,7 @@
   function moduleToggleView(t){moduleVisualMenu(t)}
   function moduleSortDialog(t){moduleVisualMenu(t)}
   function moduleLoadButton(){return '<button class="module-load" data-module-load>'+iconLabel('plus','Carregar mais')+'</button>'}
-  function appIconHTML(url){return '<span class="module-thumb module-app-icon">'+icon('app')+(url?'<img loading="lazy" decoding="async" src="'+esc(url)+'" alt="">':'')+'</span>'}
+  function appIconHTML(url,name=''){return '<span class="module-thumb module-app-icon">'+icon('app')+(url?'<img loading="lazy" decoding="async" src="'+esc(url)+'" alt="">':'')+(name?(url?thumbnailTypeBadge('app',name):'')+thumbnailFormatBadge('app',name):'')+'</span>'}
   function cleanTag(value,label){const s=String(value||'').trim();return !s||s==='<unknown>'||s==='Unknown'?label:s}
   const fmtDuration=ms=>{const n=Math.floor(Number(ms||0)/1000);return !n?'':(n>=3600?Math.floor(n/3600)+':':'')+String(Math.floor(n/60)%60).padStart(2,'0')+':'+String(n%60).padStart(2,'0')};
   function moduleVisible(t,group=true){
@@ -1796,10 +1796,11 @@
     return options.length?'<nav class="module-filters" aria-label="Categorias">'+options.map(o=>'<button data-module-mode="'+esc(o)+'" aria-pressed="'+(moduleMode(t)===o)+'">'+iconLabel(moduleCategoryIcons[o]||'list',esc(o))+'</button>').join('')+'</nav>':'';
   }
   function moduleIcon(r){
-    if(r.kind==='app')return appIconHTML(r.thumb);
-    if(r.kind==='video'&&r.thumb)return '<span class="module-thumb file-media-thumb"><img loading="lazy" decoding="async" src="'+esc(r.thumb)+'" alt="">'+thumbnailTypeBadge('video',r.name)+'</span>';
-    if(r.kind==='book'&&r.thumb)return '<span class="module-thumb file-media-thumb"><img loading="lazy" decoding="async" src="'+esc(r.thumb)+'" alt="">'+thumbnailTypeBadge('doc',r.name)+'</span>';
-    return '<span class="module-thumb">'+icon(r.kind==='audio'?'music':r.kind==='book'?'books':r.kind==='archive'?'archive':r.kind==='app'?'app':'image')+'</span>';
+    if(r.kind==='app')return appIconHTML(r.thumb,r.name);
+    const type=classifiedType(r.name,{video:'video',audio:'audio',book:'doc',archive:'archive'}[r.kind]||'file');
+    const glyph=r.kind==='book'?'books':type==='video'?'film':mediaGlyph(type);
+    const src=(r.kind==='video'||r.kind==='book'||r.kind==='audio')?r.thumb:'';
+    return '<span class="module-thumb'+(src?' file-media-thumb':'')+'">'+(src?'<img loading="lazy" decoding="async" src="'+esc(src)+'" alt="">'+thumbnailTypeBadge(type,r.name):icon(glyph))+thumbnailFormatBadge(type,r.name)+'</span>';
   }
   function moduleRow(r,t){
     const title=r.kind==='audio'?cleanTag(r.title,r.name):r.name;
@@ -1810,7 +1811,7 @@
     return '<article class="module-row '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button class="module-open" data-module-open="'+r.id+'">'+moduleIcon(r)+'<span class="module-row-label"><strong>'+esc(title)+'</strong>'+(t.moduleView==='compact'?'':'<small>'+esc(extra)+'</small><small>'+esc(secondary)+'</small>')+'</span>'+details+'</button><button class="module-more" data-module-more="'+r.id+'" aria-label="Opções de '+esc(r.name)+'">'+icon('more')+'</button></article>';
   }
   function moduleBooks(rows,t){
-    return '<div class="module-books">'+rows.map(r=>'<article class="module-book '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button data-module-open="'+r.id+'"><span class="book-cover">'+icon('books')+'<strong>'+esc(r.name.replace(/\.[^.]+$/,''))+'</strong><small>'+esc(r.ext.toUpperCase())+'</small>'+(r.thumb?'<img loading="lazy" decoding="async" src="'+esc(r.thumb)+'" alt="">'+thumbnailTypeBadge('doc',r.name):'')+'</span><span class="book-caption">'+esc(r.name)+'</span></button><button class="book-options" data-module-more="'+r.id+'" aria-label="Opções">'+icon('more')+'</button></article>').join('')+'</div>';
+    return '<div class="module-books">'+rows.map(r=>'<article class="module-book '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button data-module-open="'+r.id+'"><span class="book-cover">'+icon('books')+'<strong>'+esc(r.name.replace(/\.[^.]+$/,''))+'</strong>'+(!showFormatBadge?'<small>'+esc(r.ext.toUpperCase())+'</small>':'')+(r.thumb?'<img loading="lazy" decoding="async" src="'+esc(r.thumb)+'" alt="">'+thumbnailTypeBadge('doc',r.name):'')+thumbnailFormatBadge('doc',r.name)+'</span><span class="book-caption">'+esc(r.name)+'</span></button><button class="book-options" data-module-more="'+r.id+'" aria-label="Opções">'+icon('more')+'</button></article>').join('')+'</div>';
   }
   window.PandoraModuleHTML=function(t){
     const mode=moduleMode(t);
