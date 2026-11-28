@@ -1583,18 +1583,9 @@
     {id:'png-jpg',from:'PNG',to:'JPG',ext:['png'],note:'Fundo branco em áreas transparentes'},
     {id:'webp-png',from:'WebP',to:'PNG',ext:['webp'],note:'Primeiro quadro se animado'}
   ];
-  let moduleScan=null,moduleDeferredRows=null;
-  function publishModuleRows(rows){
-    if(current()?.kind==='module'&&document.activeElement?.closest('[data-module-search-form]')){moduleDeferredRows=rows;return}
-    moduleDeferredRows=null;moduleRows=rows;moduleDataRevision++;
-  }
-  $('pages').addEventListener('focusout',e=>{if(!e.target.closest('[data-module-search-form]'))return;setTimeout(()=>{if(moduleDeferredRows&&!document.activeElement?.closest('[data-module-search-form]')){const rows=moduleDeferredRows;publishModuleRows(rows);moduleRenderIfVisible()}},0)});
-  function moduleRenderIfVisible(){
-    if(current()?.kind!=='module')return;
-    // Never replace the search field while the user is typing.
-    if(document.activeElement?.closest('[data-module-search-form]'))return;
-    render();
-  }
+  let moduleScan=null;
+  function publishModuleRows(rows){moduleRows=rows;moduleDataRevision++}
+  function moduleRenderIfVisible(){if(current()?.kind==='module')render()}
   function pollModuleIndex(scan){
     if(moduleScan!==scan)return;
     let changed=false;
@@ -1699,7 +1690,7 @@
     menu.innerHTML='<div class="menu-heading"><button data-menu="main" aria-label="Voltar">'+icon('back')+'</button>'+iconLabel('eye','Visualização')+'</div>'+
       section('Visualizar','eye',[['grid','Grade','grid'],['compact','Compacto','compact'],['list','Lista','list']],'view')+
       section('Tamanho','size',[['large','Grande','large'],['medium','Médio','medium'],['small','Pequeno','small']],'size')+
-      section('Ordenar','sort',moduleSortChoices.filter(([v])=>v!=='duration'||['Música','Vídeo'].includes(t.title)),'sort')+
+      section('Ordenar','sort',moduleSortChoices.filter(([v])=>t.title==='Aplicativos'&&moduleMode(t)==='Instalados'?v==='name':v!=='duration'||['Música','Vídeo'].includes(t.title)),'sort')+
       section('Direção','sort',[['true','Crescente','asc'],['false','Decrescente','desc']],'ascending')+
       (t.title==='Biblioteca'?section('Capas','image',[['original','Original','originalratio'],['square','Quadrado','squarecrop']],'ratio')+
         '<button class="submenu-row" data-menu="module:pref:names:toggle">'+iconLabel(t.moduleNames?'check':'unchecked','Exibir nomes')+'</button>':'')+
@@ -1773,10 +1764,10 @@
   }
   window.PandoraModuleHTML=function(t){
     const mode=moduleMode(t);
-    if(t.title==='Conversor'&&!t.conversion)return '<div class="module-page"><p class="module-note">A cópia será salva em Documents/Pandora/Cópia de Conversão. O original será mantido.</p><div class="conversion-list">'+conversions.map(c=>'<button data-module-conversion="'+c.id+'"><span class="conversion-icon">'+icon('convert')+'</span><span><strong>'+esc(c.from)+' → '+esc(c.to)+'</strong><small>'+esc(c.note)+' · '+moduleRows.filter(r=>r.kind==='convert'&&c.ext.includes(r.ext)&&(t.showModuleExcluded||!hiddenInModule('convert',r.path))&&(t.moduleHidden||!r.path.some(s=>s.startsWith('.')))).length+' arquivo(s)'+(moduleState==='loading'?' · Buscando…':'')+'</small></span>'+icon('chevron')+'</button>').join('')+'</div></div>';
+    if(t.title==='Conversor'&&!t.conversion)return '<div class="module-page"><p class="module-note">A cópia será salva em Documents/Pandora/Cópia de Conversão. O original será mantido.</p><div class="conversion-list">'+conversions.filter(c=>!searchQuery(t)||searchKey([c.from,c.to,c.note,...c.ext].join(' ')).includes(searchKey(searchQuery(t)))).map(c=>'<button data-module-conversion="'+c.id+'"><span class="conversion-icon">'+icon('convert')+'</span><span><strong>'+esc(c.from)+' → '+esc(c.to)+'</strong><small>'+esc(c.note)+' · '+moduleRows.filter(r=>r.kind==='convert'&&c.ext.includes(r.ext)&&(t.showModuleExcluded||!hiddenInModule('convert',r.path))&&(t.moduleHidden||!r.path.some(s=>s.startsWith('.')))).length+' arquivo(s)'+(moduleState==='loading'?' · Buscando…':'')+'</small></span>'+icon('chevron')+'</button>').join('')+'</div></div>';
     let html='<div class="module-page module-size-'+t.moduleSize+' module-view-'+t.moduleView+' module-ratio-'+t.moduleRatio+(t.moduleNames?'':' module-no-names')+'">'+(t.conversion?'<button class="module-back" data-module-back>'+icon('back')+' Conversores</button>':'')+moduleToolbar(t);
     if(t.title==='Aplicativos'&&mode==='Instalados'){
-      const q=searchKey(searchQuery(t)),rows=appRows.filter(r=>[r.name,r.package].some(x=>searchKey(x||'').includes(q)));
+      const q=searchKey(searchQuery(t)),rows=appRows.filter(r=>[r.name,r.package].some(x=>searchKey(x||'').includes(q))).sort((a,b)=>(t.moduleAscending?1:-1)*String(a.name).localeCompare(String(b.name),'pt-BR',{numeric:true}));
       html+='<p class="module-note">Aplicativos instalados disponíveis neste perfil do Android.</p>';
       if(appState==='loading'||appState==='idle')return html+'<p class="empty-message">Consultando aplicativos…</p></div>';
       if(appError)return html+'<p class="empty-message">'+esc(appError)+'</p></div>';
@@ -1851,10 +1842,6 @@
     if(d.moduleApp!==undefined||d.moduleAppinfo!==undefined){perform(d.moduleAppinfo!==undefined||d.launch==='false'?'moduleAppInfo':'moduleAppOpen',{package:d.moduleAppinfo||d.moduleApp},r=>{if(!r.ok)toast(r.message)});return}
   }
   $('pages').addEventListener('click',moduleHandle,true);
-  $('pages').addEventListener('submit',e=>{
-    if(!e.target.matches('[data-module-search-form]'))return;
-    e.preventDefault();const t=current();t.moduleSearch=e.target.elements.q.value;t.moduleGroup=null;t.moduleLimit=80;render();
-  },true);
   $('modal').addEventListener('click',e=>{
     const button=e.target.closest('[data-module-confirm-convert],[data-module-confirm-extract],[data-module-locate],[data-module-favorite],[data-module-external],[data-module-hide],[data-module-sort-value]');
     if(!button)return;e.preventDefault();e.stopImmediatePropagation();
@@ -1874,6 +1861,8 @@
   let lastModuleTab=null;
   render=function(...args){
     const t=current();
+    const oldCategoryBar=$('pages').querySelector('[data-page="'+active+'"] .module-filters');
+    if(t?.kind==='module'&&oldCategoryBar)t._moduleCategoryScroll=oldCategoryBar.scrollLeft;
     if(t?.kind==='module'&&searchQuery(t)!==t._moduleQuery){t._moduleQuery=searchQuery(t);t.moduleLimit=80;t._scrollTop=0;t._resetScroll=true}
     if(t?.kind==='gallery'&&galleryDirty&&!indexRequestPending&&!fullRefreshPending)requestMediaIndex(true);
     if(t?.kind==='module'){
@@ -1887,6 +1876,8 @@
     if(t?.kind==='module'&&!selectionMode){
       const sub=t.conversion?conversions.find(c=>c.id===t.conversion)?.from+' → '+conversions.find(c=>c.id===t.conversion)?.to:t.moduleGroup!=null?String(t.moduleGroup).replaceAll('/',' / '):'';
       $('navLabel').innerHTML=esc(t.title)+(sub?'<small>'+esc(sub)+'</small>':'');
+      const categories=$('pages').querySelector('[data-page="'+active+'"] .module-filters');
+      if(categories){categories.scrollLeft=t._moduleCategoryScroll||0;if(t._moduleLastMode!==moduleMode(t)){categories.querySelector('[aria-pressed="true"]')?.scrollIntoView({inline:'nearest',block:'nearest'});t._moduleLastMode=moduleMode(t)}}
     }
     return result;
   };
