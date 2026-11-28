@@ -271,6 +271,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             val request=try{JSONObject(requestJson)}catch(e:Exception){
                 activity.runOnUiThread{responder?.invoke(id,failureJson(e))};return
             }
+            if(command=="archiveCreate")request.remove("password")
             val task=PandoraFileTasks.register(id,command,request)
             if(task==null){
                 activity.runOnUiThread{responder?.invoke(id,failureJson(IllegalStateException("Limite de 3 operações em andamento.")))};return
@@ -738,7 +739,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             "archiveCreate"->{
                 val destination=folder("folder");val inputs=selected(request)
-                inputs.map{it.canonicalPath}+(if(request.optBoolean("individual",false))inputs.map{File(destination,checkName(it.name+".zip")).canonicalPath}else listOf(File(destination,checkName(request.getString("name"))).canonicalPath))
+                val ext=PandoraArchiveWriter.extension(request.optString("format","ZIP"))
+                inputs.map{it.canonicalPath}+(if(request.optBoolean("individual",false))inputs.map{File(destination,checkName(it.name+ext)).canonicalPath}else listOf(File(destination,checkName(request.getString("name"))).canonicalPath))
             }
             "moduleConvert"->listOf(resolve(request.getJSONArray("path")).canonicalPath,moduleFolder("Cópia de Conversão").canonicalPath)
             "moduleExtract"->{
@@ -1143,33 +1145,40 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     request.getString("entry")).toString()
             }
             "archiveCreate" -> {
-                val inputs = selected(request)
-                val folder = resolve(request.getJSONArray("folder"))
-                val level = request.optInt("level", 6)
+                val inputs=selected(request)
+                val folder=resolve(request.getJSONArray("folder"))
+                val level=request.optInt("level",6)
+                val format=request.optString("format","ZIP")
+                val ext=PandoraArchiveWriter.extension(format)
+                val comment=request.optString("comment","")
                 val viaSaf=saf.useSaf(folder)
-                if(request.optBoolean("individual",false)){
-                    require(inputs.size>=2&&inputs.all{it.isDirectory}){"Selecione pelo menos duas pastas para compactar individualmente."}
-                    PandoraOperation.total(inputs.size)
-                    var done=0
-                    val errors=mutableListOf<String>()
-                    for(input in inputs){
-                        if(PandoraOperation.current.get()?.cancelled==true)break
-                        try{
-                            val name=checkName(input.name+".zip")
-                            PandoraOperation.item(name)
-                            if(viaSaf)saf.zipCreate(listOf(input),folder,name,level,rootContents=true,trackRoots=false)
-                            else PandoraZipOperations.create(listOf(input),folder,name,level,rootContents=true,trackRoots=false)
-                            done++
-                        }catch(e:Exception){errors.add(input.name+": "+PandoraStorageErrors.describe(e))}
-                        finally{PandoraOperation.next()}
+                val password=request.optString("password","").toCharArray()
+                request.remove("password")
+                try{
+                    fun create(files:List<File>,name:String,individual:Boolean):Long{
+                        return if(viaSaf)saf.archiveCreate(files,folder,name,format,level,password,comment,individual,!individual)
+                        else PandoraArchiveWriter.create(files,folder,name,format,level,password,comment,individual,!individual).length()
                     }
-                    if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; ZIPs concluídos foram mantidos.")
-                    JSONObject().put("ok",errors.isEmpty()).put("completed",done).put("errors",JSONArray(errors))
-                        .put("message",done.toString()+" ZIP(s) criado(s)."+if(errors.isEmpty())"" else " "+errors.size+" falha(s).").toString()
-                }else{
-                    val name=checkName(request.getString("name"))
-                    (if(viaSaf)saf.zipCreate(inputs,folder,name,level)else PandoraZipOperations.create(inputs,folder,name,level)).toString()
-                }
+                    if(request.optBoolean("individual",false)){
+                        require(inputs.size>=2&&inputs.all{it.isDirectory}){"Selecione pelo menos duas pastas para compactar individualmente."}
+                        PandoraOperation.total(inputs.size)
+                        var done=0;var bytes=0L
+                        val errors=mutableListOf<String>()
+                        for(input in inputs){
+                            if(PandoraOperation.current.get()?.cancelled==true)break
+                            try{bytes+=create(listOf(input),checkName(input.name+ext),true);done++}
+                            catch(e:Exception){errors.add(input.name+": "+PandoraStorageErrors.describe(e))}
+                            finally{PandoraOperation.next()}
+                        }
+                        if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; compactados concluídos foram mantidos.")
+                        JSONObject().put("ok",errors.isEmpty()).put("completed",done).put("bytes",bytes).put("errors",JSONArray(errors))
+                            .put("message",done.toString()+" compactado(s) criado(s)."+if(errors.isEmpty())"" else " "+errors.size+" falha(s).").toString()
+                    }else{
+                        val name=checkName(request.getString("name"))
+                        val bytes=create(inputs,name,false)
+                        JSONObject().put("ok",true).put("completed",inputs.size).put("bytes",bytes).put("message","Compactado criado: "+name).toString()
+                    }
+                }finally{password.fill('\u0000')}
             }
             "archiveList" -> {
                 val archive = resolve(request.getJSONArray("path"))

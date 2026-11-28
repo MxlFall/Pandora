@@ -795,25 +795,33 @@
     browserArchiveDialog();
     if(names.length>1&&chosenItems(t).every(x=>x[1]==='folder')){
       const input=$('archiveName');
-      input.insertAdjacentHTML('afterend','<label class="archive-check"><input type="checkbox" id="archiveIndividual">Compactar individualmente</label><p id="archiveIndividualNote" class="note hidden">Cada pasta terá seu próprio ZIP, com nome original e conteúdo na raiz.</p>');
+      input.insertAdjacentHTML('afterend','<label class="archive-check"><input type="checkbox" id="archiveIndividual">Compactar individualmente</label><p id="archiveIndividualNote" class="note hidden">Cada pasta terá seu próprio compactado, com nome original e conteúdo na raiz.</p>');
       $('archiveIndividual').addEventListener('change',e=>{
         input.disabled=e.target.checked;
         $('archiveIndividualNote').classList.toggle('hidden',!e.target.checked);
       });
     }
-    $('modalBody').querySelectorAll('input[name="archiveType"]').forEach(input=>{
-      if(input.value!=='ZIP'){
-        input.disabled=true;
-        input.closest('label').style.opacity='.46';
-        input.closest('label').title='Disponível em uma próxima atualização';
-      }else input.checked=true;
-    });
+    const formats=$('modalBody').querySelectorAll('input[name="archiveType"]');
+    const password=$('archivePassword');
+    password.insertAdjacentHTML('afterend','<label id="archiveConfirmLabel" for="archivePasswordConfirm">Confirmar senha</label><input id="archivePasswordConfirm" type="password" autocomplete="new-password" placeholder="Repita a senha">');
+    $('archiveFormatNote').insertAdjacentHTML('beforebegin','<label for="archiveComment">Comentário do ZIP (opcional)</label><textarea id="archiveComment" maxlength="2000" rows="2" placeholder="Comentário"></textarea>');
     const note=$('archiveFormatNote');
-    if(note){note.textContent='ZIP sem senha já disponível. ZIP protegido, 7Z, RAR e TAR.GZ serão ativados depois da validação dos leitores correspondentes.';note.classList.remove('hidden')}
-    const suggested=$('archiveName');
-    if(suggested&&suggested.value.toLowerCase().endsWith('.zip')) {
-      suggested.value=suggested.value.slice(0,-4);
+    function sync(){
+      const format=$('modalBody').querySelector('input[name="archiveType"]:checked')?.value||'ZIP';
+      const zip=format==='ZIP',tar=format==='TAR';
+      for(const el of [password,$('archivePasswordConfirm'),$('showArchivePassword'),$('archiveComment')])el.disabled=!zip;
+      $('archiveLevelToggle').disabled=tar;
+      if(tar)$('archiveLevelOptions').classList.add('hidden');
+      $('archiveConfirmLabel').classList.toggle('hidden',!zip);
+      $('archivePasswordConfirm').classList.toggle('hidden',!zip);
+      note.textContent=zip?'Senha opcional: AES-256. Os nomes dos arquivos continuam visíveis.':tar?'TAR reúne arquivos sem compressão.':format==='7Z'?'LZMA2 com memória limitada; senha e volumes ainda indisponíveis.':'TAR comprimido com GZIP. Sem senha.';
+      note.classList.remove('hidden');
     }
+    formats.forEach(input=>input.addEventListener('change',sync));
+    $('showArchivePassword').addEventListener('change',e=>{$('archivePasswordConfirm').type=e.target.checked?'text':'password'});
+    sync();
+    const suggested=$('archiveName');
+    if(suggested)suggested.value=suggested.value.replace(/\.(tar\.gz|zip|7z|tar|tgz)$/i,'');
   };
 
   // ZIPs are independent, read-only Explorer tabs. Virtual paths never reach
@@ -1187,24 +1195,28 @@
     event.preventDefault();event.stopPropagation();
     const c=nativeArchiveContext;
     if(!c||current().id!==c.id){toast('Seleção não disponível.');return}
-    const type=$('modalBody').querySelector('input[name="archiveType"]:checked')?.value;
-    if(type!=='ZIP'){toast('Este formato ainda não está disponível.');return}
-    if($('archivePassword')?.value){
-      toast('ZIP com senha ainda não está disponível; nenhum arquivo foi criado.');
-      return;
-    }
+    const format=$('modalBody').querySelector('input[name="archiveType"]:checked')?.value;
+    const extensions={'ZIP':'.zip','7Z':'.7z','TAR':'.tar','TAR.GZ':'.tar.gz'};
+    const ext=extensions[format];if(!ext){toast('Formato indisponível.');return}
+    const password=format==='ZIP'?$('archivePassword').value:'';
+    if(password&&password!==$('archivePasswordConfirm').value){toast('As senhas não coincidem.');return}
+    if(password.length>1024){toast('Senha muito longa.');return}
+    const comment=format==='ZIP'?$('archiveComment').value:'';
+    if(new TextEncoder().encode(comment).length>4096){toast('Comentário muito longo.');return}
     const individual=Boolean($('archiveIndividual')?.checked);
     let name=$('archiveName')?.value.trim()||'';
     if(individual)name='';
-    if(!individual&&!name){toast('Informe um nome para o ZIP.');return}
-    if(!individual&&!name.toLowerCase().endsWith('.zip')) name+='.zip';
-    if(!individual&&!validItemName(name)){toast('Nome inválido.');return}
+    if(!individual&&!name){toast('Informe um nome para o compactado.');return}
+    if(!individual){
+      name=name.replace(/\.(tar\.gz|zip|7z|tar|tgz)$/i,'')+ext;
+      if(name===ext||!validItemName(name)){toast('Nome inválido.');return}
+    }
     const levels={'Guardar':0,'Rápido':1,'Standard':6,'Melhor':9};
-    const level=levels[$('archiveLevel')?.value]??6;
+    const level=format==='TAR'?0:levels[$('archiveLevel')?.value]??6;
+    $('archivePassword').value='';$('archivePasswordConfirm').value='';
     closeModal();exitSelection();
-    perform('archiveCreate',{folder:[...c.path],names:[...c.names],name,level,individual},r=>{
-      render()
-      toast(r.message||'Não foi possível compactar.');
+    perform('archiveCreate',{folder:[...c.path],names:[...c.names],name,format,level,individual,password,comment},r=>{
+      render();toast(r.message||'Não foi possível compactar.');
     });
   },true);
 

@@ -266,6 +266,20 @@ internal class PandoraSafStorage(private val context:Context,private val removab
             return result
         }finally{stage.deleteRecursively()}
     }
+    fun archiveCreate(inputs:List<File>,folder:File,name:String,format:String,level:Int,password:CharArray,
+                      comment:String,rootContents:Boolean=false,trackRoots:Boolean=true):Long{
+        val parent=directory(folder)
+        require(child(parent,name)==null){"Já existe um arquivo com esse nome."}
+        val stage=staging()
+        try{
+            val created=PandoraArchiveWriter.create(inputs,stage,name,format,level,password,comment,rootContents,trackRoots)
+            val bytes=created.length()
+            if(trackRoots){PandoraOperation.total(1);PandoraOperation.current.get()?.done=0}
+            copyUnique(created,parent,name)
+            if(trackRoots)PandoraOperation.next()
+            return bytes
+        }finally{stage.deleteRecursively()}
+    }
     fun zipExtract(inputs:List<File>,folder:File,separate:Boolean):JSONObject{
         val parent=directory(folder);val stage=staging()
         val committed=mutableListOf<Node>()
