@@ -30,10 +30,8 @@ internal object PandoraArchiveBrowser {
     fun invalidate(file:File?=null) { if(file==null)cached.clear() else cached.keys.removeAll{it.startsWith(file.canonicalPath+":")} }
 
     @Synchronized
-    fun children(file: File, folder: String, offset: Int, limit: Int = PAGE_SIZE): Page {
+    private fun index(file:File):Index {
         checkArchive(file)
-        require(offset in 0..MAX_ENTRIES * 2 && limit in 1..MAX_ENTRIES * 2) { "Página inválida." }
-        if (folder.isNotEmpty()) PandoraZipOperations.safeEntryParts(folder)
         val key = file.canonicalPath + ":" + PandoraArchiveEncoding.revision(file)
         val index = cached[key] ?: run {
             val folders = linkedMapOf<String, MutableMap<String, Item>>()
@@ -76,7 +74,16 @@ internal object PandoraArchiveBrowser {
                 while(cached.size>4||cached.values.sumOf{it.nodes}>50000||cached.values.sumOf{it.chars}>8_000_000L)cached.remove(cached.keys.first())
             }
         }
-        val items = index.folders[folder] ?: error("Pasta interna não encontrada.")
+        return index
+    }
+    fun allItems(file:File):List<Item>{
+        if(PandoraArchiveFormats.special(file))return PandoraArchiveFormats.allItems(file)
+        return index(file).folders.values.flatten()
+    }
+    fun children(file: File, folder: String, offset: Int, limit: Int = PAGE_SIZE): Page {
+        require(offset in 0..MAX_ENTRIES * 2 && limit in 1..MAX_ENTRIES * 2) { "Página inválida." }
+        if(folder.isNotEmpty())PandoraZipOperations.safeEntryParts(folder)
+        val items = index(file).folders[folder] ?: error("Pasta interna não encontrada.")
         val start = offset.coerceAtMost(items.size)
         return Page(items.subList(start, minOf(start + limit, items.size)), items.size)
     }

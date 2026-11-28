@@ -20,7 +20,7 @@ internal object PandoraArchiveEditor {
     private data class Item(val path:String,val folder:Boolean,val entry:ZipEntry?=null,val source:File?=null)
 
     fun edit(archive:File,folder:String,operation:String,names:List<String>,
-             newName:String="",inputs:List<File> = emptyList(), sourceFolder:String="", beforeCommit:()->Unit = {}):Int {
+             newName:String="",inputs:List<File> = emptyList(), sourceFolder:String="", aliases:Map<String,String> = emptyMap(), beforeCommit:()->Unit = {}):Int {
         require(archive.isFile&&archive.canRead()&&archive.extension.equals("zip",true)){"ZIP indisponível."}
         require(!PandoraArchiveFormats.special(archive)){"ZIP protegido ou formato somente leitura."}
         require(PandoraArchiveEncoding.name(archive)=="UTF-8"){"Edição com codificação alternativa ainda não disponível."}
@@ -114,8 +114,10 @@ internal object PandoraArchiveEditor {
                         }
                         inputs.forEach{
                             require(!PandoraPathPolicy.isInside(it.canonicalPath,archive.canonicalPath)){"Não adicione uma pasta que contém o próprio ZIP."}
-                            require(!tree.containsKey(prefix+it.name)){"Já existe "+it.name+" no ZIP."}
-                            add(it,prefix+it.name)
+                            val targetName=aliases[it.name]?:it.name
+                            PandoraPathPolicy.validateSegment(targetName)
+                            require(!tree.containsKey(prefix+targetName)){"Já existe "+targetName+" no ZIP."}
+                            add(it,prefix+targetName)
                         }
                         affected=inputs.size
                     }

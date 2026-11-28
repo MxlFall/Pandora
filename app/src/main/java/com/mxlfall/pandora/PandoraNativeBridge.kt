@@ -297,7 +297,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             command=="mediaIndex"||command=="mediaIndexFull"->mediaWorker
             command=="moduleIndex"||command=="moduleMetadata"->catalogueWorker
             command=="archiveThumbnails"->archiveThumbWorker
-            command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveNested","archiveEncoding","archiveUnlock")->archiveReader
+            command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveNested","archiveEncoding","archiveUnlock","archiveProperties","archiveSearch")->archiveReader
             else->workers
         }
         queue.execute{
@@ -725,11 +725,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val sources=selected(request);val destination=folder("destination")
                 sources.map{it.canonicalPath}+(if(request.optBoolean("separate",true))sources.map{File(destination,it.nameWithoutExtension).canonicalPath}else listOf(destination.canonicalPath))
             }
-            "archiveBrowse","archivePreview","archiveDirectory","archiveThumbnails","archiveOpen","archiveNested","archiveEncoding","archiveUnlock"->listOf(archiveFile(request.getJSONArray("path")).canonicalPath)
+            "archiveBrowse","archivePreview","archiveDirectory","archiveThumbnails","archiveOpen","archiveNested","archiveEncoding","archiveUnlock","archiveProperties","archiveSearch"->listOf(archiveFile(request.getJSONArray("path")).canonicalPath)
             "archiveEdit"->{
                 val archive=resolve(request.getJSONArray("path"))
                 val op=request.optString("operation")
-                val inputs=if(op=="add")selected(request)else emptyList()
+                val inputs=if(op in setOf("add","moveLocal"))selected(request)else emptyList()
                 listOf(archive.canonicalPath)+inputs.map{it.canonicalPath}+(if(op in setOf("copyZip","moveZip"))listOf(archiveFile(request.getJSONArray("sourceArchive")).canonicalPath)else emptyList())
             }
             "archiveVerify"->listOf(archiveFile(request.getJSONArray("path")).canonicalPath)
@@ -759,7 +759,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val request=JSONObject(requestJson)
         val paths=mutationPaths(command,request)
         when {
-            command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveThumbnails","archiveOpen","archiveList","archiveNested") ->
+            command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveThumbnails","archiveOpen","archiveList","archiveNested","archiveProperties","archiveSearch") ->
                 pathLocks.withReadPaths(if(command=="archiveList")listOf(readFile(request.getJSONArray("path")).canonicalPath)else paths){executeAction(command,request)}
             command=="transfer"&&!request.optBoolean("move",false) -> {
                 val count=selected(request).size
@@ -770,8 +770,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 pathLocks.withAccess(paths.take(count),paths.drop(count)){executeAction(command,request)}
             }
             command=="archiveVerify" -> pathLocks.withReadPaths(paths){executeAction(command,request)}
-            command=="archiveEdit" -> if(request.optString("operation")=="moveZip")pathLocks.withPaths(paths){executeAction(command,request)}else pathLocks.withAccess(paths.drop(1),paths.take(1)){executeAction(command,request)}
-            command=="archiveExtractSelection" -> pathLocks.withAccess(paths.take(1),paths.drop(1)){executeAction(command,request)}
+            command=="archiveEdit" -> if(request.optString("operation") in setOf("moveZip","moveLocal"))pathLocks.withPaths(paths){executeAction(command,request)}else pathLocks.withAccess(paths.drop(1),paths.take(1)){executeAction(command,request)}
+            command=="archiveExtractSelection" -> if(request.optBoolean("move",false))pathLocks.withPaths(paths){executeAction(command,request)}else pathLocks.withAccess(paths.take(1),paths.drop(1)){executeAction(command,request)}
             else -> pathLocks.withPaths(paths){executeAction(command,request)}
         }
     }catch(e:Exception){failureJson(e)}
@@ -1054,7 +1054,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val op=request.getString("operation")
                 val raw=request.optJSONArray("entries")?:JSONArray()
                 val names=(0 until raw.length()).map{raw.getString(it)}
-                val inputs=if(op=="add")selected(request)else emptyList()
+                val inputs=if(op in setOf("add","moveLocal"))selected(request)else emptyList()
                 val folder=request.optString("internalFolder","")
                 fun checkRevision(file:File,key:String){
                     val expected=request.optString(key,"")
@@ -1068,7 +1068,41 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     result.backup?.let{backups.add(it)}
                     return result.changed
                 }
-                val changed=if(op in setOf("copyZip","moveZip")){
+                val conflict=request.optString("conflict","fail")
+                require(conflict in setOf("fail","keep","skip")){"Conflito inválido."}
+                fun prepare(files:List<File>,moving:Boolean):Pair<List<File>,Map<String,String>>{
+                    val occupied=PandoraArchiveBrowser.children(archive,folder,0,50000).items.map{it.name}.toMutableSet()
+                    val accepted=mutableListOf<File>()
+                    val aliases=linkedMapOf<String,String>()
+                    for(file in files){
+                        if(file.name in occupied){
+                            if(conflict=="skip"&&!moving)continue
+                            require(conflict=="keep"){"Já existe "+file.name+" no ZIP. Escolha manter ambos."}
+                        }
+                        aliases[file.name]=PandoraArchiveManagement.uniqueName(file.name,file.isDirectory,occupied)
+                        accepted.add(file)
+                    }
+                    return accepted to aliases
+                }
+                val changed=if(op=="moveLocal"){
+                    require(inputs.isNotEmpty()&&inputs.distinctBy{it.canonicalPath}.size==inputs.size){"Seleção inválida."}
+                    require(inputs.none{PandoraPathPolicy.isInside(it.canonicalPath,archive.canonicalPath)}){"A origem contém o ZIP de destino."}
+                    require(inputs.none{saf.useSaf(it.parentFile?:error("Origem inválida."))}){"Mover de pasta comum no SD via SAF ainda não disponível. Use copiar."}
+                    val (chosen,aliases)=prepare(inputs,true)
+                    val snapshots=chosen.associateWith{PandoraArchiveManagement.snapshot(it)}
+                    val copied=editTarget(archive,destinationSaf){target->
+                        PandoraArchiveEditor.edit(target,folder,"add",emptyList(),inputs=chosen,aliases=aliases)
+                    }
+                    var removed=0
+                    try{
+                        for(file in chosen)PandoraArchiveManagement.verifyRoot(archive,folder,aliases.getValue(file.name),snapshots.getValue(file))
+                        for(file in chosen){PandoraArchiveManagement.removeVerified(file,snapshots.getValue(file));removed++}
+                    }catch(err:Exception){
+                        return JSONObject().put("ok",false).put("partial",true).put("completed",copied).put("removed",removed)
+                            .put("backups",JSONArray(backups)).put("message","ZIP atualizado; "+removed+" origem(ns) removida(s). Confira os itens restantes e eventuais backups. "+PandoraStorageErrors.describe(err)).toString()
+                    }
+                    copied
+                }else if(op in setOf("copyZip","moveZip")){
                     val source=archiveFile(request.getJSONArray("sourceArchive"))
                     require(source.canonicalPath!=archive.canonicalPath){"Use a transferência interna para o mesmo ZIP."}
                     checkRevision(source,"sourceRevision")
@@ -1085,13 +1119,15 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                         checkRevision(source,"sourceRevision")
                         checkRevision(archive,"revision")
                         PandoraOperation.current.get()?.done=0
+                        val (chosen,aliases)=prepare(staged,moving)
+                        if(chosen.isEmpty())return JSONObject().put("ok",true).put("completed",0).put("message","Itens duplicados ignorados.").toString()
                         val copied=editTarget(archive,destinationSaf){target->
-                            PandoraArchiveEditor.edit(target,folder,"add",emptyList(),inputs=staged)
+                            PandoraArchiveEditor.edit(target,folder,"add",emptyList(),inputs=chosen,aliases=aliases)
                         }
                         if(moving){
                             try{
                                 // Never delete source before destination is published and checked.
-                                PandoraArchiveEditor.verify(archive)
+                                for(file in chosen)PandoraArchiveManagement.verifyRoot(archive,folder,aliases.getValue(file.name),PandoraArchiveManagement.snapshot(file))
                                 PandoraOperation.check()
                                 checkRevision(source,"sourceRevision")
                                 PandoraOperation.current.get()?.done=0
@@ -1103,10 +1139,13 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                         }
                         copied
                     }finally{stage.deleteRecursively()}
+                }else if(op=="add"){
+                    val (chosen,aliases)=prepare(inputs,false)
+                    if(chosen.isEmpty())0 else editTarget(archive,destinationSaf){target->PandoraArchiveEditor.edit(target,folder,"add",emptyList(),inputs=chosen,aliases=aliases)}
                 }else editTarget(archive,destinationSaf){target->
                     PandoraArchiveEditor.edit(target,folder,op,names,request.optString("newName",""),inputs,sourceFolder=request.optString("sourceFolder",""))
                 }
-                val message=(if(op=="moveZip")"Movimentação concluída: " else "ZIP atualizado: ")+changed+" item(ns)."+if(backups.isEmpty())"" else " Cópia(s) de recuperação mantida(s): "+backups.joinToString()
+                val message=(if(op in setOf("moveZip","moveLocal"))"Movimentação concluída: " else "ZIP atualizado: ")+changed+" item(ns)."+if(backups.isEmpty())"" else " Cópia(s) de recuperação mantida(s): "+backups.joinToString()
                 JSONObject().put("ok",true).put("completed",changed).put("backups",JSONArray(backups)).put("message",message).toString()
             }
             "archiveVerify" -> {
@@ -1119,6 +1158,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             "archiveExtractSelection" -> {
                 val source=archiveFile(request.getJSONArray("path"))
+                val moving=request.optBoolean("move",false)
+                val expected=request.optString("revision","")
+                require(expected.isEmpty()||expected==PandoraArchiveFormats.revision(source)){"Compactado mudou desde a seleção."}
+                val sourceRevision=PandoraArchiveFormats.revision(source)
+                val sourceSaf=if(moving){
+                    require(!isNested(request.getJSONArray("path"))&&!PandoraArchiveFormats.special(source)&&PandoraArchiveEncoding.name(source)=="UTF-8"){"Origem somente leitura."}
+                    saf.useSaf(source.parentFile?:error("Origem inválida."))
+                }else false
                 val destination=resolve(request.getJSONArray("destination"))
                 val viaSaf=saf.useSaf(destination)
                 val names=request.getJSONArray("names")
@@ -1128,10 +1175,21 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     val inputs=PandoraArchiveAccess.stageSelection(source,request.optString("folder",""),selection,stage)
                     PandoraOperation.check()
                     val report=if(viaSaf)saf.transfer(inputs,destination,false)else PandoraArchiveAccess.publishLocal(inputs,destination)
-                    JSONObject().put("ok",report.errors.isEmpty()).put("completed",report.completed)
-                        .put("errors",JSONArray(report.errors)).put("message",report.summary()).toString()
+                    if(moving&&report.completed==selection.size&&report.errors.isEmpty()){
+                        try{
+                            PandoraOperation.check()
+                            require(sourceRevision==PandoraArchiveFormats.revision(source)){"ZIP original mudou."}
+                            val folder=request.optString("folder","")
+                            val backup=if(sourceSaf)saf.editZip(source){target->PandoraArchiveEditor.edit(target,folder,"delete",selection)}.backup else {PandoraArchiveEditor.edit(source,folder,"delete",selection);null}
+                            JSONObject().put("ok",true).put("completed",report.completed).put("moved",true).put("backups",JSONArray(listOfNotNull(backup)))
+                                .put("message","Movimentação concluída."+if(backup==null)"" else " Backup: "+backup).toString()
+                        }catch(err:Exception){JSONObject().put("ok",false).put("partial",true).put("completed",report.completed).put("message","Destino gravado; origem não removida por completo. Confira os dois locais. "+PandoraStorageErrors.describe(err)).toString()}
+                    }else JSONObject().put("ok",report.errors.isEmpty()&&(!moving||report.completed==selection.size)).put("completed",report.completed)
+                        .put("partial",moving&&report.completed>0).put("errors",JSONArray(report.errors)).put("message",report.summary()+if(moving)" Origem mantida." else "").toString()
                 }finally{stage.deleteRecursively()}
             }
+            "archiveProperties" -> PandoraArchiveManagement.properties(archiveFile(request.getJSONArray("path"))).toString()
+            "archiveSearch" -> PandoraArchiveManagement.search(archiveFile(request.getJSONArray("path")),request.optString("query",""),request.optString("extension",""),request.optString("folder",""),request.optInt("offset",0)).toString()
             "archiveDirectory" -> {
                 PandoraArchiveBrowser.directory(archiveFile(request.getJSONArray("path")),
                     request.optString("folder", ""), request.optInt("offset", 0)).toString()

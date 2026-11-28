@@ -1,0 +1,7 @@
+# Pandora 0.17.7 — Advanced Archive Management
+Base assinada 0.17.6, run 46160868869, versionCode 48.
+- Cortar/colar pasta comum -> ZIP editável: manifestos SHA-256, verificação de cada entrada e diretório no ZIP final, revalidação de origem e renomeação de recuperação antes de remover. Origem dependente de SAF bloqueada nesta direção; destino SAF usa backup existente. Não é operação atômica entre origem e destino.
+- Cortar/colar ZIP editável -> pasta comum: publicação verificada (CRC em staging e renomeação local ou cópia SHA-256 SAF), só remove seleção do ZIP quando todos os itens concluírem. Falha parcial mantém origem ou backup; duplicatas possíveis.
+- Conflitos ao adicionar ao ZIP ou copiar/mover entre ZIPs: manter ambos com nome numerado, ignorar somente em cópias, cancelar. Sem substituição destrutiva, mescla ou regras data/tamanho. Transferências dentro do mesmo ZIP ainda rejeitam colisões.
+- Propriedades a partir dos índices e cabeçalhos: formato, tamanho compactado/expandido quando conhecido, arquivos/pastas, proteção ZIP, método, comentário e sinalizador split ZIP. Não afirma integridade sem teste. Pesquisa em subpastas por nome/extensão, paginação de 200 resultados, abre pasta correspondente; não seleciona resultados de várias pastas.
+- Testes: manifestação e preservação da origem modificada, alias sem sobrescrita. Necessários testes reais de SD, cancelamento, colisão, múltiplas pastas e pesquisa. RAR5, volumes, edição de comentários, recuperação automática e gerenciamento de backups permanecem pendentes.

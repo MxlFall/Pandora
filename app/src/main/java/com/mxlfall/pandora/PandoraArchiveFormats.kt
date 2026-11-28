@@ -220,6 +220,7 @@ internal object PandoraArchiveFormats {
             }
         }
     }
+    fun allItems(file:File):List<PandoraArchiveBrowser.Item> = index(file).folders.values.flatten().map{PandoraArchiveBrowser.Item(it.path.substringAfterLast('/'),it.path,it.folder,it.size,0)}
     fun directory(file:File,folder:String,offset:Int):JSONObject{
         require(offset in 0..MAX_ENTRIES*2){"Página inválida."}
         val list=index(file).folders[folder]?:error("Pasta não encontrada.")
