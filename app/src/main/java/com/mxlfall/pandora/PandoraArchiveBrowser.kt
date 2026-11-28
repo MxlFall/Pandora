@@ -17,8 +17,8 @@ internal object PandoraArchiveBrowser {
     private const val IMAGE_LIMIT = 8 * 1024 * 1024
     data class Item(val name: String, val path: String, val folder: Boolean, val size: Long, val modified: Long = 0)
     data class Page(val items: List<Item>, val total: Int)
-    private data class Index(val key: String, val folders: Map<String, List<Item>>)
-    private var cached: Index? = null
+    private data class Index(val folders: Map<String, List<Item>>,val nodes:Int,val chars:Long)
+    private val cached=LinkedHashMap<String,Index>(4,.75f,true)
 
     private fun checkArchive(file: File) {
         require(file.isFile && file.canRead() && file.extension.equals("zip", true)) {
@@ -27,7 +27,7 @@ internal object PandoraArchiveBrowser {
     }
 
     @Synchronized
-    fun invalidate() { cached = null }
+    fun invalidate(file:File?=null) { if(file==null)cached.clear() else cached.keys.removeAll{it.startsWith(file.canonicalPath+":")} }
 
     @Synchronized
     fun children(file: File, folder: String, offset: Int, limit: Int = PAGE_SIZE): Page {
@@ -35,15 +35,16 @@ internal object PandoraArchiveBrowser {
         require(offset in 0..MAX_ENTRIES * 2 && limit in 1..MAX_ENTRIES * 2) { "Página inválida." }
         if (folder.isNotEmpty()) PandoraZipOperations.safeEntryParts(folder)
         val key = file.canonicalPath + ":" + PandoraArchiveEncoding.revision(file)
-        val index = cached?.takeIf { it.key == key } ?: run {
+        val index = cached[key] ?: run {
             val folders = linkedMapOf<String, MutableMap<String, Item>>()
             folders[""] = linkedMapOf()
+            var nodes = 0
+            var pathChars = 0L
             ZipFile(file, PandoraArchiveEncoding.charset(file)).use { zip ->
                 require(zip.size() <= MAX_ENTRIES) { "ZIP contém itens demais." }
                 val entries = zip.entries()
-                var nodes = 0
-                var pathChars = 0L
                 while (entries.hasMoreElements()) {
+                    if(Thread.currentThread().isInterrupted)throw java.io.IOException("Leitura interrompida.")
                     val entry = entries.nextElement()
                     val parts = PandoraZipOperations.safeEntryParts(entry.name)
                     var parent = ""
@@ -68,9 +69,12 @@ internal object PandoraArchiveBrowser {
                     }
                 }
             }
-            Index(key, folders.mapValues { (_, items) ->
+            Index(folders.mapValues { (_, items) ->
                 items.values.sortedWith(compareBy<Item> { !it.folder }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.name })
-            }).also { cached = it }
+            },nodes,pathChars).also { value ->
+                cached[key]=value
+                while(cached.size>4||cached.values.sumOf{it.nodes}>50000||cached.values.sumOf{it.chars}>8_000_000L)cached.remove(cached.keys.first())
+            }
         }
         val items = index.folders[folder] ?: error("Pasta interna não encontrada.")
         val start = offset.coerceAtMost(items.size)
@@ -103,11 +107,14 @@ internal object PandoraArchiveBrowser {
         }
         checkArchive(file)
         PandoraZipOperations.safeEntryParts(path)
-        return ZipFile(file, PandoraArchiveEncoding.charset(file)).use { zip ->
+        return ZipFile(file, PandoraArchiveEncoding.charset(file)).use { zip -> readZipBounded(zip,path,limit,truncate) }
+    }
+    private fun readZipBounded(zip:ZipFile,path:String,limit:Int,truncate:Boolean):Pair<ByteArray,Boolean>{
+            PandoraZipOperations.safeEntryParts(path)
             val entry = zip.getEntry(path) ?: error("Arquivo interno não encontrado.")
             require(!entry.isDirectory) { "Selecione um arquivo." }
             if (!truncate) require(entry.size in 0..limit.toLong()) { "Arquivo grande demais para a prévia." }
-            zip.getInputStream(entry).use { input ->
+            return zip.getInputStream(entry).use { input ->
                 val out = ByteArrayOutputStream()
                 val buffer = ByteArray(8192)
                 while (out.size() <= limit) {
@@ -120,7 +127,6 @@ internal object PandoraArchiveBrowser {
                 require(truncate || !clipped) { "Arquivo grande demais para a prévia." }
                 (if (clipped) data.copyOf(limit) else data) to clipped
             }
-        }
     }
 
     fun textPreview(file: File, path: String): Pair<String, Boolean> {
@@ -132,6 +138,9 @@ internal object PandoraArchiveBrowser {
         val ext = path.substringAfterLast('.', "").lowercase()
         if (ext !in setOf("jpg","jpeg","png","webp","bmp","gif","heic","heif","avif")) return null
         val (bytes, _) = readBounded(file, path, IMAGE_LIMIT, false)
+        return decodeThumbnail(bytes)
+    }
+    private fun decodeThumbnail(bytes:ByteArray):Bitmap?{
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if(bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
@@ -143,21 +152,36 @@ internal object PandoraArchiveBrowser {
 
     fun thumbnails(file:File, paths:JSONArray):JSONObject {
         require(paths.length() in 1..12){"Seleção de miniaturas inválida."}
-        val rows=JSONArray()
-        for(i in 0 until paths.length()){
-            if(Thread.currentThread().isInterrupted)break
-            val path=paths.getString(i)
-            val data=try{
-                thumbnail(file,path)?.let{bitmap->
+        val wanted=(0 until paths.length()).map{paths.getString(it)}.distinct()
+        val result=linkedMapOf<String,String>()
+        fun image(path:String)=path.substringAfterLast('.', "").lowercase() in setOf("jpg","jpeg","png","webp","bmp","gif","heic","heif","avif")
+        fun encode(path:String,bytes:ByteArray){
+            if(!image(path))return
+            try{
+                decodeThumbnail(bytes)?.let{bitmap->
                     try{
                         val out=ByteArrayOutputStream()
-                        if(bitmap.compress(Bitmap.CompressFormat.PNG,100,out)&&out.size()<=400_000)
-                            Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP) else ""
+                        // WebP lossy avoids large PNG/base64 payloads for photographs.
+                        if(bitmap.compress(Bitmap.CompressFormat.WEBP,78,out)&&out.size()<=120_000)
+                            result[path]=Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP)
                     }finally{bitmap.recycle()}
-                }?:""
-            }catch(_:Exception){""}catch(_:OutOfMemoryError){""}
-            rows.put(JSONArray().put(path).put(data))
+                }
+            }catch(_:Exception){}catch(_:OutOfMemoryError){}
         }
+        if(PandoraArchiveFormats.special(file)){
+            PandoraArchiveFormats.thumbnailBatch(file,wanted.filter{image(it)},IMAGE_LIMIT){path,bytes->encode(path,bytes)}
+        }else{
+            ZipFile(file,PandoraArchiveEncoding.charset(file)).use{zip->
+                for(path in wanted){
+                    if(Thread.currentThread().isInterrupted)break
+                    if(!image(path))continue
+                    try{encode(path,readZipBounded(zip,path,IMAGE_LIMIT,false).first)}
+                    catch(_:Exception){}catch(_:OutOfMemoryError){}
+                }
+            }
+        }
+        val rows=JSONArray()
+        for(path in wanted)rows.put(JSONArray().put(path).put(result[path].orEmpty()))
         return JSONObject().put("ok",true).put("items",rows)
     }
 

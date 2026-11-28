@@ -1,0 +1,8 @@
+# Pandora 0.17.5 — Archive Performance
+Base assinada 0.17.4, run 46120625323, versionCode 46.
+- Primeira página de metadados exibida antes das demais; lotes restantes assíncronos; seleção global espera a listagem completa. Busca e fila multimídia refletem itens já carregados. Ordenação reutilizada enquanto a lista/preferências não mudam.
+- Índices LRU limitados a quatro ZIPs/três outros compactados, com tetos agregados por motor de 50 mil nós e 8 milhões de caracteres. Não há indexação parcial do diretório central; primeiro lote depende do índice completo. TAR.GZ precisa percorrer fluxo.
+- Miniaturas em lote com uma abertura, WebP 78 e limite de 120 KB por imagem, cache JS LRU de até 8 MiB estimados, lookup por nome em mapa. 7Z leitura sequencial para lotes, extração e verificação; não garante ganho em todos os arquivos sólidos.
+- Cache de arquivos materializados até 1 GiB; evicção sob pressão de entradas não utilizadas nesta execução e mais antigas que 1h. Arquivos emprestados a leitores são protegidos durante o processo. Não remove arquivos do usuário.
+- Extração seletiva em destino local: staging no mesmo volume, CRC/tamanho no motor, publicação por renomeação sem recópia; SAF continua com staging privado e cópia verificada. Cancelamento mantém itens publicados. Edição interna consulta seleção por conjunto em vez de busca quadrática.
+- Testes unitários para publicação local, cache e lote 7Z. Medir tempo, RAM e I/O em dispositivo; sem benchmark nesta entrega. Visualizadores que exigem arquivo real, edição transacional, transferências entre ZIPs e SAF continuam usando temporários. Renderização ainda não é virtualização completa. Não há novas opções de compressão nesta fase.

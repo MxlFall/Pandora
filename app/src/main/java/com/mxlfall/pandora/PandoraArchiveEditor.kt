@@ -59,10 +59,15 @@ internal object PandoraArchiveEditor {
                 val selected=names.map{selectionPrefix+it}.toSet()
                 if(operation in setOf("delete","rename","copy","move"))require(selected.all{tree.containsKey(it)}){"Item não encontrado."}
                 fun matches(path:String,root:String)=path==root||path.startsWith("$root/")
+                fun selectedRoot(path:String):String?{
+                    if(!path.startsWith(selectionPrefix))return null
+                    val root=selectionPrefix+path.removePrefix(selectionPrefix).substringBefore('/')
+                    return root.takeIf{it in selected}
+                }
                 val plan=mutableListOf<Item>()
                 when(operation){
                     "delete"->{
-                        plan.addAll(original.filterNot{item->selected.any{matches(item.path,it)}})
+                        plan.addAll(original.filterNot{item->selectedRoot(item.path)!=null})
                         affected=names.size
                     }
                     "rename"->{
@@ -86,7 +91,7 @@ internal object PandoraArchiveEditor {
                             require(!tree.containsKey(target)){"Já existe um item com esse nome: "+target}
                         }
                         for(item in original){
-                            val root=selected.firstOrNull{matches(item.path,it)}
+                            val root=selectedRoot(item.path)
                             if(root==null||operation=="copy")plan.add(item)
                             if(root!=null)plan.add(item.copy(path=targets.getValue(root)+item.path.removePrefix(root)))
                         }
@@ -167,7 +172,7 @@ internal object PandoraArchiveEditor {
             beforeCommit()
             require(archive.length()==oldLength&&archive.lastModified()==oldTime){"ZIP original foi alterado durante a operação."}
             Files.move(temp.toPath(),archive.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING)
-            PandoraArchiveBrowser.invalidate()
+            PandoraArchiveBrowser.invalidate(archive)
             return affected
         }finally{temp.delete()}
     }

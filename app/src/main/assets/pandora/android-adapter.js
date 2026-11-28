@@ -834,7 +834,7 @@
   }
   function archiveLoad(tab,folder,refresh=false){
     const z=tab.archive,gen=++z.generation;
-    z.folder=folder;z.entries=[];z.total=0;z.limit=100;z.loading=true;z.error='';
+    z.folder=folder;z.entries=[];z.byName=new Map();z.total=0;z.limit=100;z.loading=true;z.fetching=true;z.error='';z.sorted=null;
     tab.title=folder?folder.split('/').at(-1):z.name;
     tab.path=['ZIP',...z.path,...(folder?folder.split('/'):[])];
     tab._resetScroll=true;tab._scrollTop=0;tab.selected.clear();selectionMode=false;clearSearch();render();
@@ -843,25 +843,32 @@
       if(!valid())return;
       perform('archiveDirectory',{path:z.path,folder,offset},r=>{
         if(!valid())return;
-        if(!r.ok){z.loading=false;z.error=r.message||'ZIP indisponível.';if(active===tab.id)render();return}
+        if(!r.ok){z.loading=false;z.fetching=false;z.error=r.message||'Compactado indisponível.';if(active===tab.id)render();return}
         const rows=Array.isArray(r.items)?r.items:[];
         if(offset===0){z.revision=r.revision||'';z.encoding=r.encoding||'UTF-8';z.readOnly=Boolean(r.readOnly);z.encrypted=Boolean(r.encrypted);z.locked=Boolean(r.locked);}
-        else if(z.revision!==(r.revision||'')){z.loading=false;z.error='O ZIP mudou durante a leitura. Atualize a pasta.';if(current()===tab)render();return}
+        else if(z.revision!==(r.revision||'')){z.loading=false;z.fetching=false;z.error='O ZIP mudou durante a leitura. Atualize a pasta.';if(current()===tab)render();return}
         z.total=Number(r.count)||0;
         for(const row of rows){
           const name=String(row[0]),type=row[1]?'folder':classifiedType(name,'file');
-          z.entries.push({name,type,path:folder?folder+'/'+name:name,size:Number(row[2])||0,modified:Number(row[3])||0,date:Number(row[3])||0,created:null});
+          const item={name,type,path:folder?folder+'/'+name:name,size:Number(row[2])||0,modified:Number(row[3])||0,date:Number(row[3])||0,created:null};
+          z.entries.push(item);z.byName.set(name,item);
         }
         const nextOffset=offset+rows.length;
-        if(nextOffset<z.total&&rows.length){load(nextOffset);return}
-        z.loading=false;if(active===tab.id)render();
+        z.sorted=null;z.loading=false;
+        if(nextOffset<z.total&&rows.length){
+          if(active===tab.id&&(offset===0||z.limit>=offset||searchQuery(tab)))render();
+          setTimeout(()=>load(nextOffset),0);return;
+        }
+        z.fetching=false;if(active===tab.id)render();
       });
     }
     load(0);
   }
   function archiveItems(tab,query=''){
     const p=prefs(tab),q=query.toLocaleLowerCase('pt-BR');
-    return tab.archive.entries.filter(f=>(p.hidden||!f.name.startsWith('.'))&&(!q||f.name.toLocaleLowerCase('pt-BR').includes(q)))
+    const z=tab.archive,key=JSON.stringify([p.hidden,p.sort,p.ascending,q,z.entries.length]);
+    if(z.sorted?.key===key)return z.sorted.items;
+    const items=z.entries.filter(f=>(p.hidden||!f.name.startsWith('.'))&&(!q||f.name.toLocaleLowerCase('pt-BR').includes(q)))
       .sort((a,b)=>{
         const priority=Number(b.type==='folder')-Number(a.type==='folder');if(priority)return priority;
         const nameOrder=a.name.localeCompare(b.name,'pt-BR',{numeric:true});
@@ -869,6 +876,7 @@
           ['Data','Modificação'].includes(p.sort)?a.modified-b.modified:nameOrder;
         return (p.ascending?1:-1)*(cmp||nameOrder);
       });
+    z.sorted={key,items};return items;
   }
   window.PandoraArchiveHTML=function(tab,query=''){
     const z=tab.archive;
@@ -876,17 +884,21 @@
     if(z.error)return '<div class="tool-page"><p class="empty-message">'+esc(z.error)+'</p><button class="action secondary" data-zip-retry>Tentar novamente</button></div>';
     const all=archiveItems(tab,query);
     const grid=explorerGridHTML(tab,all.slice(0,z.limit),prefs(tab),selectionMode&&tab.id===active,'data-zip-file',query?'Nenhum resultado encontrado.':'Pasta vazia.');
-    return (z.locked?'<button class="action secondary" data-zip-unlock>Informar senha do ZIP</button>':'')+grid+(all.length>z.limit?'<button type="button" class="action secondary" data-zip-more style="display:block;margin:12px auto">Carregar mais</button>':'');
+    return (z.locked?'<button class="action secondary" data-zip-unlock>Informar senha do ZIP</button>':'')+grid+(z.fetching?'<p class="note" style="text-align:center">Carregando '+z.entries.length+' / '+z.total+' itens…</p>':'')+(all.length>z.limit?'<button type="button" class="action secondary" data-zip-more style="display:block;margin:12px auto">Carregar mais</button>':'');
   };
   const zipPreviewBase=window.PandoraFilePreview;
   const archiveThumbCache=new Map(),archiveThumbPending=new Set();
+  let archiveThumbBytes=0;
+  function dropArchiveThumb(key){const old=archiveThumbCache.get(key);if(old!==undefined){archiveThumbBytes-=old.length*2;archiveThumbCache.delete(key)}}
+  function putArchiveThumb(key,value){dropArchiveThumb(key);archiveThumbCache.set(key,value);archiveThumbBytes+=value.length*2;while(archiveThumbCache.size>192||archiveThumbBytes>8*1024*1024)dropArchiveThumb(archiveThumbCache.keys().next().value)}
+  function getArchiveThumb(key){const value=archiveThumbCache.get(key);if(value!==undefined){archiveThumbCache.delete(key);archiveThumbCache.set(key,value)}return value}
   let archiveThumbObserver=null;
   const thumbKey=(tab,f)=>JSON.stringify([tab.archive.path,tab.archive.revision||'',f.path]);
-  function thumbHTML(data,name){return '<span class="file-media-thumb"><img loading="lazy" alt="'+esc(name)+'" src="data:image/png;base64,'+data+'">'+thumbnailTypeBadge('image',name)+'</span>'}
+  function thumbHTML(data,name){return '<span class="file-media-thumb"><img loading="lazy" alt="'+esc(name)+'" src="data:image/webp;base64,'+data+'">'+thumbnailTypeBadge('image',name)+'</span>'}
   window.PandoraFilePreview=(file,tab)=>{
     if(!archiveTab(tab))return zipPreviewBase(file,tab);
     if(file.type!=='image'||tab.archive.locked)return iconFor(file.type);
-    const key=thumbKey(tab,file),cached=archiveThumbCache.get(key);
+    const key=thumbKey(tab,file),cached=getArchiveThumb(key);
     return '<span data-zip-thumb="'+esc(file.name)+'">'+(cached?thumbHTML(cached,file.name):iconFor(file.type))+'</span>';
   };
   function watchZipThumbs(tab,page){
@@ -900,7 +912,7 @@
       timer=null;
       if(current()!==tab||z.generation!==gen)return;
       const batch=[...pending].slice(0,12);batch.forEach(x=>pending.delete(x));
-      const files=batch.map(name=>z.entries.find(f=>f.name===name)).filter(Boolean)
+      const files=batch.map(name=>z.byName?.get(name)).filter(Boolean)
         .filter(f=>!archiveThumbCache.has(thumbKey(tab,f))&&!archiveThumbPending.has(thumbKey(tab,f)));
       if(files.length){
         const keys=files.map(f=>thumbKey(tab,f));keys.forEach(x=>archiveThumbPending.add(x));
@@ -910,8 +922,7 @@
           if(r.ok)for(const [path,data] of r.items||[]){
             const f=files.find(x=>x.path===path);if(!f)continue;
             const key=thumbKey(tab,f),safe=/^[A-Za-z0-9+/=]+$/.test(data||'')?data:'';
-            archiveThumbCache.set(key,safe);
-            while(archiveThumbCache.size>96)archiveThumbCache.delete(archiveThumbCache.keys().next().value);
+            putArchiveThumb(key,safe);
             if(safe&&current()===tab){
               for(const el of $('pages').querySelectorAll('[data-zip-thumb]')){
                 if(el.dataset.zipThumb===f.name)el.innerHTML=thumbHTML(safe,f.name);
@@ -929,7 +940,7 @@
       if(pending.size&&!timer)timer=setTimeout(flush,30);
     },{root:page,rootMargin:'100px'});
     for(const el of page.querySelectorAll('[data-zip-thumb]')){
-      const f=z.entries.find(x=>x.name===el.dataset.zipThumb);
+      const f=z.byName?.get(el.dataset.zipThumb);
       if(f&&!archiveThumbCache.has(thumbKey(tab,f)))archiveThumbObserver.observe(el);
     }
   }
@@ -956,7 +967,7 @@
       if(r.ok||r.partial){
         if(source&&clipboard===source)clipboard=null;
         const affected=[pathKey(z.path),...(operation==='moveZip'&&source?.archivePath?[pathKey(source.archivePath)]:[])];
-        for(const key of [...archiveThumbCache.keys()]){try{if(affected.includes(pathKey(JSON.parse(key)[0])))archiveThumbCache.delete(key)}catch(_){archiveThumbCache.delete(key)}}
+        for(const key of [...archiveThumbCache.keys()]){try{if(affected.includes(pathKey(JSON.parse(key)[0])))dropArchiveThumb(key)}catch(_){dropArchiveThumb(key)}}
         for(const tab of tabs.filter(x=>archiveTab(x)&&affected.includes(pathKey(x.archive.path)))){
           if(current()===tab)archiveLoad(tab,tab.archive.folder,true);
           else{tab.archive.dirty=true;tab.archive.generation++}
@@ -1044,7 +1055,7 @@
       if(!selectionMode&&clipboard){$('pasteBottom').classList.remove('hidden');$('pasteBottom').querySelector('[data-operation="paste"]').disabled=!canZipPaste(t)}
       if(z.dirty){z.dirty=false;setTimeout(()=>{if(current()===t)archiveLoad(t,z.folder,true);else z.dirty=true},0)}
       zipSelectionBar.querySelectorAll('button').forEach(b=>b.disabled=!t.selected.size||(b.dataset.zipAction==='cut'&&!zipWritable(t)));
-      if(!selectionMode)$('navLabel').innerHTML=esc(z.name)+(z.folder?'<small>'+esc(z.folder.split('/').join(' / '))+'</small>':'<small>ZIP</small>');
+      if(!selectionMode)$('navLabel').innerHTML=esc(z.name)+(z.folder?'<small>'+esc(z.folder.split('/').join(' / '))+'</small>':'<small>'+esc(z.name.split('.').at(-1).toUpperCase())+'</small>');
       const page=$('pages').querySelector('[data-page="'+t.id+'"]'),more=page?.querySelector('[data-zip-more]');
       watchZipThumbs(t,page);
       if(more&&typeof IntersectionObserver!=='undefined'){
@@ -1077,7 +1088,7 @@
     const t=current();
     if(!archiveTab(t))return zipCommandBase(action);
     if(action==='select'){hideMenu();clearSearch();t.selected.clear();selectionMode=true;render();return}
-    if(action==='selectall'){hideMenu();const names=archiveItems(t).map(f=>f.name);selectionMode=true;if(names.every(n=>t.selected.has(n)))t.selected.clear();else names.forEach(n=>t.selected.add(n));render();return}
+    if(action==='selectall'){hideMenu();if(t.archive.fetching){toast('Aguarde a listagem completa para selecionar todos.');return}const names=archiveItems(t).map(f=>f.name);selectionMode=true;if(names.every(n=>t.selected.has(n)))t.selected.clear();else names.forEach(n=>t.selected.add(n));render();return}
     if(['zip:copy','zip:cut','zip:extract','zip:delete','zip:rename'].includes(action)){zipSelectionAction(action.split(':')[1]);return}
     if(action==='zip:unlock'){
       hideMenu();unlockArchive(t);return;

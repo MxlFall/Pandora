@@ -21,11 +21,11 @@ internal object PandoraArchiveFormats {
     private const val MAX_VIEW=512L*1024*1024
     private const val MAX_CACHE=1024L*1024*1024
     private data class Entry(val path:String,val folder:Boolean,val size:Long,val encrypted:Boolean=false)
-    private data class Index(val entries:List<Entry>,val folders:Map<String,List<Entry>>)
+    private data class Index(val entries:List<Entry>,val folders:Map<String,List<Entry>>,val nodes:Int,val chars:Long)
     private data class Password(val chars:CharArray,val token:String)
     private val passwords=linkedMapOf<String,Password>()
     private val types=linkedMapOf<String,Boolean>()
-    private var cached:Pair<String,Index>?=null
+    private val cached=LinkedHashMap<String,Index>(4,.75f,true)
     private val session=UUID.randomUUID().toString()
     private var cleanedOldProtectedCache=false
     private fun key(file:File)=file.canonicalPath+":"+PandoraArchiveEncoding.revision(file)
@@ -97,7 +97,7 @@ internal object PandoraArchiveFormats {
     }
     /** Visitor invokes the writer only for entries whose data is requested.
      * Writer is valid only during the current callback. */
-    private fun visit(file:File,visitor:(Entry,(OutputStream)->Unit)->Unit){
+    private fun visit(file:File,sequential:Boolean=false,stop:()->Boolean={false},visitor:(Entry,(OutputStream)->Unit)->Unit){
         supported(file);var count=0;var declared=0L
         fun emit(entry:Entry,writer:(OutputStream)->Unit){
             check();require(++count<=MAX_ENTRIES){"Compactado contém itens demais."}
@@ -115,6 +115,7 @@ internal object PandoraArchiveFormats {
                     reader.use{zip->
                         zip.setCharset(PandoraArchiveEncoding.charset(file))
                         for(h in zip.fileHeaders){
+                            if(stop())break
                             val path=normalized(h.fileName)?:continue
                             emit(Entry(path,h.isDirectory,h.uncompressedSize,h.isEncrypted)){out->
                                 require(!h.isEncrypted||secret!=null){"Informe a senha do ZIP em Opções."}
@@ -128,7 +129,20 @@ internal object PandoraArchiveFormats {
                 val options=org.apache.commons.compress.archivers.sevenz.SevenZFileOptions.builder()
                     .withMaxMemoryLimitInKb(64*1024).build()
                 org.apache.commons.compress.archivers.sevenz.SevenZFile(file,options).use{seven->
-                    for(h in seven.entries){
+                    if(sequential){
+                        val input=object:InputStream(){
+                            override fun read():Int=seven.read()
+                            override fun read(b:ByteArray,off:Int,len:Int):Int=seven.read(b,off,len)
+                        }
+                        while(!stop()){
+                            check()
+                            val h=seven.nextEntry?:break
+                            require(!h.isAntiItem){"7Z contém entrada especial não suportada."}
+                            val path=normalized(h.name)?:continue
+                            emit(Entry(path,h.isDirectory,h.size)){out->copyStream(input,out,h.size,MAX_ONE,false)}
+                        }
+                    }else for(h in seven.entries){
+                        if(stop())break
                         require(!h.isAntiItem){"7Z contém entrada especial não suportada."}
                         val path=normalized(h.name)?:continue
                         emit(Entry(path,h.isDirectory,h.size)){out->
@@ -142,6 +156,7 @@ internal object PandoraArchiveFormats {
                 com.github.junrar.Archive(file,options).use{rar->
                     require(!rar.isEncrypted){"RAR com senha não suportado."}
                     for(h in rar.fileHeaders){
+                        if(stop())break
                         require(!h.isEncrypted&&!h.isSplitBefore&&!h.isSplitAfter){"RAR criptografado ou dividido em volumes não suportado."}
                         val path=normalized(h.fileName,true)?:continue
                         emit(Entry(path,h.isDirectory,h.fullUnpackSize)){out->rar.extractFile(h,out)}
@@ -159,7 +174,7 @@ internal object PandoraArchiveFormats {
                         override fun skip(n:Long):Long=super.skip(n).also{account(it)}
                     }
                     TarArchiveInputStream(limited).use{tar->
-                        while(true){
+                        while(!stop()){
                             check();val h=tar.nextTarEntry?:break
                             require((h.isDirectory||h.isFile)&&!h.isSymbolicLink&&!h.isLink&&!h.isSparse){"TAR contém link ou entrada especial não suportada."}
                             val path=normalized(h.name)?:continue
@@ -175,8 +190,8 @@ internal object PandoraArchiveFormats {
             else->error("Formato não suportado.")
         }
     }
-    @Synchronized private fun index(file:File):Index{
-        val key=key(file);cached?.takeIf{it.first==key}?.let{return it.second}
+    private fun index(file:File):Index{
+        val key=key(file);synchronized(cached){cached[key]?.let{return it}}
         val entries=mutableListOf<Entry>()
         val explicit=hashSetOf<String>()
         val folders=linkedMapOf<String,MutableMap<String,Entry>>("" to linkedMapOf())
@@ -198,13 +213,18 @@ internal object PandoraArchiveFormats {
                 parent=path
             }
         }
-        return Index(entries,folders.mapValues{(_,v)->v.values.sortedWith(compareBy<Entry>{!it.folder}.thenBy{it.path.lowercase()})}).also{cached=key to it}
+        return Index(entries,folders.mapValues{(_,v)->v.values.sortedWith(compareBy<Entry>{!it.folder}.thenBy{it.path.lowercase()})},nodes,chars).also{value->
+            synchronized(cached){
+                cached[key]=value
+                while(cached.size>3||cached.values.sumOf{it.nodes}>50000||cached.values.sumOf{it.chars}>8_000_000L)cached.remove(cached.keys.first())
+            }
+        }
     }
     fun directory(file:File,folder:String,offset:Int):JSONObject{
         require(offset in 0..MAX_ENTRIES*2){"Página inválida."}
         val list=index(file).folders[folder]?:error("Pasta não encontrada.")
         val rows=JSONArray()
-        list.drop(offset).take(500).forEach{rows.put(JSONArray().put(it.path.substringAfterLast('/')).put(it.folder).put(it.size.coerceAtLeast(0)).put(0))}
+        list.subList(offset.coerceAtMost(list.size),minOf(offset+500,list.size)).forEach{rows.put(JSONArray().put(it.path.substringAfterLast('/')).put(it.folder).put(it.size.coerceAtLeast(0)).put(0))}
         val protected=encrypted(file)
         val locked=protected&&!unlocked(file)
         return JSONObject().put("ok",true).put("items",rows).put("count",list.size).put("offset",offset)
@@ -215,11 +235,26 @@ internal object PandoraArchiveFormats {
         val entry=index(file).entries.firstOrNull{it.path==path&&!it.folder}?:error("Arquivo interno não encontrado.")
         require(entry.size<=limit){"Arquivo grande demais para abrir."}
         var total=-1L
-        visit(file){item,writer->if(item.path==entry.path)total=bounded(out,item.size,limit,false,writer)}
+        visit(file,stop={total>=0}){item,writer->if(item.path==entry.path)total=bounded(out,item.size,limit,false,writer)}
         require(total>=0){"Arquivo interno não encontrado."};return total
     }
     fun bytes(file:File,path:String,limit:Int):ByteArray{
         val out=ByteArrayOutputStream();read(file,path,out,limit.toLong());return out.toByteArray()
+    }
+    /** One traversal for a batch, only one decompressed image retained at a time. */
+    fun thumbnailBatch(file:File,paths:List<String>,limit:Int,consume:(String,ByteArray)->Unit){
+        val wanted=paths.toHashSet()
+        val remaining=index(file).entries.filter{!it.folder&&it.path in wanted&&it.size in 1..limit.toLong()}.map{it.path}.toHashSet()
+        if(remaining.isEmpty())return
+        try{
+            visit(file,sequential=true,stop={remaining.isEmpty()}){item,writer->
+                if(remaining.remove(item.path)){
+                    val out=ByteArrayOutputStream()
+                    bounded(out,item.size,limit.toLong(),false,writer)
+                    consume(item.path,out.toByteArray())
+                }
+            }
+        }catch(_:Exception){}catch(_:OutOfMemoryError){}
     }
     @Synchronized fun materialize(cache:File,file:File,path:String):File{
         val entry=index(file).entries.firstOrNull{it.path==path&&!it.folder}?:error("Arquivo interno não encontrado.")
@@ -234,10 +269,8 @@ internal object PandoraArchiveFormats {
         val base=if(protected)File(root,"protected-"+session)else root
         val name=UUID.nameUUIDFromBytes((key(file)+":"+path+":"+(secret?.token?:"")).toByteArray()).toString()
         val folder=File(base,name);val target=File(folder,path.substringAfterLast('/'))
-        if(target.isFile&&(entry.size<0||target.length()==entry.size))return target
-        val used=root.walkTopDown().filter{it.isFile}.sumOf{it.length()}
-        val available=minOf(MAX_VIEW,MAX_CACHE-used)
-        require(available>0&&entry.size<=available){"Cache cheio ou arquivo interno grande demais."}
+        if(target.isFile&&(entry.size<0||target.length()==entry.size)){PandoraArchiveCache.retain(folder);target.setLastModified(System.currentTimeMillis());return target}
+        val available=PandoraArchiveCache.room(root,folder,entry.size.coerceAtLeast(0),MAX_VIEW)
         require(folder.isDirectory||folder.mkdirs()){"Cache indisponível."}
         if(entry.size>=0)PandoraStorageErrors.requireSpace(folder,entry.size)
         val tmp=File(folder,".part-"+UUID.randomUUID())
@@ -259,7 +292,7 @@ internal object PandoraArchiveFormats {
         PandoraStorageErrors.requireSpace(stage,entries.sumOf{it.size.coerceAtLeast(0)})
         var total=0L
         PandoraOperation.total(entries.size)
-        visit(file){entry,writer->
+        visit(file,sequential=true){entry,writer->
             if(chosen(entry)){
                 val target=File(stage,entry.path.removePrefix(prefix))
                 require(PandoraPathPolicy.isChild(stage.canonicalPath,target.canonicalPath)){"Destino inválido."}
@@ -277,7 +310,7 @@ internal object PandoraArchiveFormats {
     fun verify(file:File):PandoraArchiveEditor.Verification{
         val idx=index(file);var total=0L;var files=0
         PandoraOperation.total(idx.entries.size)
-        visit(file){entry,writer->
+        visit(file,sequential=true){entry,writer->
             PandoraOperation.item(entry.path,entry.size.coerceAtLeast(0))
             if(!entry.folder){total+=bounded(discard,entry.size,minOf(MAX_ONE,MAX_TOTAL-total),true,writer);files++}
             PandoraOperation.next()

@@ -59,11 +59,8 @@ internal object PandoraArchiveAccess {
         ZipFile(archive, PandoraArchiveEncoding.charset(archive)).use{zip->
             val entry=zip.getEntry(path)?:error("Arquivo interno não encontrado.")
             require(!entry.isDirectory&&entry.size in 0..MAX_VIEW){"Arquivo grande demais para abrir diretamente; extraia primeiro."}
-            if(target.isFile&&target.length()==entry.size){target.setLastModified(System.currentTimeMillis());return target}
-            val cutoff=System.currentTimeMillis()-24L*60*60*1000
-            root.listFiles()?.filter{it!=folder&&it.listFiles()?.all{f->f.lastModified()<cutoff}==true}?.forEach{it.deleteRecursively()}
-            val used=root.walkTopDown().filter{it.isFile}.sumOf{it.length()}
-            require(used+entry.size<=MAX_CACHE){"Cache de arquivos compactados cheio. Libere espaço ou extraia o arquivo."}
+            if(target.isFile&&target.length()==entry.size){PandoraArchiveCache.retain(folder);target.setLastModified(System.currentTimeMillis());return target}
+            PandoraArchiveCache.room(root,folder,entry.size,MAX_VIEW)
             PandoraStorageErrors.requireSpace(root,entry.size)
             require(folder.isDirectory||folder.mkdirs()){"Cache indisponível."}
             val temp=File(folder,".pandora-"+UUID.randomUUID()+".part")
@@ -73,6 +70,33 @@ internal object PandoraArchiveAccess {
                 return target
             }finally{temp.delete()}
         }
+    }
+
+    fun publishLocal(inputs:List<File>,destination:File):LocalFileOperations.Report{
+        require(destination.isDirectory&&destination.canWrite()){"Pasta de destino sem acesso."}
+        var completed=0
+        val errors=mutableListOf<String>()
+        PandoraOperation.total(inputs.size)
+        PandoraOperation.current.get()?.done=0
+        for(source in inputs){
+            try{
+                PandoraOperation.check()
+                require(source.exists()&&source.parentFile?.parentFile?.canonicalPath==destination.canonicalPath){"Arquivo temporário inválido."}
+                val target=PandoraOperation.target(source,destination)?:error("Nome já existente no destino; item ignorado.")
+                PandoraOperation.item(source.name)
+                PandoraFileTasks.locks.withPaths(listOf(target.canonicalPath)){
+                    PandoraOperation.check()
+                    require(!target.exists()){"O destino já existe."}
+                    // Sibling directory on the same volume: no extraction/copy of bytes a second time.
+                    Files.move(source.toPath(),target.toPath())
+                }
+                completed++
+            }catch(e:Exception){
+                errors.add(source.name+": "+PandoraStorageErrors.describe(e))
+                if(e is OperationCancelled)break
+            }finally{PandoraOperation.next()}
+        }
+        return LocalFileOperations.Report(completed,errors)
     }
 
     /** Selection is made in a single virtual directory. Preserve chosen folder trees. */

@@ -1118,14 +1118,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             "archiveExtractSelection" -> {
                 val source=archiveFile(request.getJSONArray("path"))
                 val destination=resolve(request.getJSONArray("destination"))
-                saf.useSaf(destination)
+                val viaSaf=saf.useSaf(destination)
                 val names=request.getJSONArray("names")
                 val selection=(0 until names.length()).map{names.getString(it)}
-                val stage=java.nio.file.Files.createTempDirectory(activity.cacheDir.toPath(),"archive-stage-").toFile()
+                val stage=java.nio.file.Files.createTempDirectory((if(viaSaf)activity.cacheDir else destination).toPath(),".pandora-archive-stage-").toFile()
                 try{
                     val inputs=PandoraArchiveAccess.stageSelection(source,request.optString("folder",""),selection,stage)
                     PandoraOperation.check()
-                    val report=saf.transfer(inputs,destination,false)
+                    val report=if(viaSaf)saf.transfer(inputs,destination,false)else PandoraArchiveAccess.publishLocal(inputs,destination)
                     JSONObject().put("ok",report.errors.isEmpty()).put("completed",report.completed)
                         .put("errors",JSONArray(report.errors)).put("message",report.summary()).toString()
                 }finally{stage.deleteRecursively()}
