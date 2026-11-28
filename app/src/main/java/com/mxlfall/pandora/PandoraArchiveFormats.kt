@@ -125,8 +125,9 @@ internal object PandoraArchiveFormats {
                 }finally{secret?.fill('\u0000')}
             }
             lower.endsWith(".7z")->{
-                org.apache.commons.compress.archivers.sevenz.SevenZFile.builder()
-                    .setFile(file).setMaxMemoryLimitKiB(64*1024).get().use{seven->
+                val options=org.apache.commons.compress.archivers.sevenz.SevenZFileOptions.builder()
+                    .withMaxMemoryLimitInKb(64*1024).build()
+                org.apache.commons.compress.archivers.sevenz.SevenZFile(file,options).use{seven->
                     for(h in seven.entries){
                         require(!h.isAntiItem){"7Z contém entrada especial não suportada."}
                         val path=normalized(h.name)?:continue
