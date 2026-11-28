@@ -1,0 +1,7 @@
+<resources>
+    <style name="PandoraLaunchTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/pandora_brand_background</item>
+        <item name="android:windowSplashScreenBackground">@color/pandora_brand_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/pandora_brand</item>
+    </style>
+</resources>

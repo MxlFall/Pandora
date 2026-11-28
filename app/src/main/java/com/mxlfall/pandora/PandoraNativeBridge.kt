@@ -88,6 +88,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
     private val workers = Executors.newSingleThreadExecutor()
+    private val archiveReader = Executors.newSingleThreadExecutor()
     private val pathLocks = PandoraFileTasks.locks
     // Large gallery indexing must never block real file operations or opening.
     private val mediaWorker = Executors.newSingleThreadExecutor()
@@ -109,6 +110,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         responder = null
         // Process-owned file tasks are independent of this WebView.
         workers.shutdownNow()
+        archiveReader.shutdownNow()
         mediaWorker.shutdownNow()
         catalogueWorker.shutdownNow()
         mediaFiles.clear()
@@ -256,6 +258,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val queue=when{
             command=="mediaIndex"||command=="mediaIndexFull"->mediaWorker
             command=="moduleIndex"||command=="moduleMetadata"->catalogueWorker
+            command=="archiveBrowse"||command=="archivePreview"->archiveReader
             else->workers
         }
         queue.execute{
@@ -683,6 +686,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val sources=selected(request);val destination=folder("destination")
                 sources.map{it.canonicalPath}+(if(request.optBoolean("separate",true))sources.map{File(destination,it.nameWithoutExtension).canonicalPath}else listOf(destination.canonicalPath))
             }
+            "archiveBrowse","archivePreview"->listOf(readFile(request.getJSONArray("path")).canonicalPath)
             "archiveCreate"->names()+File(folder("folder"),checkName(request.getString("name"))).canonicalPath
             "moduleConvert"->listOf(resolve(request.getJSONArray("path")).canonicalPath,moduleFolder("Cópia de Conversão").canonicalPath)
             "moduleExtract"->{
@@ -918,6 +922,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 PandoraRpgImage.decode(file, keyValue)
                 rpgSessionKeys[rpgKeyScope(file)] = keyValue
                 success("Chave autorizada para as imagens deste projeto durante a sessão.")
+            }
+            "archiveBrowse" -> {
+                PandoraArchiveBrowser.list(readFile(request.getJSONArray("path")),
+                    request.optString("folder", ""), request.optInt("offset", 0)).toString()
+            }
+            "archivePreview" -> {
+                PandoraArchiveBrowser.preview(readFile(request.getJSONArray("path")),
+                    request.getString("entry")).toString()
             }
             "archiveCreate" -> {
                 val inputs = selected(request)

@@ -39,9 +39,10 @@ internal object LocalFileOperations {
                 PandoraOperation.check()
                 PandoraFileTasks.locks.withPaths(listOf(target.canonicalPath)){
                     require(!target.exists()){"O destino passou a existir."}
-                    copyChecked(source, target, 0)
+                    val movedDirectly = move && source.isFile && tryLocalMove(source, target)
+                    if (!movedDirectly) copyChecked(source, target, 0)
                     // Once a verified copy is committed, finish the move before honoring cancel.
-                    if (move && !source.deleteRecursively()) {
+                    if (move && !movedDirectly && !source.deleteRecursively()) {
                         errors.add(source.name + ": cópia verificada, mas a origem não foi totalmente removida.")
                     } else complete++
                 }
@@ -51,6 +52,24 @@ internal object LocalFileOperations {
         }
         if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; itens já concluídos foram mantidos.")
         return Report(complete, errors)
+    }
+
+    /** Fast path only for regular files on the same filesystem. Folder copies
+     * retain recursive validation and SAF transfers retain their own engine. */
+    private fun tryLocalMove(source: File, target: File): Boolean {
+        val sameStore = runCatching {
+            java.nio.file.Files.getFileStore(source.toPath()) ==
+                java.nio.file.Files.getFileStore(target.parentFile.toPath())
+        }.getOrDefault(false)
+        if (!sameStore) return false
+        PandoraOperation.check()
+        return try {
+            java.nio.file.Files.move(source.toPath(), target.toPath())
+            true
+        } catch (e: java.io.IOException) {
+            if (!source.exists() || target.exists()) throw e
+            false
+        }
     }
 
     private fun copyChecked(source: File, target: File, depth: Int) {

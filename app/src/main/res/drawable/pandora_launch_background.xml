@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/pandora_brand_background"/>
+    <item android:width="180dp" android:height="180dp" android:gravity="center" android:drawable="@drawable/pandora_brand"/>
+</layer-list>

@@ -18,6 +18,8 @@
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true"
         android:label="Pandora"
+        android:icon="@mipmap/ic_pandora"
+        android:roundIcon="@mipmap/ic_pandora"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <provider
@@ -37,6 +39,7 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" android:resizeableActivity="true" />
         <activity android:name=".LocalExplorerActivity" android:exported="false" />
         <activity android:name=".PandoraWebActivity" android:exported="true"
+            android:theme="@style/PandoraLaunchTheme"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true">

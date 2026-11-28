@@ -1,0 +1,59 @@
+package com.mxlfall.pandora
+
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+class PandoraArchiveBrowserTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    @Test fun implicitFoldersAndPaginationWithoutExtraction() {
+        val archive = temp.newFile("sample.zip")
+        ZipOutputStream(archive.outputStream()).use { zip ->
+            for (i in 0 until 701) {
+                zip.putNextEntry(ZipEntry("Fotos/sub/$i.txt"))
+                zip.write("hello".toByteArray())
+                zip.closeEntry()
+            }
+            zip.putNextEntry(ZipEntry("vazia/"))
+            zip.closeEntry()
+        }
+        val root = PandoraArchiveBrowser.children(archive, "", 0)
+        assertEquals(listOf("Fotos", "vazia"), root.items.map { it.name })
+        assertTrue(root.items.all { it.folder })
+        assertEquals("sub", PandoraArchiveBrowser.children(archive, "Fotos", 0).items.single().name)
+        assertEquals(701, PandoraArchiveBrowser.children(archive, "Fotos/sub", 0).total)
+        assertEquals(100, PandoraArchiveBrowser.children(archive, "Fotos/sub", 0).items.size)
+        assertEquals(1, PandoraArchiveBrowser.children(archive, "Fotos/sub", 700).items.size)
+        assertTrue(PandoraArchiveBrowser.children(archive, "vazia", 0).items.isEmpty())
+        assertEquals("hello" to false, PandoraArchiveBrowser.textPreview(archive, "Fotos/sub/0.txt"))
+        assertEquals(listOf("sample.zip"), temp.root.list()!!.toList())
+    }
+
+    @Test fun unsafeZipIsRejected() {
+        val archive = temp.newFile("unsafe.zip")
+        ZipOutputStream(archive.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("../escape.txt"))
+            zip.write(1)
+            zip.closeEntry()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PandoraArchiveBrowser.children(archive, "", 0)
+        }
+    }
+
+    @Test fun textPreviewIsBounded() {
+        val archive = temp.newFile("large.zip")
+        ZipOutputStream(archive.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("large.txt"))
+            zip.write(ByteArray(200000) { 65 })
+            zip.closeEntry()
+        }
+        val preview = PandoraArchiveBrowser.textPreview(archive, "large.txt")
+        assertEquals(128 * 1024, preview.first.length)
+        assertTrue(preview.second)
+    }
+}

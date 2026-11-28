@@ -192,15 +192,15 @@
   },true);
   function perform(command, payload, onDone) {
     const heavy=Boolean(progressActions[command]);
+    const archiveRead=command==='archiveBrowse'||command==='archivePreview';
     if(heavy&&progressJobs.size>=3){toast('Limite de 3 operações em andamento.');return false}
-    if(!heavy&&quickWorking){toast('Aguarde a operação rápida.');return false}
-    if(!heavy)quickWorking=true;
+    if(!heavy&&!archiveRead&&quickWorking){toast('Aguarde a operação rápida.');return false}
+    if(!heavy&&!archiveRead)quickWorking=true;
     const id = sessionPrefix + (++counter);
     callbacks.set(id, response => {
       endOperation(id);
-      if(!heavy)quickWorking=false;
-      dirCache.clear();
-      metadataCache.clear();
+      if(!heavy&&!archiveRead)quickWorking=false;
+      if(!archiveRead){dirCache.clear();metadataCache.clear();}
       if (onDone) onDone(response);
       else { toast(response.message || 'Operação concluída.'); render(); }
       if((response.ok||response.completed>0)&&['create','rename','transfer','trash','archiveCreate','archiveExtract','restore','erase','eraseBatch','moduleConvert','moduleExtract'].includes(command)){
@@ -217,8 +217,9 @@
     } catch (e) {
       callbacks.delete(id);
       endOperation(id);
-      if(!heavy)quickWorking=false;
-      toast('Falha na comunicação com o Android.');
+      if(!heavy&&!archiveRead)quickWorking=false;
+      if(archiveRead&&onDone)onDone({ok:false,message:'Falha na comunicação com o Android.'});
+      else toast('Falha na comunicação com o Android.');
       return false;
     }
   }
@@ -808,23 +809,73 @@
     }
   };
 
-  function nativeArchiveList(path, name){
+  let zipView=null, zipRequest=0;
+  function zipAlive(id){
+    return id===zipRequest && !$('modal').classList.contains('hidden') && Boolean($('zipBrowser'));
+  }
+  function zipModal(title,body){
+    modal(title,'<div id="zipBrowser">'+body+'</div>');
+  }
+  function nativeArchiveList(path,name){
     if(!isNativeFolder(path))return;
-    modal('Abrir ZIP','<p>Carregando conteúdo do arquivo...</p>');
-    perform('archiveList',{path:filePath(path,name)},response=>{
-      if(!response.ok){modal('Erro', '<p>'+esc(response.message||'ZIP indisponível.')+'</p>');return}
-      const entries=response.entries||[];
-      const rows=entries.map(entry=>
-        '<div class="special-file">'+iconLabel(entry.folder?'folder':'file',esc(entry.name))+
-        '<small>'+compactBytes(entry.size||0)+'</small></div>').join('');
-      modal('Conteúdo do ZIP',
-        '<div class="special-file">'+iconLabel('archive',esc(name))+'</div>'+
-        '<div class="special-list">'+(rows||'<p>ZIP vazio.</p>')+'</div>'+
-        '<p class="note">'+Number(response.count||0)+' itens no ZIP.'+
-        (response.count>entries.length?' Exibindo os primeiros '+entries.length+'.':'')+'</p>'+
-        '<div class="dialog-actions"><button class="action" data-modal-action="close">Fechar</button></div>');
+    zipView={path:filePath(path,name),name,folder:'',offset:0,entries:[]};
+    zipLoad('',0);
+  }
+  function zipLoad(folder,offset){
+    const view=zipView;
+    if(!view)return;
+    view.folder=folder;view.offset=offset;
+    const id=++zipRequest;
+    zipModal('Abrir ZIP','<p>Carregando diretório...</p>');
+    perform('archiveBrowse',{path:view.path,folder,offset},response=>{
+      if(!zipAlive(id))return;
+      if(!response.ok){zipModal('Erro','<p>'+esc(response.message||'ZIP indisponível.')+'</p>');return}
+      view.entries=response.entries||[];
+      const rows=view.entries.map((entry,i)=>
+        '<button type="button" class="special-file" style="width:100%;text-align:left" data-zip-entry="'+i+'">'+
+        iconLabel(entry.folder?'folder':'file',esc(entry.name))+
+        '<small>'+(entry.folder?'Pasta':compactBytes(entry.size||0))+'</small></button>').join('');
+      const count=Number(response.count||0);
+      zipModal('Conteúdo do ZIP',
+        '<div class="special-file">'+iconLabel('archive',esc(view.name))+'</div>'+
+        '<p class="note">'+esc(folder||'/')+'</p>'+
+        (folder?'<button class="action secondary" data-zip-up>Voltar à pasta anterior</button>':'')+
+        '<div class="special-list">'+(rows||'<p>Pasta vazia.</p>')+'</div>'+
+        '<p class="note">'+(count?offset+1:0)+'–'+Math.min(count,offset+view.entries.length)+' de '+count+' itens</p>'+
+        '<div class="dialog-actions">'+
+        (offset>0?'<button class="action secondary" data-zip-page="'+Math.max(0,offset-100)+'">Anterior</button>':'')+
+        (offset+view.entries.length<count?'<button class="action secondary" data-zip-page="'+(offset+100)+'">Próxima</button>':'')+
+        '<button class="action" data-modal-action="close">Fechar</button></div>');
     });
   }
+  function zipPreview(entry){
+    const view=zipView,id=++zipRequest;
+    zipModal('Prévia do ZIP','<p>Carregando arquivo...</p><button class="action secondary" data-zip-back>Voltar</button>');
+    perform('archivePreview',{path:view.path,entry:entry.path},r=>{
+      if(!zipAlive(id))return;
+      let body='<div class="special-file">'+iconLabel('file',esc(entry.name))+'</div>';
+      if(!r.ok)body+='<p class="note">'+esc(r.message||'Prévia indisponível.')+'</p>';
+      else if(r.kind==='image'&&/^[A-Za-z0-9+/=]+$/.test(r.data||'')){
+        body+='<img alt="'+esc(entry.name)+'" style="display:block;max-width:100%;max-height:60vh;object-fit:contain;margin:auto" src="data:image/png;base64,'+r.data+'">';
+      }else if(r.kind==='text'){
+        body+='<pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto">'+esc(r.text||'')+'</pre>';
+        if(r.truncated)body+='<p class="note">Prévia limitada aos primeiros 128 KiB.</p>';
+      }
+      zipModal('Prévia do ZIP',body+'<div class="dialog-actions"><button class="action" data-zip-back>Voltar à pasta</button></div>');
+    });
+  }
+  $('modal').addEventListener('click',event=>{
+    const button=event.target.closest('[data-zip-entry],[data-zip-up],[data-zip-page],[data-zip-back]');
+    if(!button||!zipView||!$('zipBrowser'))return;
+    event.preventDefault();event.stopPropagation();
+    if(button.hasAttribute('data-zip-up'))zipLoad(zipView.folder.split('/').slice(0,-1).join('/'),0);
+    else if(button.hasAttribute('data-zip-back'))zipLoad(zipView.folder,zipView.offset);
+    else if(button.hasAttribute('data-zip-page'))zipLoad(zipView.folder,Number(button.dataset.zipPage));
+    else{
+      const entry=zipView.entries[Number(button.dataset.zipEntry)];
+      if(entry){if(entry.folder)zipLoad(entry.path,0);else zipPreview(entry)}
+    }
+  },true);
 
   applyExtract = function() {
     const c=specialContext;
