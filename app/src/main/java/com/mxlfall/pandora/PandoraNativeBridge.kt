@@ -259,8 +259,13 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     @JavascriptInterface
     fun setViewerTheme(value: String) {
-        if(value in PandoraPalettes.keys) activity.getSharedPreferences("pandora.appearance",0).edit().putString("theme",value).apply()
+        if(value!="system"&&value !in PandoraPalettes.keys)return
+        activity.getSharedPreferences("pandora.appearance",0).edit().putString("theme",value).apply()
+        activity.runOnUiThread{(activity as? PandoraWebActivity)?.applyAppearance()}
     }
+
+    @JavascriptInterface fun systemTheme():String=PandoraPalettes.systemKey(activity)
+    @JavascriptInterface fun setUiTextScale(value:String){if(value in setOf("normal","large","larger"))activity.getSharedPreferences("pandora.appearance",0).edit().putString("textScale",value).apply()}
 
     @JavascriptInterface
     fun appVersion(): String = runCatching {

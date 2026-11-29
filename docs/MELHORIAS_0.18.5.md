@@ -1,0 +1,6 @@
+# Pandora 0.18.5 — Temas e Acessibilidade
+Base assinada 0.18.4 (46204061670), versionCode 56, assinatura preservada.
+- Cinco paletas mantidas, modo Automático usa Claro/Escuro conforme configuração Android (ou prefers-color-scheme no navegador). Preferência persistente; atualização WebActivity em uiMode e retorno, barras de sistema adaptadas, leitores nativos resolvem tema na abertura.
+- Corrige valores CSS inválidos de cores de sucesso/erro, substitui cores marrons fixas em seleção, menus, caixas, conflitos, campos e ícones por tokens semânticos; contraste de botões e toasts, indicadores sobre mídia mantêm fundo escuro. Cores do indicador de armazenamento no tema Claro. Foco visível e preferência de movimento reduzido.
+- Tamanho de texto Padrão/Grande/Extra grande (100/112/122%) em Configurações > Aparência, persistente, aplica aos componentes principais WebView e textos selecionados de leitores nativos; escala de leitura de documentos e zoom separados. Não altera densidade, número de colunas ou pixels dos arquivos.
+- Testes manuais necessários: cinco temas, automático mudança sistema, reinício, leitores, fonte grande e nomes longos, menus paisagem, foco, seleção, notificações Android. Nem todo layout legado/externo foi auditado no dispositivo; tema nativo já aberto pode depender de reabertura. Próxima: revisão geral 0.18.6 e bateria de testes.

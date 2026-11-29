@@ -42,7 +42,7 @@
         <activity android:name=".LocalExplorerActivity" android:exported="false" />
         <activity android:name=".PandoraWebActivity" android:exported="true"
             android:theme="@style/PandoraLaunchTheme"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true">
             <intent-filter>

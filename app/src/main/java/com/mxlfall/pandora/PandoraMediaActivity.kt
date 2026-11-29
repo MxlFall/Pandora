@@ -197,14 +197,14 @@ class PandoraMediaActivity:ComponentActivity(){
     private val accent get()=if(lightTheme)0xffd9c4a5.toInt()else palette.accent
     private fun dp(n:Int)=(n*resources.displayMetrics.density+.5f).toInt()
     private fun label(s:String,size:Float)=TextView(this).apply{
-        text=s;textSize=size;setTextColor(ink);gravity=Gravity.CENTER_VERTICAL
+        text=s;textSize=size*PandoraPalettes.textScale(this@PandoraMediaActivity);setTextColor(ink);gravity=Gravity.CENTER_VERTICAL
     }
     private fun row(horizontal:Boolean)=LinearLayout(this).apply{
         orientation=if(horizontal)LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         gravity=Gravity.CENTER_VERTICAL
     }
     private fun button(s:String,description:String=s,click:()->Unit)=Button(this).apply{
-        text=s;contentDescription=description;textSize=12f;isAllCaps=false
+        text=s;contentDescription=description;textSize=12f*PandoraPalettes.textScale(this@PandoraMediaActivity);isAllCaps=false
         setShadowLayer(dp(2).toFloat(),0f,1f,Color.BLACK)
         setTextColor(ink);setPadding(dp(8),0,dp(8),0)
         background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33e4d0b0), GradientDrawable().apply{setColor(0x00504b42);cornerRadius=dp(8).toFloat()}, GradientDrawable().apply{setColor(Color.WHITE);cornerRadius=dp(8).toFloat()})
@@ -332,7 +332,7 @@ class PandoraMediaActivity:ComponentActivity(){
         header.addView(iconButton(R.drawable.mv_back,"Voltar"){if(!busy)finish()},LinearLayout.LayoutParams(dp(44),dp(48)))
         val titles=row(false)
         titleText=label("",14f).apply{maxLines=1;isSingleLine=true;ellipsize=android.text.TextUtils.TruncateAt.END;setShadowLayer(3f,0f,1f,Color.BLACK)}
-        count=label("",11f).apply{setTextColor(0xffb6a996.toInt());setShadowLayer(3f,0f,1f,Color.BLACK)}
+        count=label("",11f).apply{setTextColor(ink);setShadowLayer(3f,0f,1f,Color.BLACK)}
         titles.addView(titleText);titles.addView(count)
         header.addView(titles,LinearLayout.LayoutParams(0,dp(48),1f))
         trash=iconButton(R.drawable.mv_trash,"Apagar"){confirmTrash()};header.addView(trash,LinearLayout.LayoutParams(dp(44),dp(48)))
@@ -1347,7 +1347,7 @@ class PandoraMediaActivity:ComponentActivity(){
             parent.addView(child);return child
         }
         fun check(parent:LinearLayout,name:String,checked:Boolean,change:(Boolean)->Unit):CheckBox{
-            val box=CheckBox(this).apply{text=name;textSize=13f;setTextColor(fg);buttonTintList=android.content.res.ColorStateList.valueOf(fg);isChecked=checked
+            val box=CheckBox(this).apply{text=name;textSize=13f*PandoraPalettes.textScale(this@PandoraMediaActivity);setTextColor(fg);buttonTintList=android.content.res.ColorStateList.valueOf(fg);isChecked=checked
                 setOnCheckedChangeListener{_,value->change(value)}}
             parent.addView(box,LinearLayout.LayoutParams(-1,-2));return box
         }

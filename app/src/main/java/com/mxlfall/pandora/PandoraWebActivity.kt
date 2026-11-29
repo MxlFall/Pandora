@@ -166,9 +166,7 @@ class PandoraWebActivity : ComponentActivity() {
         safRoot=savedInstanceState?.getString("safRoot")?.let{java.io.File(it)}
         safTarget=savedInstanceState?.getString("safTarget")?.let{java.io.File(it)}
         safDialogOpen=safTarget!=null
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.rgb(48,42,37)))
-        window.statusBarColor = Color.rgb(48, 42, 37)
-        window.navigationBarColor = Color.rgb(48, 42, 37)
+        applyAppearance()
         bridge = PandoraNativeBridge(this)
 
         val allowedAssets = setOf(
@@ -203,7 +201,7 @@ class PandoraWebActivity : ComponentActivity() {
             .build()
 
         webView = WebView(this).apply {
-            setBackgroundColor(Color.rgb(48, 42, 37))
+            setBackgroundColor(PandoraPalettes.get(this@PandoraWebActivity).background)
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -334,8 +332,21 @@ class PandoraWebActivity : ComponentActivity() {
             "window.PandoraVideoPipChanged && window.PandoraVideoPipChanged(" + isInPictureInPictureMode + ")", null)
     }
 
+    internal fun applyAppearance(){
+        val palette=PandoraPalettes.get(this);val light=PandoraPalettes.key(this)=="light"
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(palette.background))
+        window.statusBarColor=palette.background;window.navigationBarColor=palette.background
+        val controller=androidx.core.view.WindowInsetsControllerCompat(window,window.decorView)
+        controller.isAppearanceLightStatusBars=light;controller.isAppearanceLightNavigationBars=light
+        if(::webView.isInitialized)webView.setBackgroundColor(palette.background)
+    }
+    override fun onConfigurationChanged(newConfig:Configuration){
+        super.onConfigurationChanged(newConfig);applyAppearance()
+        if(::webView.isInitialized)webView.evaluateJavascript("window.PandoraSystemThemeChanged && window.PandoraSystemThemeChanged()",null)
+    }
     override fun onResume() {
-        super.onResume()
+        super.onResume();applyAppearance()
+        if(::webView.isInitialized)webView.evaluateJavascript("window.PandoraSystemThemeChanged && window.PandoraSystemThemeChanged()",null)
         if (::webView.isInitialized) {
             if (hasStorageAccess() != storageGranted) updateStoragePermission()
             else if (storageGranted) {

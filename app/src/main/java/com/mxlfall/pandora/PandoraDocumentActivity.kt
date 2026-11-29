@@ -112,7 +112,7 @@ class PandoraDocumentActivity:ComponentActivity(){
     private val accent get()=palette.accent
     private fun dp(n:Int)=(n*resources.displayMetrics.density).roundToInt()
     private fun row(vertical:Boolean=false)=LinearLayout(this).apply{orientation=if(vertical)LinearLayout.VERTICAL else LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
-    private fun label(value:String,size:Float=14f)=TextView(this).apply{text=value;textSize=size;setTextColor(ink)}
+    private fun label(value:String,size:Float=14f)=TextView(this).apply{text=value;textSize=size*PandoraPalettes.textScale(this@PandoraDocumentActivity);setTextColor(ink)}
     private fun TextView.controlIcon(res:Int,withText:Boolean=true){
         val drawable=getDrawable(res)?.mutate()?:return
         drawable.setTint(ink);drawable.setBounds(0,0,dp(18),dp(18))
@@ -120,7 +120,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         else{text="";setCompoundDrawablesRelative(null,drawable,null,null)}
     }
     private fun button(value:String,desc:String=value,click:()->Unit)=Button(this).apply{
-        text=value;contentDescription=desc;isAllCaps=false;textSize=12f;setTextColor(ink);minWidth=dp(40);minimumWidth=dp(40)
+        text=value;contentDescription=desc;isAllCaps=false;textSize=12f*PandoraPalettes.textScale(this@PandoraDocumentActivity);setTextColor(ink);minWidth=dp(40);minimumWidth=dp(40)
         setPadding(dp(5),0,dp(5),0)
         background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x44b59a76),
             GradientDrawable().apply{setColor(card);cornerRadius=dp(6).toFloat()},null)
@@ -163,7 +163,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         root.addView(header)
         stage=FrameLayout(this)
         root.addView(stage,LinearLayout.LayoutParams(-1,0,1f))
-        textView=label("",textSize).apply{typeface=if(bookKind)Typeface.SERIF else Typeface.MONOSPACE;setPadding(dp(12),dp(10),dp(12),dp(10));setTextIsSelectable(true);if(bookKind)setLineSpacing(dp(3).toFloat(),1.12f)}
+        textView=label("",textSize).apply{this.textSize=this@PandoraDocumentActivity.textSize;typeface=if(bookKind)Typeface.SERIF else Typeface.MONOSPACE;setPadding(dp(12),dp(10),dp(12),dp(10));setTextIsSelectable(true);if(bookKind)setLineSpacing(dp(3).toFloat(),1.12f)}
         textScroll=ScrollView(this).apply{setFillViewport(true);visibility=View.GONE}
         textScroll.addView(textView,FrameLayout.LayoutParams(-1,-2))
         stage.addView(textScroll,FrameLayout.LayoutParams(-1,-1))

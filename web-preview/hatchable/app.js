@@ -67,21 +67,30 @@ function favoriteHTML(){return favorites.length?'<div class="favorite-list">'+fa
 const defaultPrefs={view:'grade',size:'medium',sort:'Nome',ascending:true,hidden:false};
 const pandoraThemes=[{"id":"light","label":"Claro","colors":["#f3ede3","#fff9f0","#382e25","#8c7254"]},{"id":"dark","label":"Escuro","colors":["#302a25","#494137","#dcc8a8","#b59a76"]},{"id":"graphite","label":"Grafite","colors":["#17191d","#252930","#edf0f5","#aebcd2"]},{"id":"ocean","label":"Oceano","colors":["#10242f","#193746","#e2f2fa","#82c9e9"]},{"id":"forest","label":"Floresta","colors":["#1a2821","#283d31","#e4f2e7","#a4d4ad"]}];
 let pandoraTheme='dark';
-try{const saved=localStorage.getItem('pandora.theme.v1');if(pandoraThemes.some(t=>t.id===saved))pandoraTheme=saved}catch(_){}
+const systemThemeQuery=typeof matchMedia==='function'?matchMedia('(prefers-color-scheme: dark)'):null;
+try{const saved=localStorage.getItem('pandora.theme.v1');if(saved==='system'||pandoraThemes.some(t=>t.id===saved))pandoraTheme=saved}catch(_){}
+function resolvedTheme(){if(pandoraTheme!=='system')return pandoraTheme;try{const value=window.PandoraAndroid?.systemTheme();if(value==='light'||value==='dark')return value}catch(_){}return systemThemeQuery?.matches?'dark':'light'}
 function setPandoraTheme(value){
- pandoraTheme=pandoraThemes.some(t=>t.id===value)?value:'dark';
- document.documentElement.dataset.theme=pandoraTheme;
- const colors=pandoraThemes.find(t=>t.id===pandoraTheme).colors;
+ pandoraTheme=value==='system'||pandoraThemes.some(t=>t.id===value)?value:'dark';
+ const effective=resolvedTheme();document.documentElement.dataset.theme=effective;
+ const colors=pandoraThemes.find(t=>t.id===effective).colors;
  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',colors[0]);
  try{localStorage.setItem('pandora.theme.v1',pandoraTheme)}catch(_){}
  try{window.PandoraAndroid?.setViewerTheme(pandoraTheme)}catch(_){}
 }
 setPandoraTheme(pandoraTheme);
+window.PandoraSystemThemeChanged=()=>{if(pandoraTheme==='system')setPandoraTheme('system')};
+if(systemThemeQuery?.addEventListener)systemThemeQuery.addEventListener('change',window.PandoraSystemThemeChanged);else systemThemeQuery?.addListener(window.PandoraSystemThemeChanged);
+const textScaleKey='pandora.ui.textscale.v1';
+let pandoraTextScale='normal';
+try{const saved=localStorage.getItem(textScaleKey);if(['normal','large','larger'].includes(saved))pandoraTextScale=saved}catch(_){}
+function setTextScale(value){pandoraTextScale=['normal','large','larger'].includes(value)?value:'normal';document.documentElement.dataset.textScale=pandoraTextScale;try{localStorage.setItem(textScaleKey,pandoraTextScale)}catch(_){}try{window.PandoraAndroid?.setUiTextScale(pandoraTextScale)}catch(_){}}
+setTextScale(pandoraTextScale);
 const formatBadgeKey='pandora.thumbnail.format.v1';
 let showFormatBadge=false;
 try{showFormatBadge=localStorage.getItem(formatBadgeKey)==='true'}catch(_){}
 function setFormatBadge(value){showFormatBadge=!!value;try{localStorage.setItem(formatBadgeKey,String(showFormatBadge))}catch(_){}}
-function settingsHTML(){return '<div class="tool-page settings-page">'+(typeof window.PandoraStorageSettings==='function'?window.PandoraStorageSettings():'')+'<section class="settings-section"><h3>'+iconLabel('eye','Aparência')+'</h3><div class="theme-choice" role="radiogroup" aria-label="Tema">'+pandoraThemes.map(t=>'<button data-app-theme="'+t.id+'" role="radio" aria-checked="'+(pandoraTheme===t.id)+'">'+icon(pandoraTheme===t.id?'check':'unchecked')+'<span>'+esc(t.label)+'</span><span class="theme-swatches" aria-hidden="true">'+t.colors.map(color=>'<i style="background:'+color+'"></i>').join('')+'</span></button>').join('')+'</div></section><section class="settings-section thumbnail-settings"><h3>'+iconLabel('image','Miniaturas')+'</h3><button class="settings-toggle" data-format-badge-toggle role="switch" aria-checked="'+showFormatBadge+'">'+icon(showFormatBadge?'check':'unchecked')+'<span>Exibir formato do arquivo na miniatura<small>Identifica a extensão no canto inferior esquerdo.</small></span></button></section></div>'}
+function settingsHTML(){return '<div class="tool-page settings-page">'+(typeof window.PandoraStorageSettings==='function'?window.PandoraStorageSettings():'')+'<section class="settings-section"><h3>'+iconLabel('eye','Aparência')+'</h3><div class="theme-choice" role="radiogroup" aria-label="Tema"><button data-app-theme="system" role="radio" aria-checked="'+(pandoraTheme==='system')+'">'+icon(pandoraTheme==='system'?'check':'unchecked')+'<span>Automático (sistema)</span>'+icon('settings')+'</button>'+pandoraThemes.map(t=>'<button data-app-theme="'+t.id+'" role="radio" aria-checked="'+(pandoraTheme===t.id)+'">'+icon(pandoraTheme===t.id?'check':'unchecked')+'<span>'+esc(t.label)+'</span><span class="theme-swatches" aria-hidden="true">'+t.colors.map(color=>'<i style="background:'+color+'"></i>').join('')+'</span></button>').join('')+'</div><div class="appearance-font"><h3>'+iconLabel('text','Tamanho do texto')+'</h3><div class="theme-font-choices" role="group" aria-label="Tamanho do texto">'+[['normal','Padrão'],['large','Grande'],['larger','Extra grande']].map(([v,l])=>'<button data-ui-text-scale="'+v+'" aria-pressed="'+(pandoraTextScale===v)+'">'+esc(l)+'</button>').join('')+'</div><p class="note">Ajusta a interface sem alterar o zoom das mídias.</p></div></section><section class="settings-section thumbnail-settings"><h3>'+iconLabel('image','Miniaturas')+'</h3><button class="settings-toggle" data-format-badge-toggle role="switch" aria-checked="'+showFormatBadge+'">'+icon(showFormatBadge?'check':'unchecked')+'<span>Exibir formato do arquivo na miniatura<small>Identifica a extensão no canto inferior esquerdo.</small></span></button></section></div>'}
 let globalPrefs={...defaultPrefs},applyAll=false,folderPrefs={},clipboard=null;
 // Persist file-view choices, including hidden files, across app restarts.
 try{
@@ -1389,6 +1398,7 @@ function shortcut(s){const a=s.toLocaleLowerCase('pt-BR');if(['música','vídeo'
  const map={música:'Music',vídeos:'Movies',galeria:'Pictures'};makeTab(s,[ 'Armazenamento interno',map[a]||s])}
 $('tabs').addEventListener('click',e=>{const c=e.target.closest('[data-close]');if(c){e.stopPropagation();closeTab(Number(c.dataset.close));return}const b=e.target.closest('[data-tab]');if(b){activate(Number(b.dataset.tab));return}if(e.target.closest('[data-new]'))command('new')});
 $('pages').addEventListener('click',e=>{
+ const scaleToggle=e.target.closest('[data-ui-text-scale]');if(scaleToggle){setTextScale(scaleToggle.dataset.uiTextScale);render();return}
  const formatToggle=e.target.closest('[data-format-badge-toggle]');if(formatToggle){setFormatBadge(!showFormatBadge);render();return}
  const themeButton=e.target.closest('[data-app-theme]');if(themeButton){setPandoraTheme(themeButton.dataset.appTheme);render();return}
  const more=e.target.closest('[data-gallery-more]');if(more){const t=current();t.galleryPageLimit=(Number(t.galleryPageLimit)||48)+48;render();return}
