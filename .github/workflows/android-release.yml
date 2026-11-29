@@ -42,6 +42,7 @@ jobs:
           node --check web-preview/hatchable/formats.js
           node --check web-preview/hatchable/image-viewer.js
           node --check app/src/main/assets/pandora/android-adapter.js
+          node web-preview/hatchable/tests/visual-regression.cjs
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:

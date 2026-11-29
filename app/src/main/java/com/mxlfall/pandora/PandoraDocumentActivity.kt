@@ -671,7 +671,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                     title=="Velocidade"->R.drawable.mv_forward
                     else->R.drawable.mv_list
                 }
-                view.textSize=13f;view.setTextColor(ink);view.controlIcon(res)
+                view.textSize=13f*PandoraPalettes.textScale(this@PandoraDocumentActivity);view.setTextColor(ink);view.controlIcon(res)
                 view.setPadding(dp(14),dp(5),dp(14),dp(5));view.minHeight=dp(40)
                 return view
             }

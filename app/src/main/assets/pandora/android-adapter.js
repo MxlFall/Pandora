@@ -388,7 +388,7 @@
       if(current()===t&&pathKey(t.path)===key)watchFolderCounts(t);else watchFolderCounts(current());
     });
     try{android.submit(id,'folderCounts',JSON.stringify({paths:pending.map(e=>e.native)}))}
-    catch(e){callbacks.delete(id);folderCountBusy=false;for(const entry of pending)folderCountCache.set(entry.key,{value:{error:true},time:Date.now()});}
+    catch(e){callbacks.delete(id);folderCountBusy=false;for(const entry of pending)folderCountCache.set(entry.key,{value:{error:true},time:Date.now()});countVisibleFolders(t);}
   }
   function watchFolderCounts(t){
     folderCountObserver?.disconnect();folderCountObserver=null;
@@ -1806,9 +1806,9 @@
     const title=r.kind==='audio'?cleanTag(r.title,r.name):r.name;
     const extra=r.kind==='audio'?[cleanTag(r.artist,'Artista desconhecido'),cleanTag(r.album,'Sem álbum')].join(' · '):displayPath(r.folder);
     const list=t.moduleView==='list';
-    const secondary=[r.ext.toUpperCase(),fmtDuration(r.duration)].filter(Boolean).join(' · ');
-    const details=list?listDetailHTML({type:r.type,size:r.size,modified:r.modified},t,{view:'lista',size:t.moduleSize}):'';
-    return '<article class="module-row '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button class="module-open" data-module-open="'+r.id+'">'+moduleIcon(r)+'<span class="module-row-label"><strong>'+esc(title)+'</strong>'+(t.moduleView==='compact'?'':'<small>'+esc(extra)+'</small><small>'+esc(secondary)+'</small>')+'</span>'+details+'</button><button class="module-more" data-module-more="'+r.id+'" aria-label="Opções de '+esc(r.name)+'">'+icon('more')+'</button></article>';
+    const secondary=[showFormatBadge?'':String(r.ext||'').toUpperCase(),fmtDuration(r.duration)].filter(Boolean).join(' · ');
+    const details=list?listDetailHTML({type:classifiedType(r.name,r.type),size:r.size,modified:r.modified},t,{view:'lista',size:t.moduleSize}):'';
+    return '<article class="module-row '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button class="module-open" data-module-open="'+r.id+'">'+moduleIcon(r)+'<span class="module-row-label"><strong>'+esc(title)+'</strong>'+(t.moduleView==='compact'?'':'<small>'+esc(extra)+'</small>'+(secondary?'<small>'+esc(secondary)+'</small>':'')+'')+'</span>'+details+'</button><button class="module-more" data-module-more="'+r.id+'" aria-label="Opções de '+esc(r.name)+'">'+icon('more')+'</button></article>';
   }
   function moduleBooks(rows,t){
     return '<div class="module-books">'+rows.map(r=>'<article class="module-book '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button data-module-open="'+r.id+'"><span class="book-cover">'+icon('books')+'<strong>'+esc(r.name.replace(/\.[^.]+$/,''))+'</strong>'+(!showFormatBadge?'<small>'+esc(r.ext.toUpperCase())+'</small>':'')+(r.thumb?'<img loading="lazy" decoding="async" src="'+esc(r.thumb)+'" alt="">'+thumbnailTypeBadge('doc',r.name):'')+thumbnailFormatBadge('doc',r.name)+'</span><span class="book-caption">'+esc(r.name)+'</span></button><button class="book-options" data-module-more="'+r.id+'" aria-label="Opções">'+icon('more')+'</button></article>').join('')+'</div>';

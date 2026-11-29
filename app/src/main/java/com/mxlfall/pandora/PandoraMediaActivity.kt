@@ -191,7 +191,7 @@ class PandoraMediaActivity:ComponentActivity(){
     private var startY=0f
     private var swipe=false
     private val palette by lazy{PandoraPalettes.get(this)}
-    private val panelColor get()=(palette.background and 0x00ffffff) or 0xe6000000.toInt()
+    private val panelColor get()=if(lightTheme)0xe628211b.toInt() else (palette.background and 0x00ffffff) or 0xe6000000.toInt()
     // Overlay text must remain readable above arbitrary photos/video, even in light theme.
     private val ink get()=if(lightTheme)0xfff3ede3.toInt()else palette.bright
     private val accent get()=if(lightTheme)0xffd9c4a5.toInt()else palette.accent
@@ -1330,7 +1330,7 @@ class PandoraMediaActivity:ComponentActivity(){
         }
         val fg=palette.ink
         val scroll=ScrollView(this).apply{addView(panel)}
-        val popup=PopupWindow(scroll,dp(268),min(dp(540),max(dp(150),stage.height-dp(100))),true)
+        val popup=PopupWindow(scroll,min(dp(268),max(dp(160),stage.width-dp(16))),min(dp(540),max(dp(100),stage.height-dp(70))),true)
         popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT));popup.isOutsideTouchable=true;popup.elevation=dp(8).toFloat()
         ui.removeCallbacks(autoHide);popup.setOnDismissListener{scheduleHide()}
         fun item(parent:LinearLayout,name:String,icon:Int=R.drawable.mv_info,close:Boolean=true,action:()->Unit):LinearLayout{
@@ -1339,7 +1339,7 @@ class PandoraMediaActivity:ComponentActivity(){
                 setOnClickListener{if(close)popup.dismiss();action()}}
             r.addView(ImageView(this).apply{setImageResource(icon);setColorFilter(fg)},LinearLayout.LayoutParams(dp(22),dp(22)))
             r.addView(label(name,13f).apply{setTextColor(fg);setPadding(dp(10),0,0,0)},LinearLayout.LayoutParams(0,-1,1f))
-            parent.addView(r,LinearLayout.LayoutParams(-1,dp(42)));return r
+            parent.addView(r,LinearLayout.LayoutParams(-1,max(dp(42),(dp(42)*PandoraPalettes.textScale(this)).toInt())));return r
         }
         fun group(parent:LinearLayout,name:String):LinearLayout{
             val child=row(false).apply{visibility=View.GONE;setPadding(dp(12),0,0,0)}
