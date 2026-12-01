@@ -1,0 +1,7 @@
+# Pandora 0.19.0 — Controles e Gestos
+Base 0.18.6 assinada, versionCode 58.
+- Gestos invisíveis: toque duplo configurável (5/10/15/20/30/60s), deslize central com alcance por largura (30/60/120/300s), opções independentes para busca, brilho/volume e troca de mídia pelas bordas. Padrões mantidos. Pinça, arrasto com zoom e reset por duplo toque mantidos.
+- Coordenadas relativas ao palco, limiar de toque, prioridade do eixo, cancelamento de gestos ao adicionar dedo/rotacionar/bloquear e supressão de evento residual após gesto consumido. Busca limitada à duração e prévia de tempo; resposta de duplo toque informa deslocamento efetivo. Ocultação automática não interrompe gesto ativo. Rotação desativada fixa orientação atual. Não altera codecs, formatos, miniplayer ou serviço de reprodução.
+- Intervalo personalizado no ExoPlayer ao criar nova reprodução; serviço de notificação ainda requer revisão na 0.19.3 (rótulos podem permanecer 10s).
+- Testes unitários das funções puras de gesto; testes reais pendentes, inclusive lock, pinça, rotação, reprodução e notificações.
+- Pendências do teste 0.18.6: falhas de extração de PDF (diagnóstico depende de arquivo e mensagem de erro); recorte/remoção de páginas deve perguntar criar cópia ou modificar original com confirmação, validação e substituição segura. Fase Biblioteca 0.21.1/0.21.4, não implementado nesta versão. Ajustes visuais restantes serão tratados nos respectivos módulos.
