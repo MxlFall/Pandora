@@ -9,6 +9,8 @@ internal object PandoraVideoHistory {
         val prefs=context.getSharedPreferences(PREF,0)
         val data=runCatching{JSONObject(prefs.getString("entries","{}").orEmpty())}.getOrElse{JSONObject()}
         val pos=position.coerceIn(0L,duration)
+        val existing=data.optJSONObject(path)
+        if(existing!=null&&existing.optLong("position")==pos&&existing.optBoolean("completed")== (ended||duration-pos<2000L))return
         data.put(path,JSONObject().put("position",pos).put("duration",duration).put("completed",ended||duration-pos<2000L).put("time",System.currentTimeMillis()))
         val keys=data.keys().asSequence().toList().sortedByDescending{data.optJSONObject(it)?.optLong("time")?:0L}
         keys.drop(200).forEach{data.remove(it)}

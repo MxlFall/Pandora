@@ -695,13 +695,13 @@
     }
   });
   // Native mixed-media session, retaining the visible list order.
-  function openNativeMedia(queue, index=0) {
+  function openNativeMedia(queue, index=0, playQueue=false) {
     const clean=queue.filter(f=>isNativeFolder(f.path));
     if(!clean.length){toast('Nenhuma mídia disponível.');return}
     const target=queue[index]||clean[0];
     const found=clean.findIndex(f=>pathKey([...f.path,f.name])===pathKey([...target.path,target.name]));
     const start=Math.max(0,Math.min(clean.length-20000,Math.max(0,found-10000)));
-    perform('mediaViewer',{items:clean.slice(start,start+20000).map(f=>[...f.path,f.name]),index:Math.max(0,found-start)},r=>{if(!r.ok)toast(r.message||'Não foi possível abrir a mídia.')});
+    perform('mediaViewer',{items:clean.slice(start,start+20000).map(f=>[...f.path,f.name]),index:Math.max(0,found-start),playQueue},r=>{if(!r.ok)toast(r.message||'Não foi possível abrir a mídia.')});
   }
   function nativeFolderMedia(name,path,type) {
     const t=current();
@@ -1847,6 +1847,7 @@
     if(moduleState==='idle'||moduleState==='loading'&&!moduleRows.length)return html+'<p class="empty-message">Buscando arquivos no armazenamento interno e cartão SD…</p></div>';
     if(moduleError)html+='<p class="module-note">'+esc(moduleError)+'</p>';
     let rows=moduleVisible(t);
+    if(t.title==='Vídeo'&&mode==='Histórico')html+='<button class="module-primary" data-video-clear-history>'+iconLabel('trash','Limpar histórico')+'</button>';
     if(t.title==='Vídeo'&&mode==='Playlists'&&t.moduleGroup==null){return html+'<button class="module-primary" data-video-playlist-new>'+iconLabel('plus','Nova playlist')+'</button>'+videoPlaylists.map(p=>'<button class="module-group" data-module-group="'+esc(p.name)+'">'+icon('playlist')+'<span><strong>'+esc(p.name)+'</strong><small>'+p.paths.length+' vídeo(s)</small></span>'+icon('chevron')+'</button>').join('')+'</div>'}
     if(t.title==='Vídeo'&&mode==='Playlists'&&t.moduleGroup!=null)html+='<button class="module-back" data-module-back>'+iconLabel('back','Voltar às playlists')+'</button><button class="module-primary" data-video-playlist-delete>'+iconLabel('trash','Excluir playlist')+'</button>';
     if(t.title==='Vídeo'&&mode==='Pastas'){
@@ -1874,7 +1875,7 @@
     if(rows.length>visible.length)html+=moduleLoadButton();
     return html+'</div>';
   };
-  function moduleOpen(r,t){
+  function moduleOpen(r,t,playQueue=false){
     if(!r)return;
     if(t.title==='Conversor'){
       moduleDialogRow=r;
@@ -1892,7 +1893,7 @@
       perform('documentViewer',{path:r.path,mode:'audio',queue:rows.slice(start,start+500).map(x=>x.path)},result=>{if(!result.ok)toast(result.message)});return;
     }
     if(r.kind==='video'){
-      const rows=moduleVisible(t).map(x=>({name:x.name,path:x.folder,type:'video'}));const index=rows.findIndex(x=>pathKey([...x.path,x.name])===pathKey(r.path));openNativeMedia(rows,Math.max(0,index));return;
+      const rows=moduleVisible(t).filter(x=>moduleMode(t)!=='Pastas'||x.folder.join('/')===t.moduleGroup).map(x=>({name:x.name,path:x.folder,type:'video'}));const index=rows.findIndex(x=>pathKey([...x.path,x.name])===pathKey(r.path));openNativeMedia(index<0?[{name:r.name,path:r.folder,type:'video'}]:rows,Math.max(0,index),playQueue);return;
     }
     openInternalFile(r.name,r.type,r.folder);
   }
@@ -1902,9 +1903,10 @@
   }
   function moduleHandle(e){
     const t=current();if(t.kind!=='module')return;
-    const button=e.target.closest('[data-module-mode],[data-module-group],[data-module-back],[data-module-refresh],[data-module-sort],[data-module-hidden],[data-module-clear],[data-module-conversion],[data-module-open],[data-module-more],[data-module-load],[data-module-play],[data-module-app],[data-module-appinfo],[data-module-metadata],[data-module-view],[data-video-playlist-new],[data-video-playlist-delete]');
+    const button=e.target.closest('[data-module-mode],[data-module-group],[data-module-back],[data-module-refresh],[data-module-sort],[data-module-hidden],[data-module-clear],[data-module-conversion],[data-module-open],[data-module-more],[data-module-load],[data-module-play],[data-module-app],[data-module-appinfo],[data-module-metadata],[data-module-view],[data-video-playlist-new],[data-video-playlist-delete],[data-video-clear-history]');
     if(!button)return;e.preventDefault();e.stopImmediatePropagation();
     const d=button.dataset;
+    if(d.videoClearHistory!==undefined){modal('Limpar histórico','<p>Limpar o histórico de vídeos? Arquivos e posições salvas não serão apagados.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-video-confirm-clear-history>Limpar</button></div>');return}
     if(d.videoPlaylistNew!==undefined){modal('Nova playlist','<input id="videoPlaylistName" maxlength="80" placeholder="Nome da playlist"><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-video-playlist-create>Criar</button></div>');return}
     if(d.videoPlaylistDelete!==undefined){modal('Excluir playlist','<p>Excluir apenas a playlist? Os arquivos serão mantidos.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-video-playlist-confirm-delete>Excluir</button></div>');return}
     if(d.moduleView!==undefined){moduleToggleView(t);return}
@@ -1920,14 +1922,15 @@
     if(d.moduleLoad!==undefined){t.moduleLimit=(t.moduleLimit||80)+80;render();return}
     if(d.moduleMore!==undefined){moduleOptionsDialog(moduleRows[Number(d.moduleMore)]);return}
     if(d.moduleOpen!==undefined){moduleOpen(moduleRows[Number(d.moduleOpen)],t);return}
-    if(d.modulePlay!==undefined){moduleOpen(moduleVisible(t)[0],t);return}
+    if(d.modulePlay!==undefined){moduleOpen(moduleVisible(t)[0],t,true);return}
     if(d.moduleApp!==undefined||d.moduleAppinfo!==undefined){perform(d.moduleAppinfo!==undefined||d.launch==='false'?'moduleAppInfo':'moduleAppOpen',{package:d.moduleAppinfo||d.moduleApp},r=>{if(!r.ok)toast(r.message)});return}
   }
   $('pages').addEventListener('click',moduleHandle,true);
   $('modal').addEventListener('click',e=>{
-    const button=e.target.closest('[data-module-confirm-convert],[data-module-confirm-extract],[data-module-locate],[data-module-favorite],[data-module-external],[data-module-hide],[data-module-sort-value],[data-video-playlist-create],[data-video-playlist-add],[data-video-playlist-pick],[data-video-playlist-remove],[data-video-playlist-confirm-delete]');
+    const button=e.target.closest('[data-module-confirm-convert],[data-module-confirm-extract],[data-module-locate],[data-module-favorite],[data-module-external],[data-module-hide],[data-module-sort-value],[data-video-playlist-create],[data-video-playlist-add],[data-video-playlist-pick],[data-video-playlist-remove],[data-video-playlist-confirm-delete],[data-video-confirm-clear-history]');
     if(!button)return;e.preventDefault();e.stopImmediatePropagation();
     const d=button.dataset,t=current();
+    if(d.videoConfirmClearHistory!==undefined){android.clearVideoHistory();syncVideoHistory();closeModal();render();return}
     if(d.videoPlaylistCreate!==undefined){const name=$('videoPlaylistName')?.value.trim();if(!name||videoPlaylists.some(p=>p.name===name)||videoPlaylists.length>=100){toast('Nome inválido, repetido ou limite de playlists.');return}videoPlaylists.push({name,paths:[]});playlistSave();closeModal();render();return}
     if(d.videoPlaylistConfirmDelete!==undefined){videoPlaylists=videoPlaylists.filter(p=>p.name!==t.moduleGroup);t.moduleGroup=null;playlistSave();closeModal();render();return}
     if(d.videoPlaylistAdd!==undefined){modal('Adicionar à playlist',videoPlaylists.length?videoPlaylists.map((p,i)=>'<button class="action secondary" data-video-playlist-pick="'+i+'">'+esc(p.name)+'</button>').join(''):'<p>Crie uma playlist na categoria Playlists primeiro.</p>');return}

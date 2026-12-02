@@ -39,7 +39,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.math.*
 
-internal data class PandoraMediaSession(val bridge: PandoraNativeBridge, val paths: List<String>, val index: Int)
+internal data class PandoraMediaSession(val bridge: PandoraNativeBridge, val paths: List<String>, val index: Int, val playQueue:Boolean=false)
 internal object PandoraMediaSessions {
     private val sessions = ConcurrentHashMap<String,PandoraMediaSession>()
     fun put(value:PandoraMediaSession):String {
@@ -125,6 +125,10 @@ class PandoraMediaActivity:ComponentActivity(){
     private var stopAt=0L
     private var subtitlePath:String?=null
     private var subtitleUri:Uri?=null
+    private var playingPath:String?=null
+    private var queuePlayback=false
+    private var subtitleOriginal:Uri?=null
+    private var subtitleOffset=0L
     private var videoSpeed=1f
     private var subtitleSize=0.0533f
     private var subtitleDarkBackground=true
@@ -258,7 +262,7 @@ class PandoraMediaActivity:ComponentActivity(){
         volumeControlStream=android.media.AudioManager.STREAM_MUSIC
         val value=PandoraMediaSessions.take(intent.getStringExtra("session").orEmpty())
         if(value==null){Toast.makeText(this,"Abra a mídia novamente.",Toast.LENGTH_SHORT).show();finish();return}
-        session=value;paths.addAll(value.paths);index=value.index
+        session=value;paths.addAll(value.paths);index=value.index;queuePlayback=value.playQueue;advancePlayback=value.playQueue
         listKey=UUID.nameUUIDFromBytes(paths.joinToString("\u0000").toByteArray(Charsets.UTF_8)).toString()
         lastListPath=getSharedPreferences("pandora.media.queue",MODE_PRIVATE).getString(listKey,null)
         window.statusBarColor=Color.BLACK;window.navigationBarColor=Color.BLACK
@@ -472,7 +476,7 @@ class PandoraMediaActivity:ComponentActivity(){
     private fun releasePlayer(){
         ui.removeCallbacks(autoHide);pendingSeek=null;draggingSeek=false
         savePosition()
-        video.player=null;player?.let{p->videoListener?.let{p.removeListener(it)};PandoraPlaybackService.disarm(this,p);p.release()};videoListener=null;player=null;videoAngle=0f;resetVideoZoom()
+        video.player=null;player?.let{p->videoListener?.let{p.removeListener(it)};PandoraPlaybackService.disarm(this,p);p.release()};videoListener=null;player=null;playingPath=null;videoAngle=0f;resetVideoZoom()
     }
     private fun clearImage(){
         val old=image.drawable
@@ -483,7 +487,7 @@ class PandoraMediaActivity:ComponentActivity(){
         val token=++generation
         ui.removeCallbacks(loadingNotice)
         val target=paths[index]
-        if(subtitlePath!=target){subtitleUri=null;subtitlePath=null}
+        if(subtitlePath!=target){subtitleUri=null;subtitleOriginal=null;subtitleOffset=0L;subtitlePath=null}
         val targetVideo=isVideoPath(target)
         stage.background=if(targetVideo)ColorDrawable(Color.BLACK)else selectedImageBackground()
         val bitmap=previewCache.get(target)
@@ -585,7 +589,7 @@ class PandoraMediaActivity:ComponentActivity(){
             p.setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true)
             p.setHandleAudioBecomingNoisy(true)
             p.setSeekParameters(androidx.media3.exoplayer.SeekParameters.EXACT)
-            player=p;video.player=p;applySubtitleStyle()
+            player=p;playingPath=paths[index];video.player=p;applySubtitleStyle()
             val listener=object:Player.Listener{
                 override fun onPlayerError(error:PlaybackException){
                     if(player!==p)return
@@ -597,7 +601,7 @@ class PandoraMediaActivity:ComponentActivity(){
                     if(player!==p)return
                     if(state==Player.STATE_ENDED){
                         savePosition()
-                        if(autoNext&&!locked&&!pip&&p.repeatMode!=Player.REPEAT_MODE_ONE){
+                        if((autoNext||queuePlayback)&&!locked&&!pip&&p.repeatMode!=Player.REPEAT_MODE_ONE){
                             val target=(index+1..paths.lastIndex).firstOrNull{isVideoPath(paths[it])}
                             if(target!=null){advancePlayback=true;selectIndex(target);return}
                         }
@@ -619,8 +623,8 @@ class PandoraMediaActivity:ComponentActivity(){
                 p.setMediaItem(videoItem(f),resume.coerceAtLeast(0L))
                 p.setPlaybackSpeed(videoSpeed)
                 p.prepare();p.playWhenReady=autoStart||advancePlayback
-            }else{videoSpeed=p.playbackParameters.speed;if(p.playbackState==Player.STATE_IDLE)p.prepare();if(p.playbackState==Player.STATE_READY)setStatus("")}
-            p.repeatMode=if(repeatVideo&&!autoNext)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            }else{videoSpeed=p.playbackParameters.speed;subtitleUri=p.currentMediaItem?.localConfiguration?.subtitleConfigurations?.firstOrNull()?.uri;subtitleOriginal=subtitleUri;subtitlePath=paths[index];subtitleOffset=0L;if(p.playbackState==Player.STATE_IDLE)p.prepare();if(p.playbackState==Player.STATE_READY)setStatus("")}
+            p.repeatMode=if(repeatVideo&&!autoNext&&!queuePlayback)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             advancePlayback=false;updateTransport()
             if(backgroundVideo&&!inTrash())PandoraPlaybackService.arm(this,p,"video",paths.toList(),index)
         }catch(e:Exception){loadingPreview.visibility=View.GONE;releasePlayer();setStatus(e.message?:"Reprodução indisponível.",true)}
@@ -798,7 +802,7 @@ class PandoraMediaActivity:ComponentActivity(){
         }
     }
     private fun subtitleMime(uri:Uri):String?{
-        val name=runCatching{contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use{if(it.moveToFirst())it.getString(0)else null}}.getOrNull().orEmpty()
+        val name=runCatching{contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use{if(it.moveToFirst())it.getString(0)else null}}.getOrNull().orEmpty().ifBlank{uri.lastPathSegment.orEmpty()}
         return when(name.substringAfterLast('.').lowercase()){
             "srt"->MimeTypes.APPLICATION_SUBRIP
             "vtt"->MimeTypes.TEXT_VTT
@@ -821,9 +825,48 @@ class PandoraMediaActivity:ComponentActivity(){
         val f=file?:return
         if(subtitleMime(uri)==null){Toast.makeText(this,"Escolha uma legenda SRT, VTT, SSA, ASS ou TTML.",Toast.LENGTH_LONG).show();return}
         val position=p.currentPosition;val playing=p.playWhenReady||resumeVideo
-        subtitleUri=uri;subtitlePath=paths[index]
+        subtitleUri=uri;subtitleOriginal=uri;subtitleOffset=0L;subtitlePath=paths[index]
         p.trackSelectionParameters=p.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false).build()
         p.setMediaItem(videoItem(f),position);p.prepare();p.playWhenReady=playing
+    }
+    private fun showSubtitleSync(){
+        val original=subtitleOriginal
+        val p=player
+        val f=file
+        if(original==null||p==null||f==null||subtitleMime(original)!=MimeTypes.APPLICATION_SUBRIP){
+            Toast.makeText(this,"Anexe uma legenda SRT externa para ajustar o tempo.",Toast.LENGTH_SHORT).show();return
+        }
+        val values=listOf(-5000L,-3000L,-2000L,-1000L,-500L,0L,500L,1000L,2000L,3000L,5000L)
+        choose("Sincronização da legenda SRT",values.map{v->if(v==0L)"Original (0 s)" else (if(v>0)"+ " else "− ")+kotlin.math.abs(v)/1000.0+" s"},values.indexOf(subtitleOffset)){i->
+            val offset=values[i];val token=generation
+            executor.execute{
+                var generated:File?=null
+                val result=runCatching{
+                    if(offset==0L)original else{
+                        val text=contentResolver.openInputStream(original)?.use{input->
+                            val output=java.io.ByteArrayOutputStream()
+                            val buffer=ByteArray(8192)
+                            while(true){val read=input.read(buffer);if(read<0)break;require(output.size()+read<=4*1024*1024){"Legenda maior que 4 MB."};output.write(buffer,0,read)}
+                            Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(output.toByteArray())).toString()
+                        }?:error("Não foi possível ler a legenda.")
+                        val shifted=PandoraSubtitleSync.shiftSrt(text,offset)
+                        val dir=File(cacheDir,"video-subtitles");require(dir.isDirectory||dir.mkdirs()){"Cache indisponível."}
+                        dir.listFiles()?.filter{System.currentTimeMillis()-it.lastModified()>172800000L}?.forEach{it.delete()}
+                        val out=File.createTempFile("shift-", ".srt",dir);generated=out
+                        out.writeText(shifted,Charsets.UTF_8);Uri.fromFile(out)
+                    }
+                }
+                runOnUiThread{
+                    if(dead||generation!=token||player!==p||subtitleOriginal!=original){generated?.delete();return@runOnUiThread}
+                    result.onSuccess{uri->
+                        val position=p.currentPosition;val playing=p.playWhenReady
+                        subtitleUri=uri;subtitleOffset=offset
+                        p.trackSelectionParameters=p.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false).build()
+                        p.setMediaItem(videoItem(f),position);p.prepare();p.playWhenReady=playing
+                    }.onFailure{generated?.delete();Toast.makeText(this,it.message?:"Não foi possível ajustar a legenda.",Toast.LENGTH_LONG).show()}
+                }
+            }
+        }
     }
     private fun captureFrame(){
         val surface=video.videoSurfaceView as? TextureView
@@ -1133,7 +1176,7 @@ class PandoraMediaActivity:ComponentActivity(){
         if(!rememberPosition||p.duration<=0)return
         val key=positionKey(f)
         val position=p.currentPosition
-        if(!inTrash())PandoraVideoHistory.record(this,paths[index],position,p.duration,p.playbackState==Player.STATE_ENDED)
+        playingPath?.takeUnless{session.bridge.isTrashPath(it)||session.bridge.isArchivePath(it)}?.let{if(position>=1000||p.playbackState==Player.STATE_ENDED)PandoraVideoHistory.record(this,it,position,p.duration,p.playbackState==Player.STATE_ENDED)}
         val edit=playbackPrefs.edit()
         if(p.playbackState==Player.STATE_ENDED||position<3000||p.duration-position<2000)edit.remove(key)
         else edit.putLong(key,position)
@@ -1365,7 +1408,7 @@ class PandoraMediaActivity:ComponentActivity(){
         playbackPrefs.edit().putBoolean("autoNext",autoNext).putBoolean("repeatVideo",repeatVideo)
             .putBoolean("autoStart",autoStart).putBoolean("remember",rememberPosition)
             .putBoolean("autoRotateVideo",autoRotateVideo).putBoolean("videoDeepZoom",videoDeepZoom).apply()
-        player?.repeatMode=if(repeatVideo&&!autoNext)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        player?.repeatMode=if(repeatVideo&&!autoNext&&!queuePlayback)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
     private fun showMenu(){
         if(busy||file==null)return
@@ -1445,6 +1488,7 @@ class PandoraMediaActivity:ComponentActivity(){
             item(controls,"Legendas internas"){showTracks(C.TRACK_TYPE_TEXT)}
             item(controls,"Adicionar legenda externa"){subtitlePicker.launch(arrayOf("*/*"))}
             item(controls,"Aparência das legendas"){showSubtitleStyle()}
+            item(controls,"Sincronizar legenda SRT"){showSubtitleSync()}
             item(controls,"Faixas de áudio"){showTracks(C.TRACK_TYPE_AUDIO)}
             item(controls,"Temporizador"){showTimer()}
             item(controls,"Bloquear controles",R.drawable.mv_lock){setLocked(true)}

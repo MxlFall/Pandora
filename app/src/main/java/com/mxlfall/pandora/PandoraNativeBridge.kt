@@ -997,7 +997,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 require(index in 0 until items.length()) { "Posição inválida." }
                 val paths = (0 until items.length()).map { items.getJSONArray(it).toString() }
                 viewerFile(paths[index])
-                val token = PandoraMediaSessions.put(PandoraMediaSession(this, paths, index))
+                val token = PandoraMediaSessions.put(PandoraMediaSession(this, paths, index,request.optBoolean("playQueue",false)))
                 activity.runOnUiThread {
                     if (!activity.isFinishing && !activity.isDestroyed)
                         { (activity as? PandoraWebActivity)?.returningFromInternalViewer=true
