@@ -24,15 +24,29 @@ import java.util.UUID
  * Never persist a player, an Activity, or a protected archive's cached file. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PandoraPlaybackService:Service(){
-    private data class Slot(val token:String,val player:ExoPlayer,val kind:String,var owned:Boolean=false,var ready:Boolean=false)
+    private data class Slot(val token:String,val player:ExoPlayer,val kind:String,var owned:Boolean=false,var ready:Boolean=false,var paths:List<String> = emptyList(),var index:Int=0)
     companion object{
         private const val CHANNEL="pandora.playback"
         private const val ID=8304
         private var slot:Slot?=null
-        fun arm(context:Context,player:ExoPlayer,kind:String):Boolean{
-            if(slot?.player===player)return true
+        private var instance:PandoraPlaybackService?=null
+        @Volatile private var snapshot="{}"
+        fun videoSnapshot():String=snapshot
+        fun videoQueue():Pair<List<String>,Int>?=slot?.takeIf{it.owned&&it.kind=="video"&&it.index in it.paths.indices}?.let{it.paths to it.index}
+        fun claimVideo(file:java.io.File):ExoPlayer?{
+            val current=slot?:return null
+            if(!current.owned||!current.ready||current.kind!="video")return null
+            val uri=current.player.currentMediaItem?.localConfiguration?.uri?:return null
+            if(uri.scheme!="file"||uri.path!=file.absolutePath)return null
+            current.owned=false;snapshot="{}"
+            current.player.trackSelectionParameters=current.player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO,false).build()
+            return current.player
+        }
+        fun videoControl(action:String){val current=slot?:return;if(current.kind=="video"&&current.owned&&action in setOf("toggle","previous","next","stop"))instance?.control(action)}
+        fun arm(context:Context,player:ExoPlayer,kind:String,paths:List<String> = emptyList(),index:Int=0):Boolean{
+            if(slot?.player===player){slot?.let{it.paths=paths;it.index=index};return true}
             stopExisting(context)
-            val next=Slot(UUID.randomUUID().toString(),player,kind)
+            val next=Slot(UUID.randomUUID().toString(),player,kind,paths=paths,index=index)
             slot=next
             return try{
                 context.startForegroundService(Intent(context,PandoraPlaybackService::class.java).putExtra("token",next.token))
@@ -45,16 +59,17 @@ class PandoraPlaybackService:Service(){
             current.owned=true
             if(current.kind=="video")player.trackSelectionParameters=player.trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO,true).build()
+            instance?.refresh()
             return true
         }
         fun disarm(context:Context,player:ExoPlayer){
             if(slot?.player!==player)return
-            slot=null
+            slot=null;snapshot="{}";instance?.detach()
             context.stopService(Intent(context,PandoraPlaybackService::class.java))
         }
         fun stopExisting(context:Context){
             val old=slot?:return
-            slot=null
+            instance?.saveVideoPosition(old);slot=null;snapshot="{}";instance?.detach()
             if(old.owned)runCatching{old.player.release()}else runCatching{old.player.pause()}
             context.stopService(Intent(context,PandoraPlaybackService::class.java))
         }
@@ -68,7 +83,7 @@ class PandoraPlaybackService:Service(){
     }
     override fun onBind(intent:Intent?):IBinder?=null
     override fun onCreate(){
-        super.onCreate()
+        super.onCreate();instance=this
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL,"Reprodução do Pandora",NotificationManager.IMPORTANCE_LOW).apply{setShowBadge(false)})
     }
@@ -80,7 +95,7 @@ class PandoraPlaybackService:Service(){
             if(intent.getStringExtra("token")==current.token&&attached===current&&current.ready)control(intent.action.orEmpty())
             return START_NOT_STICKY
         }
-        if(intent?.getStringExtra("token")!=current.token){stopSelf(startId);return START_NOT_STICKY}
+        if(intent?.getStringExtra("token")!=current.token)return START_NOT_STICKY
         if(attached!==current){
             detach()
             attached=current
@@ -129,14 +144,16 @@ class PandoraPlaybackService:Service(){
             "play"->resume()
             "pause"->p.pause()
             "toggle"->{if(p.playWhenReady&&p.playbackState!=Player.STATE_ENDED&&p.playbackState!=Player.STATE_IDLE)p.pause()else resume()}
-            "previous"->{if(p.hasPreviousMediaItem())p.seekToPreviousMediaItem()else if(p.isCurrentMediaItemSeekable)p.seekBack()}
-            "next"->{if(p.hasNextMediaItem())p.seekToNextMediaItem()else if(p.isCurrentMediaItemSeekable)p.seekForward()}
-            "rewind"->{if(p.isCurrentMediaItemSeekable)p.seekBack()}
-            "forward"->{if(p.isCurrentMediaItemSeekable)p.seekForward()}
-            "stop"->{p.pause();saveVideoPosition(current);slot=null;detach();if(current.owned)p.release();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return}
+            "previous"->{if(p.hasPreviousMediaItem())p.seekToPreviousMediaItem()else seekStep(current,-1)}
+            "next"->{if(p.hasNextMediaItem())p.seekToNextMediaItem()else seekStep(current,1)}
+            "rewind"->seekStep(current,-1)
+            "forward"->seekStep(current,1)
+            "stop"->{p.pause();saveVideoPosition(current);slot=null;snapshot="{}";detach();if(current.owned)p.release();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return}
         }
         refresh()
     }
+    private fun step(current:Slot):Long=if(current.kind=="video")PandoraVideoGestures.step(getSharedPreferences("pandora.playback.v2",MODE_PRIVATE).getInt("seekStepSeconds",10))*1000L else 10000L
+    private fun seekStep(current:Slot,direction:Int){val p=current.player;if(p.isCurrentMediaItemSeekable&&p.duration>0)p.seekTo((p.currentPosition+direction*step(current)).coerceIn(0L,p.duration))}
     private fun title(p:ExoPlayer):String=p.mediaMetadata.title?.toString()?.takeIf{it.isNotBlank()}
         ?:p.currentMediaItem?.localConfiguration?.uri?.lastPathSegment?:"Pandora"
     private fun notification():Notification{
@@ -150,9 +167,9 @@ class PandoraPlaybackService:Service(){
             .setContentText(subtitle).setShowWhen(false).setCategory(Notification.CATEGORY_TRANSPORT)
             .setContentIntent(openApp()).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOngoing(playing)
-            .addAction(Notification.Action.Builder(if(previous)R.drawable.mv_previous else R.drawable.mv_rewind,if(previous)"Faixa anterior" else "Voltar 10 segundos",action("previous")).build())
+            .addAction(Notification.Action.Builder(if(previous)R.drawable.mv_previous else R.drawable.mv_rewind,if(previous)"Faixa anterior" else "Voltar "+step(current)/1000+" segundos",action("previous")).build())
             .addAction(Notification.Action.Builder(if(playing)R.drawable.mv_pause else R.drawable.mv_play,if(playing)"Pausar" else "Reproduzir",action("toggle")).build())
-            .addAction(Notification.Action.Builder(if(next)R.drawable.mv_next else R.drawable.mv_forward,if(next)"Próxima faixa" else "Avançar 10 segundos",action("next")).build())
+            .addAction(Notification.Action.Builder(if(next)R.drawable.mv_next else R.drawable.mv_forward,if(next)"Próxima faixa" else "Avançar "+step(current)/1000+" segundos",action("next")).build())
             .addAction(Notification.Action.Builder(R.drawable.pandora_notification_stop,"Encerrar reprodução",action("stop")).build())
             .setDeleteIntent(action("stop"))
             .setStyle(Notification.MediaStyle().setMediaSession(session?.sessionToken).setShowActionsInCompactView(0,1,2)).build()
@@ -161,6 +178,7 @@ class PandoraPlaybackService:Service(){
         val current=attached?:return
         if(slot!==current||!current.ready)return
         val p=current.player
+        snapshot=if(current.owned&&current.kind=="video")org.json.JSONObject().put("active",true).put("title",title(p)).put("playing",p.playWhenReady&&p.playbackState!=Player.STATE_ENDED&&p.playbackState!=Player.STATE_IDLE).toString()else "{}"
         val state=when{
             p.playerError!=null->PlaybackState.STATE_ERROR
             p.playbackState==Player.STATE_BUFFERING&&p.playWhenReady->PlaybackState.STATE_BUFFERING
@@ -190,6 +208,7 @@ class PandoraPlaybackService:Service(){
         val file=java.io.File(uri.path?:return)
         val key="pos."+UUID.nameUUIDFromBytes((file.absolutePath+":"+file.lastModified()+":"+file.length()).toByteArray()).toString()
         val pos=p.currentPosition;val edit=prefs.edit()
+        current.paths.getOrNull(current.index)?.let{PandoraVideoHistory.record(this,it,pos,p.duration,p.playbackState==Player.STATE_ENDED)}
         if(p.playbackState==Player.STATE_ENDED||pos<3000||p.duration-pos<2000)edit.remove(key)else edit.putLong(key,pos)
         edit.apply()
     }
@@ -206,6 +225,7 @@ class PandoraPlaybackService:Service(){
             slot=null
             if(old.owned)runCatching{old.player.release()}
         }
+        if(instance===this){instance=null;snapshot="{}"}
         super.onDestroy()
     }
 }

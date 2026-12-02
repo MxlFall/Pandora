@@ -14,7 +14,7 @@ internal object PandoraModuleIndex {
     private const val MAX_DIRS=20000
     private const val MAX_ITEMS=60000
     private const val MAX_PER_KIND=25000
-    private data class Tags(val title:String="",val artist:String="",val album:String="",val genre:String="",val duration:Long=0L,val music:Boolean=false)
+    private data class Tags(val title:String="",val artist:String="",val album:String="",val genre:String="",val duration:Long=0L,val music:Boolean=false,val width:Int=0,val height:Int=0)
     fun videoClass(duration:Long):String=when{
         duration<=0L->"unknown"
         duration>4500000L->"film"
@@ -57,10 +57,10 @@ internal object PandoraModuleIndex {
             }
         }
         runCatching{
-            resolver.query(MediaStore.Video.Media.getContentUri("external"),arrayOf("_data","title","duration"),null,null,null)?.use{c->
+            resolver.query(MediaStore.Video.Media.getContentUri("external"),arrayOf("_data","title","duration","width","height"),null,null,null)?.use{c->
                 while(c.moveToNext()&&result.size<MAX_ITEMS){
                     val path=c.getString(0)?:continue
-                    result[canonical(path)]=Tags(title=c.getString(1).orEmpty(),duration=c.getLong(2).coerceAtLeast(0))
+                    result[canonical(path)]=Tags(title=c.getString(1).orEmpty(),duration=c.getLong(2).coerceAtLeast(0),width=c.getInt(3).coerceAtLeast(0),height=c.getInt(4).coerceAtLeast(0))
                 }
             }
         }
@@ -73,6 +73,8 @@ internal object PandoraModuleIndex {
             fun value(key:Int)=retriever.extractMetadata(key).orEmpty()
             val duration=value(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION).toLongOrNull()?.coerceAtLeast(0)?:0L
             return JSONObject().put("duration",duration).put("videoClass",videoClass(duration))
+                .put("width",value(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH).toIntOrNull()?.coerceAtLeast(0)?:0)
+                .put("height",value(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT).toIntOrNull()?.coerceAtLeast(0)?:0)
                 .put("title",value(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE))
                 .put("artist",value(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST))
                 .put("album",value(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM))
@@ -121,7 +123,7 @@ internal object PandoraModuleIndex {
                     .put("size",file.length()).put("modified",file.lastModified())
                 if(kind=="audio")row.put("title",tag.title).put("artist",tag.artist).put("album",tag.album).put("genre",tag.genre)
                     .put("music",tag.music||parts.firstOrNull().equals("Music",true)).put("duration",tag.duration)
-                if(kind=="video")row.put("duration",tag.duration).put("videoClass",videoClass(tag.duration))
+                if(kind=="video")row.put("duration",tag.duration).put("videoClass",videoClass(tag.duration)).put("width",tag.width).put("height",tag.height)
                     .put("thumb",thumbnail(file,file.lastModified(),file.length()))
                 if(kind=="book"){
                     row.put("bookClass",when{ext=="pdf"->"pdf";ext=="docx"->"docx";models.any{it.viewer=="comic"}->"comic";else->"ebook"})

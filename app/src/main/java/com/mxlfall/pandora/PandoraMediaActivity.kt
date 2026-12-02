@@ -125,6 +125,10 @@ class PandoraMediaActivity:ComponentActivity(){
     private var stopAt=0L
     private var subtitlePath:String?=null
     private var subtitleUri:Uri?=null
+    private var videoSpeed=1f
+    private var subtitleSize=0.0533f
+    private var subtitleDarkBackground=true
+    private var subtitleBottom=0.08f
     private val stopTimer=Runnable{
         stopAt=0L
         player?.pause()
@@ -243,6 +247,10 @@ class PandoraMediaActivity:ComponentActivity(){
         videoGesturesEnabled=playbackPrefs.getBoolean("videoGesturesEnabled",true)
         sideGesturesEnabled=playbackPrefs.getBoolean("sideGesturesEnabled",true)
         pageGesturesEnabled=playbackPrefs.getBoolean("pageGesturesEnabled",true)
+        videoSpeed=playbackPrefs.getFloat("videoSpeed",1f).takeIf{it.isFinite()}?.coerceIn(.25f,2f)?:1f
+        subtitleSize=playbackPrefs.getFloat("subtitleSize",.0533f).coerceIn(.035f,.09f)
+        subtitleDarkBackground=playbackPrefs.getBoolean("subtitleDarkBackground",true)
+        subtitleBottom=playbackPrefs.getFloat("subtitleBottom",.08f).coerceIn(.04f,.25f)
         backgroundVideo=playbackPrefs.getBoolean("backgroundVideo",false)
         videoThumbs=playbackPrefs.getBoolean("videoThumbs",false)
         videoFit=playbackPrefs.getInt("videoFit",androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT)
@@ -571,17 +579,18 @@ class PandoraMediaActivity:ComponentActivity(){
         video.visibility=View.VISIBLE;video.resizeMode=videoFit
         stage.findViewWithTag<View>("videoTouch")?.visibility=View.VISIBLE;transport.visibility=View.VISIBLE;setStatus("")
         try{
-            PandoraPlaybackService.stopExisting(this)
-            val p=ExoPlayer.Builder(applicationContext).setSeekBackIncrementMs(seekStepSeconds*1000L).setSeekForwardIncrementMs(seekStepSeconds*1000L).build()
+            val resumed=if(!inTrash())PandoraPlaybackService.claimVideo(f)else null
+            if(resumed==null)PandoraPlaybackService.stopExisting(this)
+            val p=resumed?:ExoPlayer.Builder(applicationContext,androidx.media3.exoplayer.DefaultRenderersFactory(applicationContext).setEnableDecoderFallback(true)).setSeekBackIncrementMs(seekStepSeconds*1000L).setSeekForwardIncrementMs(seekStepSeconds*1000L).build()
             p.setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true)
             p.setHandleAudioBecomingNoisy(true)
             p.setSeekParameters(androidx.media3.exoplayer.SeekParameters.EXACT)
-            player=p;video.player=p
+            player=p;video.player=p;applySubtitleStyle()
             val listener=object:Player.Listener{
                 override fun onPlayerError(error:PlaybackException){
                     if(player!==p)return
                     loadingPreview.visibility=View.GONE;loadingPreview.setImageDrawable(null)
-                    setStatus("Não foi possível reproduzir este formato ou codec. Use Abrir com ou tente novamente.",true)
+                    setStatus("Falha na reprodução ("+error.errorCodeName+"). Tente novamente ou use Abrir com.",true)
                     setChrome(true)
                 }
                 override fun onPlaybackStateChanged(state:Int){
@@ -598,18 +607,22 @@ class PandoraMediaActivity:ComponentActivity(){
                     updateTransport()
                 }
                 override fun onRenderedFirstFrame(){if(player===p){loadingPreview.visibility=View.GONE;loadingPreview.setImageDrawable(null)}}
-                override fun onIsPlayingChanged(isPlaying:Boolean){if(player===p){if(isPlaying&&backgroundVideo&&!inTrash())PandoraPlaybackService.arm(this@PandoraMediaActivity,p,"video");updateTransport();scheduleHide()}}
+                override fun onIsPlayingChanged(isPlaying:Boolean){if(player===p){if(isPlaying&&backgroundVideo&&!inTrash())PandoraPlaybackService.arm(this@PandoraMediaActivity,p,"video",paths.toList(),index);updateTransport();scheduleHide()}}
                 override fun onVideoSizeChanged(videoSize:androidx.media3.common.VideoSize){if(player===p)applyVideoZoom()}
                 override fun onPositionDiscontinuity(oldPosition:Player.PositionInfo,newPosition:Player.PositionInfo,reason:Int){
                     if(player===p){if(reason!=Player.DISCONTINUITY_REASON_SEEK)pendingSeek=null;updateTransport()}
                 }
             }
             videoListener=listener;p.addListener(listener)
-            val resume=if(rememberPosition)playbackPrefs.getLong(positionKey(f),0L)else 0L
-            p.setMediaItem(videoItem(f),resume.coerceAtLeast(0L))
+            if(resumed==null){
+                val resume=if(rememberPosition)playbackPrefs.getLong(positionKey(f),0L)else 0L
+                p.setMediaItem(videoItem(f),resume.coerceAtLeast(0L))
+                p.setPlaybackSpeed(videoSpeed)
+                p.prepare();p.playWhenReady=autoStart||advancePlayback
+            }else{videoSpeed=p.playbackParameters.speed;if(p.playbackState==Player.STATE_IDLE)p.prepare();if(p.playbackState==Player.STATE_READY)setStatus("")}
             p.repeatMode=if(repeatVideo&&!autoNext)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-            p.prepare();p.playWhenReady=autoStart||advancePlayback;advancePlayback=false;updateTransport()
-            if(backgroundVideo&&!inTrash())PandoraPlaybackService.arm(this,p,"video")
+            advancePlayback=false;updateTransport()
+            if(backgroundVideo&&!inTrash())PandoraPlaybackService.arm(this,p,"video",paths.toList(),index)
         }catch(e:Exception){loadingPreview.visibility=View.GONE;releasePlayer();setStatus(e.message?:"Reprodução indisponível.",true)}
     }
     private fun themeImageColor()=palette.surface
@@ -749,23 +762,39 @@ class PandoraMediaActivity:ComponentActivity(){
     private fun showTracks(type:Int){
         val p=player?:return
         val groups=p.currentTracks.groups.filter{it.type==type}
-        val names=mutableListOf("Desativar")
+        val names=mutableListOf("Automática","Desativar")
         val options=mutableListOf<Pair<androidx.media3.common.Tracks.Group,Int>>()
-        var selected=0
+        var selected=if(type in p.trackSelectionParameters.disabledTrackTypes)1 else 0
         for(group in groups)for(i in 0 until group.length){
             if(!group.isTrackSupported(i))continue
             val format=group.getTrackFormat(i)
             val label=listOfNotNull(format.label,format.language,format.sampleMimeType).joinToString(" · ").ifBlank{"Faixa "+(options.size+1)}
             options.add(group to i);names.add(label)
-            if(group.isTrackSelected(i))selected=names.lastIndex
+            if(group.isTrackSelected(i)&&p.trackSelectionParameters.overrides.containsKey(group.mediaTrackGroup))selected=names.lastIndex
         }
         if(options.isEmpty()){Toast.makeText(this,"Nenhuma faixa compatível encontrada.",Toast.LENGTH_SHORT).show();return}
         choose(if(type==C.TRACK_TYPE_TEXT)"Legendas" else "Faixas de áudio",names,selected){i->
             val current=player?:return@choose
             if(current!==p)return@choose
-            val builder=p.trackSelectionParameters.buildUpon().clearOverridesOfType(type).setTrackTypeDisabled(type,i==0)
-            if(i>0){val(group,track)=options[i-1];builder.addOverride(TrackSelectionOverride(group.mediaTrackGroup,listOf(track)))}
+            val builder=p.trackSelectionParameters.buildUpon().clearOverridesOfType(type).setTrackTypeDisabled(type,i==1)
+            if(i>1){val(group,track)=options[i-2];builder.addOverride(TrackSelectionOverride(group.mediaTrackGroup,listOf(track)))}
             p.trackSelectionParameters=builder.build()
+        }
+    }
+    private fun applySubtitleStyle(){
+        video.subtitleView?.apply{
+            setFractionalTextSize(subtitleSize)
+            setBottomPaddingFraction(subtitleBottom)
+            setStyle(androidx.media3.ui.CaptionStyleCompat(Color.WHITE,if(subtitleDarkBackground)Color.BLACK else Color.TRANSPARENT,Color.TRANSPARENT,androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE,Color.BLACK,null))
+        }
+    }
+    private fun showSubtitleStyle(){
+        choose("Aparência das legendas",listOf("Tamanho","Posição vertical",if(subtitleDarkBackground)"Remover fundo escuro" else "Usar fundo escuro")){i->
+            when(i){
+                0->{val values=listOf(.035f,.0533f,.07f,.09f);choose("Tamanho",listOf("Pequeno","Médio","Grande","Extra grande"),values.indexOf(subtitleSize)){j->subtitleSize=values[j];playbackPrefs.edit().putFloat("subtitleSize",subtitleSize).apply();applySubtitleStyle()}}
+                1->{val values=listOf(.04f,.08f,.15f,.25f);choose("Posição vertical",listOf("Baixa","Padrão","Elevada","Alta"),values.indexOf(subtitleBottom)){j->subtitleBottom=values[j];playbackPrefs.edit().putFloat("subtitleBottom",subtitleBottom).apply();applySubtitleStyle()}}
+                else->{subtitleDarkBackground=!subtitleDarkBackground;playbackPrefs.edit().putBoolean("subtitleDarkBackground",subtitleDarkBackground).apply();applySubtitleStyle()}
+            }
         }
     }
     private fun subtitleMime(uri:Uri):String?{
@@ -1092,7 +1121,8 @@ class PandoraMediaActivity:ComponentActivity(){
     }
     private fun togglePlayback(){
         val p=player?:return
-        if(p.playbackState==Player.STATE_ENDED){p.seekTo(0);p.play()}
+        if(p.playbackState==Player.STATE_IDLE){p.prepare();p.play()}
+        else if(p.playbackState==Player.STATE_ENDED){p.seekTo(0);p.play()}
         else if(p.playWhenReady)p.pause()else p.play()
         updateTransport();scheduleHide()
     }
@@ -1103,6 +1133,7 @@ class PandoraMediaActivity:ComponentActivity(){
         if(!rememberPosition||p.duration<=0)return
         val key=positionKey(f)
         val position=p.currentPosition
+        if(!inTrash())PandoraVideoHistory.record(this,paths[index],position,p.duration,p.playbackState==Player.STATE_ENDED)
         val edit=playbackPrefs.edit()
         if(p.playbackState==Player.STATE_ENDED||position<3000||p.duration-position<2000)edit.remove(key)
         else edit.putLong(key,position)
@@ -1413,6 +1444,7 @@ class PandoraMediaActivity:ComponentActivity(){
             check(improvements,"Reproduzir em segundo plano",backgroundVideo){setBackgroundVideo(it)}
             item(controls,"Legendas internas"){showTracks(C.TRACK_TYPE_TEXT)}
             item(controls,"Adicionar legenda externa"){subtitlePicker.launch(arrayOf("*/*"))}
+            item(controls,"Aparência das legendas"){showSubtitleStyle()}
             item(controls,"Faixas de áudio"){showTracks(C.TRACK_TYPE_AUDIO)}
             item(controls,"Temporizador"){showTimer()}
             item(controls,"Bloquear controles",R.drawable.mv_lock){setLocked(true)}
@@ -1468,7 +1500,7 @@ class PandoraMediaActivity:ComponentActivity(){
     }
     private fun setBackgroundVideo(value:Boolean){
         backgroundVideo=value;playbackPrefs.edit().putBoolean("backgroundVideo",value).apply()
-        player?.let{p->if(value&&!inTrash()){if(!PandoraPlaybackService.arm(this,p,"video"))Toast.makeText(this,"Segundo plano indisponível.",Toast.LENGTH_SHORT).show()}else PandoraPlaybackService.disarm(this,p)}
+        player?.let{p->if(value&&!inTrash()){if(!PandoraPlaybackService.arm(this,p,"video",paths.toList(),index))Toast.makeText(this,"Segundo plano indisponível.",Toast.LENGTH_SHORT).show()}else PandoraPlaybackService.disarm(this,p)}
     }
     private fun continueAudio(){
         val p=player?:return
@@ -1495,9 +1527,9 @@ class PandoraMediaActivity:ComponentActivity(){
     }
     private fun showSpeed(){
         val p=player?:return
-        val rates=floatArrayOf(.5f,.75f,1f,1.25f,1.5f,1.75f,2f)
+        val rates=floatArrayOf(.25f,.5f,.75f,1f,1.25f,1.5f,1.75f,2f)
         choose("Velocidade de reprodução",rates.map{it.toString()+"×"},rates.indexOfFirst{it==p.playbackParameters.speed}){i->
-            if(player===p)runCatching{p.setPlaybackSpeed(rates[i])}.onFailure{Toast.makeText(this,"Velocidade indisponível.",Toast.LENGTH_SHORT).show()}
+            if(player===p)runCatching{p.setPlaybackSpeed(rates[i]);videoSpeed=rates[i];playbackPrefs.edit().putFloat("videoSpeed",videoSpeed).apply()}.onFailure{Toast.makeText(this,"Velocidade indisponível.",Toast.LENGTH_SHORT).show()}
         }
     }
     private fun rotateScreen(){

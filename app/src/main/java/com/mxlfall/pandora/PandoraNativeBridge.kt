@@ -272,6 +272,17 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: ""
     }.getOrDefault("")
 
+    @JavascriptInterface fun videoHistory():String=PandoraVideoHistory.json(activity)
+    @JavascriptInterface fun clearVideoHistory(){PandoraVideoHistory.clear(activity)}
+    @JavascriptInterface fun backgroundVideoStatus():String=PandoraPlaybackService.videoSnapshot()
+    @JavascriptInterface fun backgroundVideoControl(action:String){activity.runOnUiThread{PandoraPlaybackService.videoControl(action)}}
+    @JavascriptInterface fun resumeBackgroundVideo(){activity.runOnUiThread{
+        val (paths,index)=PandoraPlaybackService.videoQueue()?:return@runOnUiThread
+        if(activity.isFinishing||activity.isDestroyed)return@runOnUiThread
+        val token=PandoraMediaSessions.put(PandoraMediaSession(this,paths,index))
+        (activity as? PandoraWebActivity)?.returningFromInternalViewer=true
+        activity.startActivity(Intent(activity,PandoraMediaActivity::class.java).putExtra("session",token))
+    }}
     @JavascriptInterface fun operationStatus(id:String):String=PandoraFileTasks.get(id)?.json()?:"{}"
     @JavascriptInterface fun cancelOperation(id:String){PandoraFileTasks.get(id)?.cancel()}
     @JavascriptInterface fun resolveDuplicate(id:String,choice:String){PandoraFileTasks.get(id)?.reply(choice)}
