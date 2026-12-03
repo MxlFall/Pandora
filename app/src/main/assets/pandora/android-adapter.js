@@ -216,7 +216,7 @@
   },true);
   function perform(command, payload, onDone) {
     const heavy=Boolean(progressActions[command]);
-    const archiveRead=['archiveBrowse','archivePreview','archiveDirectory','archiveThumbnails','archiveVerify','archiveNested','archiveEncoding','archiveUnlock','archiveProperties','archiveSearch'].includes(command);
+    const archiveRead=['archiveBrowse','archivePreview','archiveDirectory','archiveThumbnails','archiveVerify','archiveNested','archiveEncoding','archiveUnlock','archiveProperties','archiveSearch','archiveOpen'].includes(command);
     if(heavy&&progressJobs.size>=3){toast('Limite de 3 operações em andamento.');return false}
     if(!heavy&&!archiveRead&&quickWorking){toast('Aguarde a operação rápida.');return false}
     if(!heavy&&!archiveRead)quickWorking=true;
@@ -994,6 +994,11 @@
   // ZIPs are independent, read-only Explorer tabs. Virtual paths never reach
   // the physical filesystem mutation APIs. Only metadata is loaded here.
   let archiveObserver=null, archivePreviewId=0;
+  const archiveFolderCache=new Map();let archiveFolderRows=0;
+  function dropArchiveFolder(key){const old=archiveFolderCache.get(key);if(old){archiveFolderRows-=old.entries.length;archiveFolderCache.delete(key)}}
+  function rememberArchiveFolder(key,value){dropArchiveFolder(key);archiveFolderCache.set(key,value);archiveFolderRows+=value.entries.length;while(archiveFolderCache.size>12||archiveFolderRows>12000)dropArchiveFolder(archiveFolderCache.keys().next().value)}
+  const archiveFolderKey=(z,folder)=>JSON.stringify([z.path,folder]);
+  const archiveCollator=new Intl.Collator('pt-BR',{numeric:true});
   const archiveTab=t=>t?.kind==='archive'&&t.archive;
   function nativeArchiveList(path,name){
     if(!isNativeFolder(path))return;
@@ -1008,7 +1013,9 @@
     tabs.push(tab);active=tab.id;archiveLoad(tab,'');
   }
   function archiveLoad(tab,folder,refresh=false){
-    const z=tab.archive,gen=++z.generation;
+    const z=tab.archive,gen=++z.generation,cacheKey=archiveFolderKey(z,folder);
+    if(refresh){for(const key of [...archiveFolderCache.keys()])if(pathKey(JSON.parse(key)[0])===pathKey(z.path))dropArchiveFolder(key)}
+    const saved=refresh?null:archiveFolderCache.get(cacheKey);
     z.folder=folder;z.entries=[];z.byName=new Map();z.total=0;z.limit=100;z.loading=true;z.fetching=true;z.error='';z.sorted=null;
     tab.title=folder?folder.split('/').at(-1):z.name;
     tab.path=['ZIP',...z.path,...(folder?folder.split('/'):[])];
@@ -1023,6 +1030,10 @@
         if(offset===0){z.revision=r.revision||'';z.encoding=r.encoding||'UTF-8';z.readOnly=Boolean(r.readOnly);z.encrypted=Boolean(r.encrypted);z.locked=Boolean(r.locked);}
         else if(z.revision!==(r.revision||'')){z.loading=false;z.fetching=false;z.error='O ZIP mudou durante a leitura. Atualize a pasta.';if(current()===tab)render();return}
         z.total=Number(r.count)||0;
+        if(offset===0&&saved&&saved.revision===z.revision&&saved.entries.length===z.total){
+          z.entries=saved.entries.slice();z.byName=new Map(z.entries.map(f=>[f.name,f]));z.sorted=null;z.loading=false;z.fetching=false;
+          if(active===tab.id)render();return;
+        }
         for(const row of rows){
           const name=String(row[0]),type=row[1]?'folder':classifiedType(name,'file');
           const item={name,type,path:folder?folder+'/'+name:name,size:Math.max(0,Number(row[2])||0),sizeKnown:Number(row[2])>=0,modified:Number(row[3])||0,date:Number(row[3])||0,created:null,folderCount:row[1]&&row.length>=6?{folders:Number(row[4]),files:Number(row[5])}:null};
@@ -1034,7 +1045,7 @@
           if(active===tab.id&&(offset===0||z.limit>=offset||searchQuery(tab)))render();
           setTimeout(()=>load(nextOffset),0);return;
         }
-        z.fetching=false;if(active===tab.id)render();
+        z.fetching=false;if(z.entries.length===z.total)rememberArchiveFolder(cacheKey,{revision:z.revision,entries:z.entries.slice()});else z.error='Listagem incompleta. Atualize o compactado.';if(active===tab.id)render();
       });
     }
     load(0);
@@ -1046,7 +1057,7 @@
     const items=z.entries.filter(f=>(p.hidden||!f.name.startsWith('.'))&&(!q||f.name.toLocaleLowerCase('pt-BR').includes(q)))
       .sort((a,b)=>{
         const priority=Number(b.type==='folder')-Number(a.type==='folder');if(priority)return priority;
-        const nameOrder=a.name.localeCompare(b.name,'pt-BR',{numeric:true});
+        const nameOrder=archiveCollator.compare(a.name,b.name);
         const cmp=p.sort==='Tipo'?a.type.localeCompare(b.type):p.sort==='Tamanho'?a.size-b.size:
           ['Data','Modificação'].includes(p.sort)?a.modified-b.modified:nameOrder;
         return (p.ascending?1:-1)*(cmp||nameOrder);
@@ -1055,7 +1066,7 @@
   }
   window.PandoraArchiveHTML=function(tab,query=''){
     const z=tab.archive;
-    if(z.loading)return '<p class="empty-message">Carregando conteúdo do ZIP…</p>';
+    if(z.loading)return '<p class="empty-message">Carregando conteúdo do compactado…</p>';
     if(z.error)return '<div class="tool-page"><p class="empty-message">'+esc(z.error)+'</p><button class="action secondary" data-zip-retry>Tentar novamente</button></div>';
     const all=archiveItems(tab,query);
     const grid=explorerGridHTML(tab,all.slice(0,z.limit),prefs(tab),selectionMode&&tab.id===active,'data-zip-file',query?'Nenhum resultado encontrado.':'Pasta vazia.');
@@ -1067,7 +1078,7 @@
   function dropArchiveThumb(key){const old=archiveThumbCache.get(key);if(old!==undefined){archiveThumbBytes-=old.length*2;archiveThumbCache.delete(key)}}
   function putArchiveThumb(key,value){dropArchiveThumb(key);archiveThumbCache.set(key,value);archiveThumbBytes+=value.length*2;while(archiveThumbCache.size>192||archiveThumbBytes>8*1024*1024)dropArchiveThumb(archiveThumbCache.keys().next().value)}
   function getArchiveThumb(key){const value=archiveThumbCache.get(key);if(value!==undefined){archiveThumbCache.delete(key);archiveThumbCache.set(key,value)}return value}
-  let archiveThumbObserver=null;
+  let archiveThumbObserver=null,archiveThumbBusy=false;
   const thumbKey=(tab,f)=>JSON.stringify([tab.archive.path,tab.archive.revision||'',f.path]);
   function thumbHTML(data,name){return '<span class="file-media-thumb"><img loading="lazy" alt="'+esc(name)+'" src="data:image/webp;base64,'+data+'">'+thumbnailTypeBadge('image',name)+'</span>'}
   window.PandoraFilePreview=(file,tab)=>{
@@ -1086,12 +1097,15 @@
     function flush(){
       timer=null;
       if(current()!==tab||z.generation!==gen)return;
+      if(archiveThumbBusy){timer=setTimeout(flush,100);return}
       const batch=[...pending].slice(0,12);batch.forEach(x=>pending.delete(x));
       const files=batch.map(name=>z.byName?.get(name)).filter(Boolean)
         .filter(f=>!archiveThumbCache.has(thumbKey(tab,f))&&!archiveThumbPending.has(thumbKey(tab,f)));
       if(files.length){
         const keys=files.map(f=>thumbKey(tab,f));keys.forEach(x=>archiveThumbPending.add(x));
-        perform('archiveThumbnails',{path:z.path,entries:files.map(f=>f.path)},r=>{
+        archiveThumbBusy=true;
+        const accepted=perform('archiveThumbnails',{path:z.path,revision:z.revision,entries:files.map(f=>f.path)},r=>{
+          archiveThumbBusy=false;
           keys.forEach(x=>archiveThumbPending.delete(x));
           if(z.generation!==gen||!tabs.includes(tab))return;
           if(r.ok)for(const [path,data] of r.items||[]){
@@ -1106,6 +1120,7 @@
           }
           if(pending.size&&current()===tab&&!timer)timer=setTimeout(flush,30);
         });
+        if(!accepted){archiveThumbBusy=false;keys.forEach(x=>archiveThumbPending.delete(x))}
       }else if(pending.size&&!timer)timer=setTimeout(flush,30);
     }
     archiveThumbObserver=new IntersectionObserver(entries=>{
@@ -1343,25 +1358,25 @@
     const z=tab.archive;
     if(z.locked){unlockArchive(tab);return}
     if(/\.(zip|rar|tar|gz|tgz|7z)$/i.test(entry.name)){
-      perform('archiveNested',{path:z.path,entry:entry.path},r=>{if(r.ok&&Array.isArray(r.path))openZipTab(r.path,entry.name);else toast(r.message||'Não foi possível abrir ZIP interno.')});return;
+      perform('archiveNested',{path:z.path,entry:entry.path,revision:z.revision||''},r=>{if(r.ok&&Array.isArray(r.path))openZipTab(r.path,entry.name);else toast(r.message||'Não foi possível abrir ZIP interno.')});return;
     }
     if(['image','video'].includes(entry.type)){
       const queue=archiveItems(tab,searchQuery(tab)).filter(f=>['image','video'].includes(f.type));
       let index=queue.findIndex(f=>f.path===entry.path);
       if(index<0){index=0;queue.unshift(entry)}
       const start=Math.max(0,index-10000);
-      const items=queue.slice(start,start+20000).map(f=>['@archive',JSON.stringify(z.path),f.path,f.name]);
+      const items=queue.slice(start,start+20000).map(f=>['@archive',JSON.stringify(z.path),f.path,z.revision||'',f.name]);
       perform('mediaViewer',{items,index:index-start},r=>{if(!r.ok)toast(r.message||'Não foi possível abrir mídia.')});
       return;
     }
     if(entry.name.toLowerCase().endsWith('.apk')){
       modal('Instalar aplicativo','<p>'+esc(entry.name)+'</p><p class="note">O Android verificará o APK e solicitará confirmação. Instale apenas arquivos de origem confiável.</p><button class="action" data-zip-install-confirm>Continuar</button>');
       $('modalBody').querySelector('[data-zip-install-confirm]').addEventListener('click',()=>{
-        closeModal();perform('archiveOpen',{path:z.path,entry:entry.path},r=>{if(!r.ok)toast(r.message)});
+        closeModal();perform('archiveOpen',{path:z.path,entry:entry.path,revision:z.revision||''},r=>{if(!r.ok)toast(r.message)});
       },{once:true});
       return;
     }
-    perform('archiveOpen',{path:z.path,entry:entry.path},r=>{if(!r.ok)toast(r.message||'Não foi possível abrir arquivo.')});
+    perform('archiveOpen',{path:z.path,entry:entry.path,revision:z.revision||''},r=>{if(!r.ok)toast(r.message||'Não foi possível abrir arquivo.')});
   }
 
   $('pages').addEventListener('click',event=>{
@@ -1371,7 +1386,7 @@
     if(button.hasAttribute('data-zip-unlock')){unlockArchive(t);return}
     if(button.hasAttribute('data-zip-more')){t.archive.limit+=100;render();return}
     if(button.hasAttribute('data-zip-retry')){archiveLoad(t,t.archive.folder,true);return}
-    const entry=t.archive.entries.find(f=>f.name===button.dataset.zipFile);
+    const entry=t.archive.byName?.get(button.dataset.zipFile);
     if(entry){if(selectionMode){t.selected.has(entry.name)?t.selected.delete(entry.name):t.selected.add(entry.name);render();return}if(entry.type==='folder')archiveLoad(t,entry.path);else zipPreview(t,entry)}
   },true);
 

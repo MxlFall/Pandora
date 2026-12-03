@@ -76,6 +76,13 @@ internal object PandoraArchiveBrowser {
         }
         return index
     }
+    fun requireFileEntry(file:File,path:String){
+        val parts=PandoraZipOperations.safeEntryParts(path)
+        val folder=parts.dropLast(1).joinToString("/")
+        val name=parts.last()
+        val exists=if(PandoraArchiveFormats.special(file))PandoraArchiveFormats.hasFile(file,path)else index(file).folders[folder].orEmpty().any{it.name==name&&!it.folder}
+        require(exists){"Arquivo interno não encontrado."}
+    }
     fun allItems(file:File):List<Item>{
         if(PandoraArchiveFormats.special(file))return PandoraArchiveFormats.allItems(file)
         return index(file).folders.values.flatten()

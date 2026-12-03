@@ -204,12 +204,16 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         return nested.file
     }
     private fun archiveDepth(parts:JSONArray):Int=if(isNested(parts))nestedZips[parts.getString(1)]?.depth?:error("ZIP interno indisponível.")else 0
+    private fun checkArchiveRevision(file:File,expected:String){
+        require(expected.isEmpty()||expected==PandoraArchiveFormats.revision(file)){"O compactado mudou. Atualize a listagem e selecione novamente."}
+    }
     internal fun isArchivePath(path:String):Boolean=runCatching{JSONArray(path).optString(0)=="@archive"}.getOrDefault(false)
     private fun archiveSource(parts:JSONArray):Pair<File,String>{
-        require(parts.length()==4&&parts.optString(0)=="@archive"){"Localização ZIP inválida."}
+        require(parts.length() in 4..5&&parts.optString(0)=="@archive"){"Localização ZIP inválida."}
         val source=archiveFile(JSONArray(parts.getString(1)))
         val entry=parts.getString(2)
-        require(PandoraZipOperations.safeEntryParts(entry).last()==parts.getString(3)){"Nome interno inválido."}
+        require(PandoraZipOperations.safeEntryParts(entry).last()==parts.getString(parts.length()-1)){"Nome interno inválido."}
+        if(parts.length()==5)checkArchiveRevision(source,parts.getString(3))
         return source to entry
     }
     internal fun viewerFile(path: String): File {
@@ -364,7 +368,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             command=="moduleIndex"||command=="moduleMetadata"->catalogueWorker
             command in setOf("directoryList","folderCounts")->directoryReader
             command=="archiveThumbnails"->archiveThumbWorker
-            command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveNested","archiveEncoding","archiveUnlock","archiveProperties","archiveSearch")->archiveReader
+            command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveNested","archiveEncoding","archiveUnlock","archiveProperties","archiveSearch","archiveOpen")->archiveReader
             else->workers
         }
         queue.execute{
@@ -1045,7 +1049,10 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val index = request.getInt("index")
                 require(index in 0 until items.length()) { "Posição inválida." }
                 val paths = (0 until items.length()).map { items.getJSONArray(it).toString() }
-                viewerFile(paths[index])
+                if(isArchivePath(paths[index])){
+                    val (source,entry)=archiveSource(JSONArray(paths[index]))
+                    pathLocks.withReadPaths(listOf(source.canonicalPath)){PandoraArchiveBrowser.requireFileEntry(source,entry)}
+                }else viewerFile(paths[index])
                 val token = PandoraMediaSessions.put(PandoraMediaSession(this, paths, index,request.optBoolean("playQueue",false)))
                 activity.runOnUiThread {
                     if (!activity.isFinishing && !activity.isDestroyed)
@@ -1084,7 +1091,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 success("Chave autorizada para as imagens deste projeto durante a sessão.")
             }
             "archiveThumbnails" -> {
-                PandoraArchiveBrowser.thumbnails(archiveFile(request.getJSONArray("path")),request.getJSONArray("entries")).toString()
+                val source=archiveFile(request.getJSONArray("path"));checkArchiveRevision(source,request.optString("revision",""))
+                PandoraArchiveBrowser.thumbnails(source,request.getJSONArray("entries")).toString()
             }
             "archiveUnlock" -> {
                 val file=archiveFile(request.getJSONArray("path"))
@@ -1102,6 +1110,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val depth=archiveDepth(path)+1
                 require(depth<=3){"Limite de três níveis de ZIPs internos."}
                 val source=archiveFile(path)
+                checkArchiveRevision(source,request.optString("revision",""))
                 val entry=request.getString("entry")
                 require(entry.substringAfterLast('.').lowercase() in setOf("zip","rar","tar","gz","tgz","7z")){"Selecione um compactado interno."}
                 require(nestedZips.size<24){"Limite de ZIPs internos nesta sessão. Reinicie o aplicativo para liberar."}
@@ -1114,6 +1123,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             "archiveOpen" -> {
                 val source=archiveFile(request.getJSONArray("path"))
+                checkArchiveRevision(source,request.optString("revision",""))
                 val entry=request.getString("entry")
                 val file=PandoraArchiveAccess.materialize(activity.cacheDir,source,entry)
                 if(file.extension.equals("apk",true)){

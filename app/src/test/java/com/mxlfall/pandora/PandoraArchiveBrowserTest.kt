@@ -31,6 +31,9 @@ class PandoraArchiveBrowserTest {
         assertEquals(500, PandoraArchiveBrowser.children(archive, "Fotos/sub", 0, 500).items.size)
         assertEquals(201, PandoraArchiveBrowser.children(archive, "Fotos/sub", 500, 500).items.size)
         assertTrue(PandoraArchiveBrowser.children(archive, "vazia", 0).items.isEmpty())
+        PandoraArchiveBrowser.requireFileEntry(archive,"Fotos/sub/0.txt")
+        assertThrows(IllegalArgumentException::class.java){PandoraArchiveBrowser.requireFileEntry(archive,"Fotos/sub")}
+        assertThrows(IllegalArgumentException::class.java){PandoraArchiveBrowser.requireFileEntry(archive,"missing.txt")}
         assertEquals("hello" to false, PandoraArchiveBrowser.textPreview(archive, "Fotos/sub/0.txt"))
         assertEquals(listOf("sample.zip"), temp.root.list()!!.toList())
     }

@@ -76,6 +76,7 @@ internal object PandoraArchiveAccess {
         require(destination.isDirectory&&destination.canWrite()){"Pasta de destino sem acesso."}
         var completed=0
         val errors=mutableListOf<String>()
+        val retry=inputs.map{it.name}.toMutableSet()
         PandoraOperation.total(inputs.size)
         PandoraOperation.current.get()?.done=0
         for(source in inputs){
@@ -90,13 +91,13 @@ internal object PandoraArchiveAccess {
                     // Sibling directory on the same volume: no extraction/copy of bytes a second time.
                     Files.move(source.toPath(),target.toPath())
                 }
-                completed++
+                completed++;retry.remove(source.name)
             }catch(e:Exception){
                 errors.add(source.name+": "+PandoraStorageErrors.describe(e))
                 if(e is OperationCancelled)break
             }finally{PandoraOperation.next()}
         }
-        return LocalFileOperations.Report(completed,errors)
+        return LocalFileOperations.Report(completed,errors,retry.toList())
     }
 
     /** Selection is made in a single virtual directory. Preserve chosen folder trees. */

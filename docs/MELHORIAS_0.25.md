@@ -1,0 +1,6 @@
+# Pandora 0.25 — Compactados
+Base assinada 0.24 (47042612846), versionCode 65.
+- Cache de listagens por pasta limitado a 12 pastas e 12000 itens, reuso somente após consultar a revisão e contagem da primeira página; atualização explícita invalida cache do compactado. Ordenação reutiliza collator; busca do item por mapa. Preserva DOM quando HTML idêntico.
+- Miniaturas: uma requisição em andamento, lotes de até 12, revisão validada antes da leitura, sem fila ilimitada. Abertura interna de mídia não materializa o arquivo antes de iniciar o visualizador; valida entrada no índice e carrega sob demanda. Fila de mídia guarda revisão do compactado; abertura de documentos, APK e arquivos aninhados verifica revisão. A revisão é baseada no tamanho, data, codificação e estado de desbloqueio, não hash completo.
+- Nomes em conflitos de edição de ZIP adotam numeração (01) e limite de comprimento UTF-8. Relatório de publicação local informa itens pendentes internamente.
+- Sem novos codecs/formatos, sem criação de RAR, edição permanece restrita a ZIP não criptografado UTF-8. Extração integral de formatos diferentes de ZIP ainda via seleção interna ou módulo. Mantidos limites de segurança existentes. Sem testes físicos; validar cache, mídia, APK, ZIP protegido, RAR/7Z/TAR/GZ e cartão SD.

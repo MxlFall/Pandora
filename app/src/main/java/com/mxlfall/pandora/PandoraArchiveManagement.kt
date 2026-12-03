@@ -103,12 +103,8 @@ internal object PandoraArchiveManagement {
     }
     fun uniqueName(name:String,folder:Boolean,occupied:MutableSet<String>):String{
         if(occupied.add(name))return name
-        val ext=if(folder||!name.contains('.')||name.startsWith('.'))"" else "."+name.substringAfterLast('.')
-        val base=name.removeSuffix(ext)
         for(i in 1..10000){
-            val suffix=" ($i)"+ext
-            val candidate=base.take((255-suffix.length).coerceAtLeast(1))+suffix
-            PandoraPathPolicy.validateSegment(candidate)
+            val candidate=PandoraConflictNames.candidate(name,folder,i)
             if(occupied.add(candidate))return candidate
         }
         error("Não foi possível gerar nome disponível.")

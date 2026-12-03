@@ -930,7 +930,7 @@ function render(){
   if(tab.id!==active){if(section.childNodes.length)section.replaceChildren();section._pandoraHTML=null;section._galleryFrame=null;continue}
   if(tab.kind==='gallery')tab._galleryFrame=null;
   const html=tab.kind==='gallery'?galleryHTML(tab,selectionMode?(tab.gallerySelectionQuery||''):searchQuery(tab)):tab.kind==='module'?browserHTML(tab):searchQuery(tab)?searchResultsHTML(tab,searchQuery(tab)):tab.kind==='home'?homeHTML():browserHTML(tab);
-  const keep=(tab.kind==='gallery'||tab.kind==='folder'&&!isTrash(tab)&&!searchQuery(tab))&&section._pandoraHTML===html;
+  const keep=(tab.kind==='archive'||tab.kind==='gallery'||tab.kind==='folder'&&!isTrash(tab)&&!searchQuery(tab))&&section._pandoraHTML===html;
   const frame=tab.kind==='gallery'?tab._galleryFrame:null,previous=section._galleryFrame;
   const grid=section.querySelector('.gallery-grid');
   if(!keep){
