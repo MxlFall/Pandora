@@ -2424,6 +2424,38 @@
       };
     });
   }
+  // GIFs: opt-in, limited to four visible small animations. Offscreen images revert to static cache.
+  window.PandoraAnimatedGifSource=path=>{try{return android.galleryGifUrl(JSON.stringify(path))||''}catch(_){return ''}};
+  let gifObserver=null,gifVisible=new Set(),gifPlaying=new Map(),gifGeneration=0;
+  function refreshGalleryGifs(){
+    if(gifObserver)gifObserver.disconnect();gifObserver=null;
+    const generation=++gifGeneration;
+    gifVisible.clear();
+    for(const [img,src] of gifPlaying){if(img.isConnected)img.src=src}
+    gifPlaying.clear();
+    if(document.hidden||current()?.kind!=='gallery'||typeof IntersectionObserver==='undefined')return;
+    const page=$('pages').querySelector('[data-page="'+current().id+'"]');
+    if(!page)return;
+    gifObserver=new IntersectionObserver(entries=>{
+      if(generation!==gifGeneration)return;
+      for(const e of entries){if(e.isIntersecting)gifVisible.add(e.target);else gifVisible.delete(e.target)}
+      for(const [img,src] of gifPlaying)if(!gifVisible.has(img)){img.src=src;gifPlaying.delete(img)}
+      for(const img of gifVisible){
+        if(gifPlaying.size>=4)break;
+        if(gifPlaying.has(img)||img.dataset.gifFailed==='true')continue;
+        try{
+          const path=JSON.parse(img.dataset.galleryGif),src=window.PandoraAnimatedGifSource(path);
+          if(src){const fallback=img.dataset.gifStatic;gifPlaying.set(img,fallback);img.src=src;
+            img.addEventListener('error',()=>{if(gifPlaying.has(img)){gifPlaying.delete(img);img.dataset.gifFailed='true';img.src=fallback}},{once:true});
+          }else img.dataset.gifFailed='true';
+        }catch(_){img.dataset.gifFailed='true'}
+      }
+    },{root:page,threshold:.15});
+    page.querySelectorAll('[data-gallery-gif]').forEach(img=>gifObserver.observe(img));
+  }
+  const gifRender=render;
+  render=function(...args){const result=gifRender(...args);refreshGalleryGifs();return result};
+  document.addEventListener('visibilitychange',refreshGalleryGifs);
   // Background session mini-player: only visible while service owns a video.
   const videoMini=document.createElement('div');videoMini.className='background-video-mini hidden';videoMini.setAttribute('aria-label','Vídeo em segundo plano');$('normalBottom').before(videoMini);
   let miniSignature='',miniKind='video';
