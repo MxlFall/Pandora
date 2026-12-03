@@ -409,7 +409,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
 
     @JavascriptInterface fun systemTheme():String=PandoraPalettes.systemKey(activity)
-    @JavascriptInterface fun setUiTextScale(value:String){if(value in setOf("normal","large","larger"))activity.getSharedPreferences("pandora.appearance",0).edit().putString("textScale",value).apply()}
+    @JavascriptInterface fun setUiTextScale(value:String){if(value in setOf("tiny","small","normal","large","larger"))activity.getSharedPreferences("pandora.appearance",0).edit().putString("textScale",value).apply()}
 
     @JavascriptInterface
     fun appVersion(): String = runCatching {
