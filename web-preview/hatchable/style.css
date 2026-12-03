@@ -799,3 +799,19 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 @media(max-width:320px){:is(#selectionBottom,#gallerySelectionBottom,#trashBottom,#zipSelectionBottom) button{flex-direction:column;min-height:40px;gap:2px;font-size:10px}}
 .file-format-badge{font-size:8px;padding:1px 2px;gap:1px;border-radius:2px}
 .file-format-badge>.p-icon{width:8px!important;height:8px!important;flex-basis:8px}
+
+/* v0.30.4 — concise collapsible settings and five text sizes. */
+:root[data-text-scale="small"]{--ui-scale:.90}
+:root[data-text-scale="tiny"]{--ui-scale:.80}
+.settings-page .settings-disclosure{padding:0;overflow:hidden;margin:0 0 6px}
+.settings-disclosure>summary{display:flex;align-items:center;gap:8px;min-height:42px;padding:9px 10px;list-style:none;cursor:pointer;font:600 calc(13px * var(--ui-scale))/1.25 Arial,sans-serif;color:var(--ink)}
+.settings-disclosure>summary::-webkit-details-marker{display:none}
+.settings-disclosure>summary>.p-icon{width:17px;height:17px;flex:0 0 17px}
+.settings-disclosure>summary>span{flex:1;min-width:0}
+.settings-disclosure>summary>.p-icon:last-child{width:14px;height:14px;flex-basis:14px;transition:transform .12s}
+.settings-disclosure[open]>summary>.p-icon:last-child{transform:rotate(90deg)}
+.settings-group-body{padding:8px 10px 10px;border-top:1px solid var(--line)}
+.settings-group-body .appearance-font{margin:0;padding:0;border:0}
+.settings-group-body .theme-font-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.settings-sd-help{font:calc(11px * var(--ui-scale))/1.4 Arial,sans-serif;color:var(--muted);margin:3px 0 10px}
+:is(#selectionBottom,#gallerySelectionBottom,#trashBottom,#zipSelectionBottom) button{font-size:calc(10px * var(--ui-scale));min-height:36px}
