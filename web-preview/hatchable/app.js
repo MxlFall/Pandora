@@ -341,8 +341,10 @@ function galleryVisibleAlbums(t,data){
  if(t.path.length===1)return []; // Álbum reservado aos arquivos soltos do armazenamento.
  return data.hierarchy.filter(a=>a.path.length===t.path.length+1&&t.path.every((part,i)=>a.path[i]===part));
 }
+const galleryNameCollator=new Intl.Collator('pt-BR',{numeric:true});
 function gallerySort(items,p){
- return [...items].sort((a,b)=>{let c=p.sort==='Tipo'?a.type.localeCompare(b.type):p.sort==='Tamanho'?a.size-b.size:p.sort==='Data'?(a.created??a.date)-(b.created??b.date):p.sort==='Modificação'?a.modified-b.modified:a.name.localeCompare(b.name,'pt-BR',{numeric:true});return (p.ascending?1:-1)*(c||pathKey(a.path).localeCompare(pathKey(b.path)))})
+ const keys=new Map();const key=f=>{if(!keys.has(f))keys.set(f,pathKey(f.path));return keys.get(f)};
+ return [...items].sort((a,b)=>{let c=p.sort==='Tipo'?a.type.localeCompare(b.type):p.sort==='Tamanho'?a.size-b.size:p.sort==='Data'?(a.created??a.date)-(b.created??b.date):p.sort==='Modificação'?a.modified-b.modified:galleryNameCollator.compare(a.name,b.name);return (p.ascending?1:-1)*(c||key(a).localeCompare(key(b)))})
 }
 const exampleImageNames=new Set(['Imagem exemplo.jpg','Imagem de exemplo.png','Foto_001.jpg','Foto_002.jpg','Captura_001.png','Imagem.jpg']);
 function sampleImage(name){
@@ -372,12 +374,16 @@ function galleryHTML(t,query=''){
  t._galleryVisibleMedia=media;
  const showNames=!inAlbum||p.showNames!==false,original=inAlbum&&p.originalRatio===true;
  const visibleLimit=Math.max(48,Math.min(50000,Number(t.galleryPageLimit)||48));
- const cards=(flat||q?[]:albums.slice(0,visibleLimit).map(a=>'<button class="gallery-tile album-tile '+(a.name.startsWith('.')?'is-hidden':'')+'" data-gallery-album="'+esc(pathKey(a.path))+'"><span class="gallery-cover">'+galleryCover(a.cover)+'</span><span class="gallery-name">'+esc(a.name)+'</span><small class="gallery-count">'+a.count+(p.view==='lista'?' mídias':'')+'</small></button>')).concat(media.slice(0,visibleLimit).map((f,i)=>'<button class="gallery-tile media-tile '+(f.name.startsWith('.')?'is-hidden ':'')+(selectionMode&&t.id===active&&t.selected.has(galleryFileKey(f))?'gallery-selected':'')+'" data-gallery-media="'+esc(galleryFileKey(f))+'" aria-pressed="'+(selectionMode&&t.id===active&&t.selected.has(galleryFileKey(f)))+'"><span class="gallery-cover">'+galleryCover(f,i<20,true)+(selectionMode&&t.id===active?'<span class="gallery-select-mark">'+icon(t.selected.has(galleryFileKey(f))?'check':'unchecked')+'</span>':'')+'</span>'+(showNames?'<span class="gallery-name">'+esc(f.name)+'</span>':'')+listDetailHTML(f,t,p)+'</button>'));
+ const visibleAlbums=flat||q?[]:albums.slice(0,visibleLimit);
+ const cards=visibleAlbums.map(a=>'<button class="gallery-tile album-tile '+(a.name.startsWith('.')?'is-hidden':'')+'" data-gallery-album="'+esc(pathKey(a.path))+'"><span class="gallery-cover">'+galleryCover(a.cover)+'</span><span class="gallery-name">'+esc(a.name)+'</span><small class="gallery-count">'+a.count+(p.view==='lista'?' mídias':'')+'</small></button>').concat(media.slice(0,Math.max(0,visibleLimit-visibleAlbums.length)).map((f,i)=>'<button class="gallery-tile media-tile '+(f.name.startsWith('.')?'is-hidden ':'')+(selectionMode&&t.id===active&&t.selected.has(galleryFileKey(f))?'gallery-selected':'')+'" data-gallery-media="'+esc(galleryFileKey(f))+'" aria-pressed="'+(selectionMode&&t.id===active&&t.selected.has(galleryFileKey(f)))+'"><span class="gallery-cover">'+galleryCover(f,i<20,true)+(selectionMode&&t.id===active?'<span class="gallery-select-mark">'+icon(t.selected.has(galleryFileKey(f))?'check':'unchecked')+'</span>':'')+'</span>'+(showNames?'<span class="gallery-name">'+esc(f.name)+'</span>':'')+listDetailHTML(f,t,p)+'</button>'));
  const crumb=inAlbum?'<div class="gallery-breadcrumb"><button data-gallery-root>'+icon('image')+'<span>Galeria</span></button>'+icon('chevron')+'<span>'+esc(t.path.slice(1).join(' / ')||t.path[0])+'</span></div>':'';
  const heading=q?'<div class="search-result-heading"><strong>'+media.length+' '+(media.length===1?'resultado':'resultados')+'</strong></div>':'';
- const remaining=Math.max(0,albums.length-visibleLimit)+Math.max(0,media.length-visibleLimit);
+ const remaining=Math.max(0,(flat||q?0:albums.length)+media.length-cards.length);
  const more=remaining>0?'<button class="gallery-load-more" data-gallery-more>Exibir mais · '+remaining+' restante(s)</button>':'';
- return crumb+heading+'<div class="gallery-grid gallery-'+p.view+' gallery-size-'+p.size+(original?' gallery-original':'')+'" style="--gallery-columns:'+Math.min(8,Math.max(1,Number(p.columns)||5))+'">'+cards.join('')+'</div>'+more+(cards.length?'':'<p class="empty-message">'+(q?'Nenhum resultado encontrado.':'Nenhuma mídia encontrada.')+'</p>')
+ const prefix=crumb+heading+'<div class="gallery-grid gallery-'+p.view+' gallery-size-'+p.size+(original?' gallery-original':'')+'" style="--gallery-columns:'+Math.min(8,Math.max(1,Number(p.columns)||5))+'">';
+ const suffix='</div>'+more+(cards.length?'':'<p class="empty-message">'+(q?'Nenhum resultado encontrado.':'Nenhuma mídia encontrada.')+'</p>')
+ t._galleryFrame={prefix,cards,suffix};
+ return prefix+cards.join('')+suffix
 }
 function galleryNavigate(path){const t=current();if(t.kind!=='gallery')return;t.selected.clear();selectionMode=false;delete t.gallerySelectionQuery;clearSearch();t.path=[...path];t.galleryFlat=false;t.galleryPageLimit=48;t._scrollTop=0;t._resetScroll=true;render()}
 function galleryToggle(){const t=current();if(t.kind!=='gallery')return;if(t.path.length){setGalleryPref(t,'originalRatio',!galleryPrefs(t).originalRatio);render();return}clearSearch();t.galleryFlat=!t.galleryFlat;render()}
@@ -908,6 +914,8 @@ function watchGalleryContinuation(){
  },{root:page,rootMargin:'300px'});
  galleryContinuationObserver.observe(next);
 }
+// Append only when every previously rendered card and the layout are unchanged.
+function galleryCanAppend(previous,next){return !!previous&&!!next&&previous.prefix===next.prefix&&next.cards.length>previous.cards.length&&previous.cards.every((card,index)=>card===next.cards[index])}
 function render(){
  syncViewOnlyLocation();
  if(lastRenderedTab!==null){const old=$('pages').querySelector('[data-page="'+lastRenderedTab+'"]');const tab=tabs.find(x=>x.id===lastRenderedTab);if(old&&tab&&!tab._resetScroll)tab._scrollTop=old.scrollTop;if(tab)tab._resetScroll=false}
@@ -919,11 +927,20 @@ function render(){
  }
  for(const tab of tabs){
   const section=pages.querySelector('[data-page="'+tab.id+'"]');
-  if(tab.id!==active){if(section.childNodes.length)section.replaceChildren();section._pandoraHTML=null;continue}
+  if(tab.id!==active){if(section.childNodes.length)section.replaceChildren();section._pandoraHTML=null;section._galleryFrame=null;continue}
+  if(tab.kind==='gallery')tab._galleryFrame=null;
   const html=tab.kind==='gallery'?galleryHTML(tab,selectionMode?(tab.gallerySelectionQuery||''):searchQuery(tab)):tab.kind==='module'?browserHTML(tab):searchQuery(tab)?searchResultsHTML(tab,searchQuery(tab)):tab.kind==='home'?homeHTML():browserHTML(tab);
-  const keep=tab.kind==='folder'&&!isTrash(tab)&&!searchQuery(tab)&&section._pandoraHTML===html;
-  if(!keep)section.innerHTML=html;
-  section._pandoraHTML=html;
+  const keep=(tab.kind==='gallery'||tab.kind==='folder'&&!isTrash(tab)&&!searchQuery(tab))&&section._pandoraHTML===html;
+  const frame=tab.kind==='gallery'?tab._galleryFrame:null,previous=section._galleryFrame;
+  const grid=section.querySelector('.gallery-grid');
+  if(!keep){
+   if(grid&&previous&&grid.children.length===previous.cards.length&&galleryCanAppend(previous,frame)){
+    grid.insertAdjacentHTML('beforeend',frame.cards.slice(previous.cards.length).join(''));
+    section.querySelector('[data-gallery-more]')?.remove();
+    const more=frame.suffix.slice('</div>'.length);if(more)grid.insertAdjacentHTML('afterend',more);
+   }else section.innerHTML=html;
+  }
+  section._galleryFrame=frame;section._pandoraHTML=html;
  }
  sizeHomeShortcuts();
  lastRenderedTab=active;const activePage=$('pages').querySelector('[data-page="'+active+'"]');if(activePage)activePage.scrollTop=current()._scrollTop||0;

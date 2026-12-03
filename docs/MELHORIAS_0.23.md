@@ -1,0 +1,6 @@
+# Pandora 0.23 — Galeria
+Base assinada 0.22 (47031472149); versionCode 63.
+- Galeria: anexar novos lotes à grade sem recriar elementos anteriores quando conteúdo e layout são iguais; preservar DOM quando HTML idêntico; limite combinado de 48 por lote, aviso de indexação parcial, ordenação com collator reutilizado. Índice de mídia: reduzir canonicalizações redundantes, classificar pelo nome e deduplicar por caminho canônico, ignorar links simbólicos no fallback. Limites de índice existentes mantidos.
+- Visualizador: pré-decodificação de uma imagem estática vizinha na direção de navegação, somente JPEG/PNG/BMP comuns fora de lixeira/compactados, até 4 MiB em aparelhos de memória limitada ou 12 MiB nos demais. Validação de tamanho/data/caminho, descarte quando geração muda, sem alterar zoom ou resolução final. Fundo de carregamento transparente sobre fundo escolhido.
+- Cache: evitar novas gravações de miniaturas se restarem menos de 256 MiB de espaço utilizável, cache em RAM e miniaturas já gravadas mantidos.
+- Testes de orçamento e anexação da galeria adicionados. Sem medições reais de tempo ou testes físicos; validar galeria 70/170 itens, arquivos grandes, alternância rápida, transparência, GIF/SVG/PSD, vídeo, tema, filtros e retorno ao explorador.

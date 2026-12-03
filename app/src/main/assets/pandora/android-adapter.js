@@ -698,9 +698,11 @@
       return '<p class="empty-message">Carregando galeria do dispositivo...</p>';
     if(mediaStatus==='failed')
       return '<div class="empty-message">Não foi possível consultar a galeria. Confira o acesso aos arquivos.<p><button class="action" data-gallery-rescan>Tentar novamente</button></p></div>';
+    if(!indexedMedia.length&&mediaStatus==='partial')return '<p class="empty-message">Procurando mídias nas pastas do dispositivo…</p>';
     if(!indexedMedia.length)
       return '<div class="empty-message">Nenhuma mídia localizada pelo índice. O Pandora também verificou as pastas acessíveis.<p><button class="action" data-gallery-rescan>Verificar novamente</button></p></div>';
-    return originalGalleryHTML(tab,query);
+    const html=originalGalleryHTML(tab,query);
+    return mediaStatus==='partial'?'<p class="module-note">Indexando mídias… as contagens ainda podem mudar.</p>'+html:html;
   };
   $('pages').addEventListener('click', event => {
     if (event.target.closest('[data-gallery-rescan]')) {

@@ -7,6 +7,8 @@ class PandoraMediaBudgetTest {
         assertTrue(PandoraMediaBudget.low(128,false))
         assertTrue(PandoraMediaBudget.low(512,true))
         assertFalse(PandoraMediaBudget.low(256,false))
+        assertEquals(4*1024*1024,PandoraMediaBudget.nextImageBytes(128,false))
+        assertEquals(12*1024*1024,PandoraMediaBudget.nextImageBytes(256,false))
         assertEquals(8*1024*1024,PandoraMediaBudget.thumbnailBytes(128,false))
         assertEquals(16*1024*1024,PandoraMediaBudget.thumbnailBytes(256,false))
         assertEquals(6_000_000.0,PandoraMediaBudget.imagePixels(128,false),0.0)

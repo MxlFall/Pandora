@@ -69,6 +69,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     private fun saveThumb(key:String,bytes:ByteArray){
         if(bytes.size>2_000_000)return
         synchronized(thumbnails){thumbnails.put(key,bytes)}
+        // Keep available storage for file operations and app updates.
+        if(diskThumbnails.usableSpace<256L*1024*1024)return
         runCatching{
             synchronized(diskLock){
                 val file=File(diskThumbnails,key)
@@ -605,13 +607,12 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         registerThumbnail(file)
     } catch (_: Exception) { "" }
 
-    private fun mediaAllowed(file: File): Boolean =
-        file.isFile && file.canRead() &&
-        (rootFiles.values.any { root ->
-            runCatching {
-                PandoraPathPolicy.isChild(root.canonicalPath, file.canonicalPath)
-            }.getOrDefault(false)
-        } || runCatching{trash.list().any{PandoraPathPolicy.isInside(File(it.storedPath).canonicalPath,file.canonicalPath)}}.getOrDefault(false))
+    private fun mediaAllowed(file: File): Boolean {
+        if(!file.isFile||!file.canRead())return false
+        val canonical=runCatching{file.canonicalPath}.getOrNull()?:return false
+        return rootFiles.values.any{root->runCatching{PandoraPathPolicy.isChild(root.canonicalPath,canonical)}.getOrDefault(false)}||
+            runCatching{trash.list().any{PandoraPathPolicy.isInside(File(it.storedPath).canonicalPath,canonical)}}.getOrDefault(false)
+    }
 
     private fun drawablePng(drawable:android.graphics.drawable.Drawable):ByteArray{
         val size=80

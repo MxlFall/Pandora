@@ -160,6 +160,40 @@ class PandoraMediaActivity:ComponentActivity(){
     }}
     private val previewPending=linkedSetOf<String>()
     private var previewRunning:String?=null
+    private data class PreparedImage(val path:String,val filePath:String,val modified:Long,val size:Long,val drawable:BitmapDrawable)
+    private val preparedLock=Any()
+    private var preparedImage:PreparedImage?=null
+    private var lastImageIndex=-1
+    private var navigationDirection=1
+    private fun clearPrepared(){synchronized(preparedLock){preparedImage?.drawable?.bitmap?.recycle();preparedImage=null}}
+    private fun takePrepared(path:String,f:File):BitmapDrawable?=synchronized(preparedLock){
+        val item=preparedImage?:return@synchronized null
+        preparedImage=null
+        if(item.path==path&&item.filePath==f.absolutePath&&item.modified==f.lastModified()&&item.size==f.length())item.drawable
+        else{item.drawable.bitmap.recycle();null}
+    }
+    private fun prepareNeighbor(token:Int){
+        val path=paths.getOrNull(index+navigationDirection)?:paths.getOrNull(index-navigationDirection)?:return
+        if(session.bridge.isArchivePath(path)||session.bridge.isTrashPath(path)||isVideoPath(path))return
+        val name=JSONArray(path).let{it.getString(it.length()-1)}
+        if(name.substringAfterLast('.').lowercase() !in setOf("jpg","jpeg","jpe","png","bmp"))return
+        executor.execute{
+            if(dead||token!=generation)return@execute
+            var candidate:BitmapDrawable?=null
+            try{
+                val f=session.bridge.viewerFile(path);val modified=f.lastModified();val length=f.length()
+                val cap=PandoraMediaBudget.nextImageBytes(mediaMemory.memoryClass,mediaMemory.isLowRamDevice)
+                val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true};BitmapFactory.decodeFile(f.absolutePath,bounds)
+                if(bounds.outWidth<=0||bounds.outHeight<=0||bounds.outWidth.toLong()*bounds.outHeight>cap.toLong()/4)return@execute
+                if(dead||token!=generation)return@execute
+                val d=decode(f,null)
+                candidate=d as? BitmapDrawable
+                if(candidate==null){(d as? GifDrawable)?.recycle();return@execute}
+                if(candidate.bitmap.allocationByteCount>cap||f.lastModified()!=modified||f.length()!=length)return@execute
+                synchronized(preparedLock){if(!dead&&token==generation){preparedImage?.drawable?.bitmap?.recycle();preparedImage=PreparedImage(path,f.absolutePath,modified,length,candidate!!);candidate=null}}
+            }catch(_:Exception){}catch(_:OutOfMemoryError){}finally{candidate?.bitmap?.recycle()}
+        }
+    }
     private val thumbnailViews=mutableMapOf<String,ImageView>()
     private var thumbGeneration=0
     private var pageDragging=false
@@ -198,7 +232,7 @@ class PandoraMediaActivity:ComponentActivity(){
     private var isVideo=false
     private var chrome=true
     private var busy=false
-    private var dead=false
+    @Volatile private var dead=false
     private var needsKey=false
     private var pip=false
     private var resumeVideo=false
@@ -487,11 +521,15 @@ class PandoraMediaActivity:ComponentActivity(){
         val token=++generation
         ui.removeCallbacks(loadingNotice)
         val target=paths[index]
+        if(lastImageIndex>=0&&index!=lastImageIndex)navigationDirection=if(index>lastImageIndex)1 else -1
+        lastImageIndex=index
         if(subtitlePath!=target){subtitleUri=null;subtitleOriginal=null;subtitleOffset=0L;subtitlePath=null}
         val targetVideo=isVideoPath(target)
-        stage.background=if(targetVideo)ColorDrawable(Color.BLACK)else selectedImageBackground()
+        val targetName=JSONArray(target).let{it.getString(it.length()-1)}
+        val alphaHint=targetName.substringAfterLast('.').lowercase() in setOf("svg","svgz","png","png_","rpgmvp","webp","gif","apng","psd","psb","ipv")
+        stage.background=if(targetVideo)ColorDrawable(Color.BLACK)else selectedImageBackground(alphaHint)
         val bitmap=previewCache.get(target)
-        loadingPreview.background=if(targetVideo)ColorDrawable(Color.BLACK) else selectedImageBackground()
+        loadingPreview.background=ColorDrawable(Color.TRANSPARENT)
         loadingPreview.setImageBitmap(bitmap);loadingPreview.visibility=if(bitmap!=null)View.VISIBLE else View.GONE
         releasePlayer();clearImage();image.visibility=View.GONE;video.visibility=View.GONE
         stage.findViewWithTag<View>("videoTouch")?.visibility=View.GONE;transport.visibility=View.GONE
@@ -513,7 +551,8 @@ class PandoraMediaActivity:ComponentActivity(){
                 val resolved=session.bridge.viewerFile(path)
                 f=resolved
                 movie=session.bridge.viewerType(resolved)=="video"
-                if(!movie)drawable=decode(resolved,key)
+                if(!movie)drawable=(if(key==null)takePrepared(path,resolved)else null)?:decode(resolved,key)
+                else clearPrepared()
             }catch(e:Exception){failure=e}
             catch(e:OutOfMemoryError){failure=IllegalStateException("Imagem grande demais para a memória disponível.")}
             runOnUiThread{
@@ -536,7 +575,7 @@ class PandoraMediaActivity:ComponentActivity(){
                     (drawable as? GifDrawable)?.setSpeed(gifSpeed)
                     updateGifControls()
                     animationButton.text="Pausar animação"
-                    image.alpha=1f;setStatus("")
+                    image.alpha=1f;setStatus("");prepareNeighbor(token)
                 }else{loadingPreview.visibility=View.GONE;setStatus("Não foi possível decodificar a imagem.",true)}
             }
         }
@@ -1708,7 +1747,7 @@ class PandoraMediaActivity:ComponentActivity(){
         if(::image.isInitialized&&!animationPaused)(image.drawable as? Animatable)?.start()
     }
     override fun onDestroy(){
-        activeTrashOperation?.cancel();trashProgressDialog?.dismiss();trashProgressDialog=null;dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow();previewWorker.shutdownNow();previewPending.clear();previewCache.evictAll()
+        activeTrashOperation?.cancel();trashProgressDialog?.dismiss();trashProgressDialog=null;dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow();clearPrepared();previewWorker.shutdownNow();previewPending.clear();previewCache.evictAll()
         if(::video.isInitialized)releasePlayer()
         if(::image.isInitialized){clearImage();image.closeRegions()}
         super.onDestroy()

@@ -101,6 +101,7 @@ internal object PandoraMediaIndex {
         specialsOnly: Boolean = false
     ): Boolean {
         val catalogue = PandoraFileCatalog(context)
+        val locations=roots.entries.mapNotNull{(alias,root)->runCatching{alias to root.canonicalPath}.getOrNull()}.sortedByDescending{it.second.length}
         val specialImageSuffixes = setOf(
             "svg", "svgz", "psd", "psb", "rpgmvp", "png_", "ipv",
             "tif", "tiff", "jxl", "dng", "cr2", "cr3", "nef",
@@ -132,14 +133,12 @@ internal object PandoraMediaIndex {
             if (depth > 32 || !directory.isDirectory || !directory.canRead()) continue
             val canonical = try { directory.canonicalPath } catch (_: Exception) { continue }
             if (!visited.add(canonical)) continue
-            if (!roots.values.any { root ->
-                    val base = runCatching { root.canonicalPath }.getOrNull()
-                    base != null && PandoraPathPolicy.isInside(base, canonical)
-                }) continue
+            if (!locations.any { (_,base)->PandoraPathPolicy.isInside(base,canonical) }) continue
             directoriesVisited++
             val children = directory.listFiles() ?: continue
             for (child in children) {
-                if (output.length() >= limit) break
+                if (output.length() >= limit) return true
+                if (java.nio.file.Files.isSymbolicLink(child.toPath())) continue
                 if (child.isDirectory) {
                     if (child.name in setOf("data", "obb") &&
                         directory.name == "Android") continue
@@ -148,23 +147,17 @@ internal object PandoraMediaIndex {
                 } else if (child.isFile && child.canRead()) {
                     if (specialsOnly && child.extension.lowercase() !in specialImageSuffixes)
                         continue
-                    if (!alreadyIndexed.add(child.absolutePath)) continue
-                    val type = catalogue.type(child)
+                    val type = catalogue.recognize(child.name).firstOrNull()?.type
                     if (type != "image" && type != "video") continue
                     val filePath = runCatching { child.canonicalPath }.getOrNull()
                         ?: continue
-                    val volume = roots.entries.firstOrNull { (_, root) ->
-                        runCatching {
-                            PandoraPathPolicy.isChild(root.canonicalPath, filePath)
-                        }.getOrDefault(false)
-                    } ?: continue
-                    val relative = filePath.removePrefix(
-                        volume.value.canonicalPath + File.separator
-                    ).split(File.separatorChar)
+                    val volume = locations.firstOrNull { (_, base)->PandoraPathPolicy.isChild(base,filePath) }?:continue
+                    if(!alreadyIndexed.add(filePath))continue
+                    val relative = filePath.removePrefix(volume.second + File.separator).split(File.separatorChar)
                     if (relative.isEmpty() || relative.any {
                         it.isEmpty() || it == "." || it == ".." || '/' in it || '\\' in it
                     }) continue
-                    val path = JSONArray().put(volume.key)
+                    val path = JSONArray().put(volume.first)
                     relative.forEach { path.put(it) }
                     val size = child.length().coerceAtLeast(0L)
                     val modified = child.lastModified().coerceAtLeast(0L)
@@ -174,7 +167,7 @@ internal object PandoraMediaIndex {
                 }
             }
         }
-        return queue.isNotEmpty()
+        return queue.isNotEmpty()||output.length()>=limit
     }
 
     private fun scan(context: Context, roots: Map<String, File>,
