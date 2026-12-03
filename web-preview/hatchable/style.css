@@ -815,3 +815,13 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .settings-group-body .theme-font-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 .settings-sd-help{font:calc(11px * var(--ui-scale))/1.4 Arial,sans-serif;color:var(--muted);margin:3px 0 10px}
 :is(#selectionBottom,#gallerySelectionBottom,#trashBottom,#zipSelectionBottom) button{font-size:calc(10px * var(--ui-scale));min-height:36px}
+
+/* v0.30.5 — extension groups reuse the file extension picker. */
+.gallery-extension-group{border-bottom:1px solid var(--line);padding:3px 0}
+.gallery-extension-group>summary{display:flex;align-items:center;gap:7px;min-height:36px;cursor:pointer;list-style:none;font:600 calc(12px * var(--ui-scale))/1.25 Arial,sans-serif}
+.gallery-extension-group>summary::-webkit-details-marker{display:none}
+.gallery-extension-group>summary>span{flex:1}
+.gallery-extension-group>summary>.p-icon{width:16px;height:16px;flex:0 0 16px}
+.gallery-extension-group>summary>small{color:var(--muted);font-weight:400}
+.gallery-extension-group[open]>summary>.p-icon:last-child{transform:rotate(90deg)}
+.gallery-extension-group>.extension-choice{padding-left:18px}
