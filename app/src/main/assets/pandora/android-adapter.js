@@ -1204,7 +1204,7 @@
   $('selectionBottom').after(zipSelectionBar);
   function zipSelected(t){return t.archive.entries.filter(f=>t.selected.has(f.name))}
   function zipExtract(clip,destination,done){
-    return perform('archiveExtractSelection',{path:clip.archivePath,folder:clip.archiveFolder,names:clip.items.map(x=>x[0]),destination:[...destination],move:!!clip.cut,revision:clip.archiveRevision||''},r=>{
+    return perform('archiveExtractSelection',{path:clip.archivePath,folder:clip.archiveFolder,names:clip.items.map(x=>x[0]),destination:[...destination],move:!!clip.cut,keepOriginalBackup:!!clip.keepOriginalBackup,revision:clip.archiveRevision||''},r=>{
       if(clip.cut&&(r.ok||r.partial)){for(const tab of tabs.filter(x=>archiveTab(x)&&pathKey(x.archive.path)===pathKey(clip.archivePath))){tab.archive.dirty=true;tab.archive.generation++}}
       if(done)done(r);render();if(r.partial||r.backups?.length)modal('Movimentação','<p>'+esc(r.message||'Confira a origem.')+'</p><button class="action" data-modal-action="close">OK</button>');else toast(r.message||'Extração concluída.');
     });
@@ -1292,7 +1292,15 @@
     if(!clipboard?.archivePath)return zipPasteBase(t);
     if(!isNativeFolder(t.path))return;
     const clip=clipboard;
-    if(zipExtract(clip,t.path,r=>{if(r.safRequired&&!clipboard)clipboard=clip;else if(!r.ok&&!r.partial&&!clipboard)clipboard=clip;})){if(clipboard===clip)clipboard=null;render()}
+    const destination=[...t.path];
+    const execute=keepOriginalBackup=>{
+      if(clipboard!==clip||current()!==t||pathKey(t.path)!==pathKey(destination))return;
+      const chosen={...clip,keepOriginalBackup};
+      if(zipExtract(chosen,destination,r=>{if(r.safRequired&&!clipboard)clipboard=clip;else if(!r.ok&&!r.partial&&!clipboard)clipboard=clip;})){if(clipboard===clip)clipboard=null;render()}
+    };
+    if(!clip.cut){execute(false);return}
+    modal('Cortar do compactado','<p class="note">Os itens só serão removidos do ZIP depois de gravados no destino. Escolha se deseja conservar uma cópia de segurança do ZIP completo.</p><div class="archive-option-list"><button class="action" data-archive-cut-choice="backup">Criar cópia de segurança e cortar</button><button class="action secondary" data-archive-cut-choice="original">Cortar do original, sem cópia extra</button><button class="action secondary" data-modal-action="close">Cancelar</button></div>');
+    $('modalBody').querySelectorAll('[data-archive-cut-choice]').forEach(b=>b.addEventListener('click',()=>{closeModal();execute(b.dataset.archiveCutChoice==='backup')},{once:true}));
   };
   const zipSearchBase=canSearch;
   canSearch=t=>Boolean(archiveTab(t))||zipSearchBase(t);
