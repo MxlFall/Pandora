@@ -161,6 +161,13 @@ class PandoraWebActivity : ComponentActivity() {
         chosenFiles = null
     }
 
+    private var themedLaunchCover: android.widget.ImageView? = null
+    private fun dismissLaunchCover(){
+        val cover=themedLaunchCover?:return
+        (cover.parent as? android.view.ViewGroup)?.removeView(cover)
+        themedLaunchCover=null
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         safRoot=savedInstanceState?.getString("safRoot")?.let{java.io.File(it)}
@@ -239,6 +246,14 @@ class PandoraWebActivity : ComponentActivity() {
                 }
             }
             webViewClient = object : WebViewClient() {
+                override fun onPageCommitVisible(view:WebView?,url:String?) {
+                    super.onPageCommitVisible(view,url)
+                    dismissLaunchCover()
+                }
+                override fun onPageFinished(view:WebView?,url:String?) {
+                    super.onPageFinished(view,url)
+                    dismissLaunchCover()
+                }
                 private fun forbidden() =
                     WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
 
@@ -291,6 +306,20 @@ class PandoraWebActivity : ComponentActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             ))
+            val cover=android.widget.ImageView(this@PandoraWebActivity).apply{
+                val palette=PandoraPalettes.get(this@PandoraWebActivity)
+                setBackgroundColor(palette.background)
+                setImageResource(R.drawable.pandora_brand)
+                setColorFilter(palette.ink)
+                scaleType=android.widget.ImageView.ScaleType.CENTER_INSIDE
+                val pad=(48*resources.displayMetrics.density).toInt()
+                setPadding(pad,pad,pad,pad)
+                contentDescription="Pandora"
+                isClickable=true
+            }
+            themedLaunchCover=cover
+            addView(cover,FrameLayout.LayoutParams(-1,-1))
+            cover.postDelayed({dismissLaunchCover()},5000L)
         })
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -339,6 +368,7 @@ class PandoraWebActivity : ComponentActivity() {
         val controller=androidx.core.view.WindowInsetsControllerCompat(window,window.decorView)
         controller.isAppearanceLightStatusBars=light;controller.isAppearanceLightNavigationBars=light
         if(::webView.isInitialized)webView.setBackgroundColor(palette.background)
+        themedLaunchCover?.apply{setBackgroundColor(palette.background);setColorFilter(palette.ink)}
     }
     override fun onConfigurationChanged(newConfig:Configuration){
         super.onConfigurationChanged(newConfig);applyAppearance()
