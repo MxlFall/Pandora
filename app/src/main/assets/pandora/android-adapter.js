@@ -1307,6 +1307,9 @@
   // Real filesystem search never recursively calls the native bridge on the UI thread.
   const browserSearchHTML=searchResultsHTML;
   let fileSearch=null,fileSearchTimer=null,searchHidden=false,searchGeneral=false;
+  const defaultSearchFilters=()=>({matchMode:'contains',extension:'',kind:'all',minBytes:0});
+  let advancedSearch=defaultSearchFilters();
+  function advancedSearchActive(){return advancedSearch.matchMode!=='contains'||advancedSearch.extension!==''||advancedSearch.kind!=='all'||advancedSearch.minBytes>0}
   const searchBox=$('searchBox');
   const searchButtons=[['Ocultos','eye',()=>searchHidden,v=>{searchHidden=v}],['Todos os armazenamentos','folder',()=>searchGeneral,v=>{searchGeneral=v}]];
   for(const [label,glyph,read,write] of searchButtons){
@@ -1315,6 +1318,25 @@
     button.addEventListener('click',()=>{write(!read());button.setAttribute('aria-pressed',String(read()));button.style.opacity=read()?'1':'.45';render()});
     button.style.opacity='.45';searchBox.append(button);
   }
+  const advancedSearchButton=document.createElement('button');
+  advancedSearchButton.type='button';advancedSearchButton.className='native-search-scope';advancedSearchButton.title='Pesquisa avançada';advancedSearchButton.setAttribute('aria-label','Pesquisa avançada');advancedSearchButton.innerHTML=icon('filter');advancedSearchButton.style.opacity='.45';
+  searchBox.append(advancedSearchButton);
+  function searchFilterDialog(){
+    const a=advancedSearch;
+    modal('Pesquisa avançada','<div class="advanced-search-form"><label for="searchMatchMode">Correspondência do nome</label><select id="searchMatchMode"><option value="contains">Contém</option><option value="starts">Começa com</option><option value="exact">Nome completo</option></select><label for="searchKind">Tipo de item</label><select id="searchKind"><option value="all">Todos</option><option value="file">Somente arquivos</option><option value="folder">Somente pastas</option></select><label for="searchExtension">Extensão (opcional)</label><input id="searchExtension" maxlength="64" placeholder="Ex.: png, tar.gz" value="'+esc(a.extension)+'"><label for="searchMinSize">Tamanho mínimo em MiB (opcional)</label><input id="searchMinSize" type="number" min="0" max="1048576" step="0.1" value="'+(a.minBytes?a.minBytes/1048576:'')+'"><p class="note">Os filtros são aplicados durante a busca, antes do limite de resultados.</p><div class="rename-error hidden" id="advancedSearchError"></div><div class="dialog-actions"><button class="action secondary" data-search-reset>Limpar</button><button class="action" data-search-apply>Aplicar</button></div></div>');
+    $('searchMatchMode').value=a.matchMode;$('searchKind').value=a.kind;
+    $('modalBody').querySelector('[data-search-reset]').addEventListener('click',()=>{advancedSearch=defaultSearchFilters();closeModal();render()},{once:true});
+    $('modalBody').querySelector('[data-search-apply]').addEventListener('click',()=>{
+      const extension=$('searchExtension').value.trim().toLowerCase().replace(/^\./,'');
+      const size=Number($('searchMinSize').value||0);
+      if(!/^[a-z0-9._-]*$/.test(extension)||!Number.isFinite(size)||size<0||size>1048576){$('advancedSearchError').textContent='Extensão ou tamanho inválido.';$('advancedSearchError').classList.remove('hidden');return}
+      const kind=$('searchKind').value;
+      if(kind==='folder'&&(extension||size>0)){$('advancedSearchError').textContent='Filtros de extensão e tamanho são exclusivos de arquivos.';$('advancedSearchError').classList.remove('hidden');return}
+      advancedSearch={matchMode:$('searchMatchMode').value,kind,extension,minBytes:Math.round(size*1048576)};
+      closeModal();render();
+    });
+  }
+  advancedSearchButton.addEventListener('click',searchFilterDialog);
   function cancelNativeSearch(){
     if(fileSearchTimer!==null)clearTimeout(fileSearchTimer);
     fileSearchTimer=null;
@@ -1323,11 +1345,11 @@
     try{android.cancelFileSearch()}catch(_){}
   }
   const baseClearSearch=clearSearch;
-  clearSearch=function(){cancelNativeSearch();searchHidden=false;searchGeneral=false;searchBox.querySelectorAll('.native-search-scope').forEach(b=>{b.setAttribute('aria-pressed','false');b.style.opacity='.45'});return baseClearSearch()};
+  clearSearch=function(){cancelNativeSearch();searchHidden=false;searchGeneral=false;advancedSearch=defaultSearchFilters();searchBox.querySelectorAll('.native-search-scope').forEach(b=>{b.setAttribute('aria-pressed','false');b.style.opacity='.45'});return baseClearSearch()};
   function searchNativeHTML(t,query){
     if(t.kind!=='home'&&!(t.kind==='folder'&&isNativeFolder(t.path)))return browserSearchHTML(t,query);
     const roots=t.kind==='home'||searchGeneral?[...rootNames].map(x=>[x]):[[...t.path]];
-    const key=JSON.stringify([t.id,roots,query,searchHidden]);
+    const key=JSON.stringify([t.id,roots,query,searchHidden,advancedSearch]);
     if(fileSearch?.key!==key){
       cancelNativeSearch();
       const state={key,id:sessionPrefix+(++counter),result:null};
@@ -1336,7 +1358,7 @@
         fileSearchTimer=null;
         if(fileSearch!==state)return;
         callbacks.set(state.id,response=>{if(fileSearch!==state)return;state.result=response;if(current()===t&&searchQuery(t)===query)render()});
-        try{android.submit(state.id,'fileSearch',JSON.stringify({roots,query,hidden:searchHidden}))}catch(_){callbacks.delete(state.id);state.result={ok:false,message:'Falha ao pesquisar.'};render()}
+        try{android.submit(state.id,'fileSearch',JSON.stringify({roots,query,hidden:searchHidden,...advancedSearch}))}catch(_){callbacks.delete(state.id);state.result={ok:false,message:'Falha ao pesquisar.'};render()}
       },220);
     }
     const result=fileSearch.result;
@@ -2179,6 +2201,8 @@
       if(categories){categories.scrollLeft=t._moduleCategoryScroll||0;if(t._moduleLastMode!==moduleMode(t)){const selected=categories.querySelector('[aria-pressed="true"]');if(selected){const a=selected.getBoundingClientRect(),b=categories.getBoundingClientRect();if(a.left<b.left)categories.scrollLeft-=b.left-a.left;else if(a.right>b.right)categories.scrollLeft+=a.right-b.right}t._moduleLastMode=moduleMode(t)}}
     }
     searchBox.querySelectorAll('.native-search-scope').forEach(b=>{b.hidden=!(t?.kind==='home'||t?.kind==='folder'&&isNativeFolder(t.path))});
+    advancedSearchButton.style.opacity=advancedSearchActive()?'1':'.45';
+    advancedSearchButton.setAttribute('aria-pressed',String(advancedSearchActive()));
     if(fileSearch&&!searchQuery(t))cancelNativeSearch();
     watchModuleLoad(t);
     return result;
@@ -2259,6 +2283,42 @@
     return moduleCommand(action);
   };
 
+  // Central views for the existing tab and clipboard state. No persistent file copies.
+  function windowsDialog(){
+    const rows=tabs.map((t,i)=>'<div class="advanced-manager-row'+(t.id===active?' is-current':'')+'"><button class="advanced-manager-name" data-window-open="'+t.id+'">'+icon(labelIcon(t.title))+'<span>'+esc(t.title)+'</span></button><button data-window-up="'+t.id+'" aria-label="Mover para esquerda" '+(i===0?'disabled':'')+'>'+icon('back')+'</button><button data-window-down="'+t.id+'" aria-label="Mover para direita" '+(i===tabs.length-1?'disabled':'')+'>'+icon('chevron')+'</button>'+(t.kind==='home'?'':'<button data-window-close="'+t.id+'" aria-label="Fechar">'+icon('close')+'</button>')+'</div>').join('');
+    modal('Gerenciar janelas','<p class="note">'+tabs.length+' janela(s) aberta(s). A janela inicial é preservada.</p><div class="advanced-manager-list">'+rows+'</div><div class="dialog-actions"><button class="action secondary" data-window-new>Nova janela</button><button class="action" data-window-close-others>Fechar outras</button></div>');
+    $('modalBody').addEventListener('click',windowManagerClick,{once:true});
+  }
+  function windowManagerClick(e){
+    const b=e.target.closest('button');
+    if(!b||b.disabled){$('modalBody').addEventListener('click',windowManagerClick,{once:true});return}
+    const id=Number(b.dataset.windowOpen||b.dataset.windowClose||b.dataset.windowUp||b.dataset.windowDown);
+    if(b.hasAttribute('data-window-open')&&tabs.some(t=>t.id===id)){closeModal();activate(id);return}
+    if(b.hasAttribute('data-window-new')){closeModal();command('new');return}
+    if(b.hasAttribute('data-window-close-others')){closeModal();for(const t of [...tabs])if(t.id!==active&&t.kind!=='home')closeTab(t.id);render();return}
+    if(b.hasAttribute('data-window-close')&&tabs.some(t=>t.id===id&&t.kind!=='home')){closeModal();closeTab(id);windowsDialog();return}
+    if(b.hasAttribute('data-window-up')||b.hasAttribute('data-window-down')){
+      const i=tabs.findIndex(t=>t.id===id),j=i+(b.hasAttribute('data-window-up')?-1:1);
+      if(i>=0&&j>=0&&j<tabs.length){[tabs[i],tabs[j]]=[tabs[j],tabs[i]];render()}windowsDialog();return
+    }
+    $('modalBody').addEventListener('click',windowManagerClick,{once:true});
+  }
+  function clipboardDialog(){
+    const clip=clipboard;
+    if(!clip){modal('Área de transferência','<p class="note">Nenhum item copiado ou recortado.</p><button class="action" data-modal-action="close">OK</button>');return}
+    const source=clip.archivePath?displayPath(clip.archivePath)+(clip.archiveFolder?' / '+clip.archiveFolder:''):displayPath(clip.sourcePath||[]);
+    const rows=clip.items.slice(0,200).map(([name,type],i)=>'<div class="advanced-manager-row">'+iconFor(type)+'<span class="advanced-manager-name"><span>'+esc(name)+'</span></span><button data-clip-remove="'+i+'" aria-label="Remover da transferência">'+icon('close')+'</button></div>').join('');
+    modal('Área de transferência','<p class="note">'+(clip.cut?'Recortar':'Copiar')+' · '+clip.items.length+' item(ns)</p><p class="note">'+esc(source)+'</p><div class="advanced-manager-list">'+rows+'</div>'+(clip.items.length>200?'<p class="note">Primeiros 200 itens. Os demais permanecem na seleção.</p>':'')+'<div class="dialog-actions"><button class="action secondary" data-clip-clear>Limpar</button><button class="action" data-modal-action="close">OK</button></div>');
+    $('modalBody').querySelectorAll('[data-clip-remove]').forEach(b=>b.addEventListener('click',()=>{if(clipboard!==clip)return;const i=Number(b.dataset.clipRemove);const items=clip.items.filter((_,j)=>j!==i);clipboard=items.length?{...clip,items}:null;render();clipboardDialog()},{once:true}));
+    $('modalBody').querySelector('[data-clip-clear]').addEventListener('click',()=>{if(clipboard===clip)clipboard=null;closeModal();render();toast('Área de transferência limpa. Nenhum arquivo foi apagado.')},{once:true});
+  }
+  const managerMainMenu=mainMenu;
+  mainMenu=function(){
+    managerMainMenu();if(selectionMode)return;
+    $('menu').insertAdjacentHTML('beforeend','<button class="submenu-row" data-menu="manager:windows">'+iconLabel('window','Gerenciar janelas')+'</button><button class="submenu-row" data-menu="manager:clipboard">'+iconLabel('paste','Área de transferência'+(clipboard?' ('+clipboard.items.length+')':''))+'</button>');
+  };
+  const managerCommand=command;
+  command=function(action){if(action==='manager:windows'){windowsDialog();return}if(action==='manager:clipboard'){clipboardDialog();return}return managerCommand(action)};
   // Background session mini-player: only visible while service owns a video.
   const videoMini=document.createElement('div');videoMini.className='background-video-mini hidden';videoMini.setAttribute('aria-label','Vídeo em segundo plano');$('normalBottom').before(videoMini);
   let miniSignature='',miniKind='video';
