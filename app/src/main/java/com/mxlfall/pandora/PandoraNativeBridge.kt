@@ -57,37 +57,83 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
     private val diskThumbnails by lazy { File(activity.cacheDir,"pandora-thumbs-v3").apply{mkdirs()} }
     private val diskLock=Any()
-    private var diskWrites=0
-    private fun readThumb(key:String):ByteArray?=runCatching{
-        val f=File(diskThumbnails,key)
-        if(f.isFile&&f.length() in 1L..2_000_000L){
-            val bytes=f.readBytes()
-            val now=System.currentTimeMillis();if(now-f.lastModified()>3600000L)f.setLastModified(now)
-            bytes
-        }else null
+    private val thumbPrefs = activity.getSharedPreferences("pandora.thumbnail.cache",0)
+    @Volatile private var diskLimitMb = PandoraMediaBudget.thumbnailLimitMb(thumbPrefs.getInt("limitMb",64))
+    private var diskBytes = -1L
+    private var diskCount = 0
+    private var diskWrites = 0
+    private val thumbFilename = Regex("[a-f0-9-]{36}")
+    // Called under diskLock. Only generated thumbnails are eligible for deletion.
+    private fun trimDiskLocked() {
+        val limit = PandoraMediaBudget.thumbnailDiskBytes(diskLimitMb)
+        val files = diskThumbnails.listFiles()?.filter { it.isFile && thumbFilename.matches(it.name) }
+            ?.sortedBy { it.lastModified() }.orEmpty()
+        var size = files.sumOf { it.length() }
+        var count = files.size
+        for (file in files) {
+            if (size <= limit && count <= 1800) break
+            val bytes = file.length()
+            if (file.delete()) { size -= bytes; count-- }
+        }
+        diskBytes = size.coerceAtLeast(0L)
+        diskCount = count.coerceAtLeast(0)
+    }
+    private fun readThumb(key:String):ByteArray?=runCatching {
+        synchronized(diskLock) {
+            if(diskLimitMb==0) return@synchronized null
+            if(diskBytes<0) trimDiskLocked()
+            val f=File(diskThumbnails,key)
+            if(f.isFile&&f.length() in 1L..2_000_000L){
+                val bytes=f.readBytes()
+                val now=System.currentTimeMillis()
+                if(now-f.lastModified()>3600000L)f.setLastModified(now)
+                bytes
+            }else null
+        }
     }.getOrNull()
     private fun saveThumb(key:String,bytes:ByteArray){
-        if(bytes.size>2_000_000)return
+        if(bytes.isEmpty()||bytes.size>2_000_000)return
         synchronized(thumbnails){thumbnails.put(key,bytes)}
-        // Keep available storage for file operations and app updates.
+        if(diskLimitMb==0)return
+        // Keep available storage for user operations and app updates.
         if(diskThumbnails.usableSpace<256L*1024*1024)return
-        runCatching{
-            synchronized(diskLock){
+        runCatching {
+            synchronized(diskLock) {
+                if(diskLimitMb==0)return@synchronized
+                if(diskBytes<0)trimDiskLocked()
                 val file=File(diskThumbnails,key)
                 if(!file.exists()){
                     val temp=File(diskThumbnails,key+".part")
-                    try{temp.writeBytes(bytes);temp.renameTo(file)}finally{temp.delete()}
-                    diskWrites++
+                    try {
+                        temp.writeBytes(bytes)
+                        if(temp.renameTo(file)){diskBytes+=file.length();diskCount++;diskWrites++}
+                    }finally{temp.delete()}
                 }
-                if(diskWrites%32==1){
-                    val files=diskThumbnails.listFiles()?.filter{it.isFile&&!it.name.endsWith(".part")}?.sortedBy{it.lastModified()}.orEmpty()
-                    var size=files.sumOf{it.length()};var count=files.size
-                    for(f in files){
-                        if(size<=64L*1024*1024&&count<=1800)break
-                        val n=f.length();if(f.delete()){size-=n;count--}
-                    }
-                }
+                if(diskBytes>PandoraMediaBudget.thumbnailDiskBytes(diskLimitMb)||diskCount>1800||diskWrites%32==1)
+                    trimDiskLocked()
             }
+        }
+    }
+    @JavascriptInterface fun thumbnailCacheLimitMb():Int = diskLimitMb
+    @JavascriptInterface fun archiveThumbnailMemoryBytes():Int =
+        PandoraMediaBudget.archiveThumbnailBytes(memoryInfo.memoryClass,memoryInfo.isLowRamDevice)
+    @JavascriptInterface fun setThumbnailCacheLimitMb(value:Int):Boolean {
+        if(value !in PandoraMediaBudget.diskThumbnailLimitsMb)return false
+        diskLimitMb=value
+        thumbPrefs.edit().putInt("limitMb",value).apply()
+        // Prune off the UI thread, without touching originals or archive materializations.
+        runCatching { workers.execute { runCatching { synchronized(diskLock){trimDiskLocked()} } } }
+        return true
+    }
+    internal fun trimThumbnailMemory(level:Int) {
+        if(level<android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)return
+        synchronized(thumbnails) {
+            if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)thumbnails.evictAll()
+            else thumbnails.trimToSize(thumbnails.maxSize()/2)
+        }
+        synchronized(appIcons) {
+            if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)appIcons.evictAll()
+            else appIcons.trimToSize(appIcons.maxSize()/2)
         }
     }
     private val memoryInfo=activity.getSystemService(android.app.ActivityManager::class.java)
