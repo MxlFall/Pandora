@@ -100,7 +100,7 @@
   function persistModuleRules(){
     moduleRules=normalizeModuleRules(moduleRules);
     try{localStorage.setItem(ruleKey,JSON.stringify(moduleRules))}catch(_){}
-    rulesRevision++;galleryCache.clear();
+    rulesRevision++;galleryCache.clear();moduleVisibleMemo=null;
   }
   function hiddenRulePaths(kind){return (moduleRules[kind]||[]).filter(Array.isArray)}
   function addModuleRules(kind,paths){
@@ -113,6 +113,9 @@
       }
     }
     moduleRules[kind]=rules;
+    // Applying a hide rule must leave that module in its normal filtered view.
+    const title=moduleLabels[kind];
+    for(const tab of tabs)if((kind==='gallery'&&tab.kind==='gallery')||(tab.kind==='module'&&tab.title===title))tab.showModuleExcluded=false;
   }
   function hideFromModule(kind,paths){
     addModuleRules(kind,paths);persistModuleRules();hideMenu();exitSelection();toast('Escondido de '+moduleLabels[kind]+'. Nenhum arquivo foi alterado.');
@@ -892,6 +895,7 @@
       renameError('Informe nomes válidos.'); return;
     }
     const t=current(),folder=[...t.path];
+    document.activeElement?.blur?.();
     perform('rename', {
       folder,
       changes:names.map((old,i)=>({old,name:targets[i]}))
@@ -1276,6 +1280,49 @@
   };
   const zipSearchBase=canSearch;
   canSearch=t=>Boolean(archiveTab(t))||zipSearchBase(t);
+  // Real filesystem search never recursively calls the native bridge on the UI thread.
+  const browserSearchHTML=searchResultsHTML;
+  let fileSearch=null,fileSearchTimer=null,searchHidden=false,searchGeneral=false;
+  const searchBox=$('searchBox');
+  const searchButtons=[['Ocultos','eye',()=>searchHidden,v=>{searchHidden=v}],['Todos os armazenamentos','folder',()=>searchGeneral,v=>{searchGeneral=v}]];
+  for(const [label,glyph,read,write] of searchButtons){
+    const button=document.createElement('button');button.type='button';button.className='native-search-scope';
+    button.title=label;button.setAttribute('aria-label',label);button.setAttribute('aria-pressed','false');button.innerHTML=icon(glyph);
+    button.addEventListener('click',()=>{write(!read());button.setAttribute('aria-pressed',String(read()));button.style.opacity=read()?'1':'.45';render()});
+    button.style.opacity='.45';searchBox.append(button);
+  }
+  function cancelNativeSearch(){
+    if(fileSearchTimer!==null)clearTimeout(fileSearchTimer);
+    fileSearchTimer=null;
+    if(fileSearch?.id)callbacks.delete(fileSearch.id);
+    fileSearch=null;
+    try{android.cancelFileSearch()}catch(_){}
+  }
+  const baseClearSearch=clearSearch;
+  clearSearch=function(){cancelNativeSearch();searchHidden=false;searchGeneral=false;searchBox.querySelectorAll('.native-search-scope').forEach(b=>{b.setAttribute('aria-pressed','false');b.style.opacity='.45'});return baseClearSearch()};
+  function searchNativeHTML(t,query){
+    if(t.kind!=='home'&&!(t.kind==='folder'&&isNativeFolder(t.path)))return browserSearchHTML(t,query);
+    const roots=t.kind==='home'||searchGeneral?[...rootNames].map(x=>[x]):[[...t.path]];
+    const key=JSON.stringify([t.id,roots,query,searchHidden]);
+    if(fileSearch?.key!==key){
+      cancelNativeSearch();
+      const state={key,id:sessionPrefix+(++counter),result:null};
+      fileSearch=state;
+      fileSearchTimer=setTimeout(()=>{
+        fileSearchTimer=null;
+        if(fileSearch!==state)return;
+        callbacks.set(state.id,response=>{if(fileSearch!==state)return;state.result=response;if(current()===t&&searchQuery(t)===query)render()});
+        try{android.submit(state.id,'fileSearch',JSON.stringify({roots,query,hidden:searchHidden}))}catch(_){callbacks.delete(state.id);state.result={ok:false,message:'Falha ao pesquisar.'};render()}
+      },220);
+    }
+    const result=fileSearch.result;
+    if(!result)return '<p class="empty-message">Pesquisando arquivos…</p>';
+    if(!result.ok)return '<p class="empty-message">'+esc(result.message||'Pesquisa indisponível.')+'</p>';
+    const p=prefs(t),rows=(result.items||[]).map(r=>({...r,date:r.modified,created:null,type:classifiedType(r.name,r.type)}));
+    rows.sort((a,b)=>{const folderFirst=Number(b.type==='folder')-Number(a.type==='folder');if(folderFirst)return folderFirst;const c=p.sort==='Tipo'?a.type.localeCompare(b.type):p.sort==='Tamanho'?a.size-b.size:p.sort==='Data'||p.sort==='Modificação'?a.modified-b.modified:a.name.localeCompare(b.name,'pt-BR',{numeric:true});return (p.ascending?1:-1)*c});
+    return '<div class="search-results"><div class="search-result-heading"><strong>'+rows.length+' resultado(s)</strong><small>'+esc(t.kind==='home'||searchGeneral?'Todos os armazenamentos':displayPath(t.path))+'</small></div>'+(result.truncated?'<p class="module-note">Pesquisa limitada. Refine o nome ou selecione uma pasta menor.</p>':'')+(rows.length?rows.map(f=>{const ref=esc(JSON.stringify([...f.path,f.name]));return '<div class="search-result-row"><button class="search-result-open" data-search-open="'+ref+'"><span class="search-preview">'+iconFor(f.type)+thumbnailFormatBadge(f.type,f.name)+'</span><span><strong>'+esc(f.name)+'</strong><small>'+esc(displayPath(f.path))+'</small></span></button><button class="search-result-location" data-search-location="'+ref+'" aria-label="Localizar na pasta">'+icon('folder')+'</button></div>'}).join(''):'<p class="empty-message">Nenhum resultado encontrado.</p>')+'</div>';
+  }
+  searchResultsHTML=searchNativeHTML;
   const zipSearchHTML=searchResultsHTML;
   searchResultsHTML=(t,query)=>archiveTab(t)?window.PandoraArchiveHTML(t,query):zipSearchHTML(t,query);
   const zipRenderBase=render;
@@ -1550,6 +1597,15 @@
   };
 
   const modalRoot = $('modal');
+  // Keep the focused input from moving the dialog during a confirmation tap.
+  modalRoot.addEventListener('pointerdown',event=>{
+    if(event.target.closest('[data-confirm-create],[data-confirm-rename]')&&editableTarget(document.activeElement))event.preventDefault();
+  },true);
+  modalRoot.addEventListener('keydown',event=>{
+    if(event.key!=='Enter'||event.isComposing||event.target.tagName!=='INPUT'||event.target.type==='checkbox'||event.target.type==='radio')return;
+    const button=modalRoot.querySelector('[data-confirm-create],[data-confirm-rename]');
+    if(button&&!button.disabled){event.preventDefault();event.stopPropagation();button.click()}
+  },true);
   modalRoot.addEventListener('click', event=>{
     const button=event.target.closest('[data-confirm-create]');
     if(!button) return;
@@ -1561,6 +1617,7 @@
     if(kind==='text' && !name.toLowerCase().endsWith('.txt')) name+='.txt';
     if(!validItemName(name)) { toast('Informe um nome válido.'); return; }
     if(!isNativeFolder(t.path)) { toast('Abra uma pasta real.'); return; }
+    document.activeElement?.blur?.();
     perform('create',{
       folder:[...t.path],name,kind,
       content:kind==='text'?$('newContent')?.value||'':''
@@ -2097,6 +2154,8 @@
       const categories=$('pages').querySelector('[data-page="'+active+'"] .module-filters');
       if(categories){categories.scrollLeft=t._moduleCategoryScroll||0;if(t._moduleLastMode!==moduleMode(t)){categories.querySelector('[aria-pressed="true"]')?.scrollIntoView({inline:'nearest',block:'nearest'});t._moduleLastMode=moduleMode(t)}}
     }
+    searchBox.querySelectorAll('.native-search-scope').forEach(b=>{b.hidden=!(t?.kind==='home'||t?.kind==='folder'&&isNativeFolder(t.path))});
+    if(fileSearch&&!searchQuery(t))cancelNativeSearch();
     watchModuleLoad(t);
     return result;
   };
