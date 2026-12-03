@@ -28,7 +28,7 @@ class PandoraArchiveManagementTest {
         val second=File(temp.newFolder("new"),"a.txt").apply{writeText("new")}
         val names=mutableSetOf("a.txt")
         val alias=PandoraArchiveManagement.uniqueName("a.txt",false,names)
-        assertEquals("a (1).txt",alias)
+        assertEquals("a (01).txt",alias)
         PandoraArchiveEditor.edit(zip,"","add",emptyList(),inputs=listOf(second),aliases=mapOf("a.txt" to alias))
         assertEquals("old" to false,PandoraArchiveBrowser.textPreview(zip,"a.txt"))
         assertEquals("new" to false,PandoraArchiveBrowser.textPreview(zip,alias))
