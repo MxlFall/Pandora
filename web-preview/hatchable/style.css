@@ -825,3 +825,15 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .gallery-extension-group>summary>small{color:var(--muted);font-weight:400}
 .gallery-extension-group[open]>summary>.p-icon:last-child{transform:rotate(90deg)}
 .gallery-extension-group>.extension-choice{padding-left:18px}
+
+/* v0.31 — management panels use the shared modal layout. */
+.rename-preview{white-space:pre-line}
+.advanced-manager-list{display:grid;gap:4px;max-height:45vh;overflow:auto}
+.advanced-manager-row{display:flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:6px;padding:4px;min-width:0}
+.advanced-manager-row>button{flex:0 0 auto;min-width:30px;min-height:34px}
+.advanced-manager-row>.advanced-manager-name{flex:1;min-width:0;overflow:hidden;text-align:left;display:flex;gap:5px;align-items:center}
+.advanced-manager-name>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.advanced-manager-row.is-current{border-color:var(--accent)}
+.advanced-manager-row>.p-icon{width:16px;height:16px;flex:0 0 16px}
+.advanced-search-form label{display:block;margin:6px 0 3px;font-size:calc(12px * var(--ui-scale))}
+.advanced-search-form input,.advanced-search-form select{width:100%;margin-bottom:5px}
