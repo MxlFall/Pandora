@@ -853,3 +853,12 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .storage-category>div{display:flex;justify-content:space-between;gap:5px;font-size:calc(12px * var(--ui-scale))}
 .storage-category progress{width:100%;height:7px;accent-color:var(--accent)}
 .storage-duplicate-group{border:1px solid var(--line);padding:5px;border-radius:5px}
+
+/* v0.34: album preferences, grouping and orientation-aware grid. */
+.gallery-grid.gallery-grade{grid-template-columns:repeat(var(--gallery-portrait,5),minmax(0,1fr));gap:calc(var(--gallery-gap,5px) + 4px) var(--gallery-gap,5px)}
+@media(orientation:landscape){.gallery-grid.gallery-grade{grid-template-columns:repeat(var(--gallery-landscape,5),minmax(0,1fr))}}
+.gallery-group-heading{grid-column:1/-1;text-align:left;font:600 calc(12px * var(--ui-scale))/1.4 Arial,sans-serif;padding:5px 2px 3px;color:var(--ink);border-bottom:1px solid var(--line)}
+.gallery-pin-marker{position:absolute;top:2px;right:2px;background:var(--card);color:var(--accent);padding:3px;border-radius:4px;display:flex}
+.gallery-pin-marker>.p-icon{width:12px;height:12px}
+.album-cover-choice{display:flex;align-items:center;gap:8px;text-align:left;min-width:0;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:4px}
+.album-cover-choice>.gallery-cover{width:42px;flex:none}.album-cover-choice>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
