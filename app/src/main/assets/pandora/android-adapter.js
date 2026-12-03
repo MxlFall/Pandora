@@ -36,7 +36,7 @@
       known.free=fresh.free;known.total=fresh.total;
       if(changed){
         if(current()?.kind==='home'&&!searchOpen)render();
-        else{const indicator=$('tabs').querySelector('.storage-remaining');if(indicator){const value=Number(known.total)>0?storageMetrics(known).percent+'%':'—';indicator.textContent=value;indicator.setAttribute('aria-label','Armazenamento interno: '+value+' livre')}}
+        else{const indicator=$('tabs').querySelector('.storage-remaining');if(indicator)indicator.outerHTML=storageIndicatorHTML()}
       }
     }catch(_){}
   }
@@ -660,53 +660,53 @@
       thumbUrl:row[4]||'',created:null,modified:Number(row[3])||0};
   }).filter(Boolean);
   const galleryCache=new Map();
-  function applyMediaResponse(response){
-    if(!response.ok) {
-      if(!indexedMedia.length)mediaStatus='failed';
-      return;
-    }
-    const next=normalizeMedia(response.items||[]);
-    const unchanged=next.length===indexedMedia.length&&next.every((f,i)=>pathKey(f.path)===pathKey(indexedMedia[i].path)&&f.thumbUrl===indexedMedia[i].thumbUrl&&f.name===indexedMedia[i].name&&f.modified===indexedMedia[i].modified&&f.size===indexedMedia[i].size&&f.type===indexedMedia[i].type);
-    if(unchanged&&indexedMedia.length){const prior=mediaStatus;lastMediaScan=Date.now();mediaStatus=response.partial?'partial':'ready';if(prior!==mediaStatus&&current()?.kind==='gallery')render();return}
-    indexedMedia=next;
-    galleryRevision++;
-    lastMediaScan=Date.now();
-    mediaStatus=response.partial?'partial':'ready';
-    galleryCache.clear();
+  let galleryScan=null,galleryError='',galleryTruncated=false;
+  function publishGalleryRows(rows,status){
+    indexedMedia=rows;galleryRevision++;galleryCache.clear();mediaStatus=status;
     if(current()?.kind==='gallery')render();
   }
-  function requestFullMediaIndex(force=false){
-    if(fullRefreshPending)return;
-    fullRefreshPending=true;
-    const id='galleryFull'+(++counter);
-    callbacks.set(id,response=>{
-      fullRefreshPending=false;
-      applyMediaResponse(response);
-      if(galleryDirty&&current()?.kind==='gallery')requestMediaIndex(true);
-    });
-    try { android.submit(id,'mediaIndexFull',JSON.stringify({force})); }
-    catch(e) { callbacks.delete(id);fullRefreshPending=false; }
-  }
-  function requestMediaIndex(force=false) {
-    // Never interrupt an album with a loading screen if older data exists.
-    if(indexRequestPending || fullRefreshPending){if(force)galleryDirty=true;return}
-    galleryDirty=false;
-    if(force && indexedMedia.length) {
-      requestFullMediaIndex(true);
-      return;
+  function pollGalleryIndex(scan){
+    if(galleryScan!==scan)return;
+    let changed=false;
+    try{
+      // Bounded read per tick; never serialize the complete index through a callback.
+      for(let i=0;i<4;i++){
+        const batch=asJson(android.galleryIndexPage(scan.id,scan.offset));
+        if(!batch.ok)break;
+        for(const item of normalizeMedia(batch.items||[])){
+          const key=pathKey([...item.path,item.name]);
+          if(!scan.keys.has(key)){scan.keys.add(key);scan.rows.push(item);changed=true}
+        }
+        scan.offset=Number(batch.next)||0;
+        if(scan.offset>=Number(batch.available||0))break;
+      }
+    }catch(e){scan.result={ok:false,message:'Falha na leitura da Galeria.'}}
+    if(changed&&!scan.keepOld)publishGalleryRows(scan.rows.slice(),'partial');
+    if(scan.result&&(!scan.result.ok||scan.offset>=Number(scan.result.count||0))){
+      clearInterval(scan.timer);galleryScan=null;indexRequestPending=false;fullRefreshPending=false;
+      galleryError=scan.result.ok?'':(scan.result.message||'Não foi possível concluir a indexação.');
+      galleryTruncated=!!scan.result.truncated;
+      lastMediaScan=Date.now();
+      if(scan.result.ok)publishGalleryRows(scan.rows,'ready');
+      else if(scan.rows.length&&!scan.keepOld)publishGalleryRows(scan.rows,'ready');
+      else{mediaStatus=indexedMedia.length?'ready':'failed';if(current()?.kind==='gallery')render()}
+      if(scan.result.ok&&galleryDirty&&current()?.kind==='gallery')requestMediaIndex(true);
     }
-    if(!force && indexedMedia.length && Date.now()-lastMediaScan<MEDIA_REFRESH_AGE)return;
-    indexRequestPending=true;
-    if(!indexedMedia.length)mediaStatus='loading';
-    const id='gallery'+(++counter);
-    callbacks.set(id,response=>{
-      indexRequestPending=false;
-      applyMediaResponse(response);
-      if(response.ok&&response.partial){const refresh=galleryDirty;galleryDirty=false;requestFullMediaIndex(refresh)}
-      else if(galleryDirty&&current()?.kind==='gallery')requestMediaIndex(true);
-    });
-    try { android.submit(id,'mediaIndex','{}'); }
-    catch(e) { callbacks.delete(id);indexRequestPending=false;mediaStatus='failed'; }
+  }
+  function requestMediaIndex(force=false){
+    if(galleryScan){return}
+    if(!force&&mediaStatus==='ready'&&Date.now()-lastMediaScan<MEDIA_REFRESH_AGE)return;
+    galleryDirty=false;indexRequestPending=true;galleryError='';galleryTruncated=false;
+    const scan={id:'gallery'+(++counter),offset:0,rows:[],keys:new Set(),result:null,timer:null,keepOld:indexedMedia.length>0};
+    galleryScan=scan;
+    mediaStatus=scan.keepOld?'partial':'loading';
+    callbacks.set(scan.id,response=>{if(galleryScan===scan){scan.result=response;pollGalleryIndex(scan)}});
+    try{
+      android.submit(scan.id,'mediaIndexProgressive',JSON.stringify({scanId:scan.id}));
+      scan.timer=setInterval(()=>pollGalleryIndex(scan),450);
+    }catch(e){
+      callbacks.delete(scan.id);scan.result={ok:false,message:'Falha ao iniciar a indexação.'};pollGalleryIndex(scan);
+    }
   }
   galleryMedia=function(tab) {
     if (mediaStatus==='loading' || mediaStatus==='failed')
@@ -752,21 +752,20 @@
   };
   galleryHTML=function(tab,query) {
     if(mediaStatus==='loading')
-      return '<p class="empty-message">Carregando galeria do dispositivo...</p>';
+      return '<p class="empty-message">Procurando mídias no dispositivo…</p><p class="module-note">Os resultados aparecerão enquanto a busca continua.</p>';
     if(mediaStatus==='failed')
       return '<div class="empty-message">Não foi possível consultar a galeria. Confira o acesso aos arquivos.<p><button class="action" data-gallery-rescan>Tentar novamente</button></p></div>';
     if(!indexedMedia.length&&mediaStatus==='partial')return '<p class="empty-message">Procurando mídias nas pastas do dispositivo…</p>';
     if(!indexedMedia.length)
       return '<div class="empty-message">Nenhuma mídia localizada pelo índice. O Pandora também verificou as pastas acessíveis.<p><button class="action" data-gallery-rescan>Verificar novamente</button></p></div>';
     const html=originalGalleryHTML(tab,query);
-    const banner=mediaStatus==='partial'?'<p class="module-note">Indexando mídias… as contagens ainda podem mudar.</p>':'';
+    const banner=(mediaStatus==='partial'?'<p class="module-note">Indexando mídias… '+indexedMedia.length+' localizada(s).</p>':'')+(galleryError?'<p class="module-note">'+esc(galleryError)+'</p>':galleryTruncated?'<p class="module-note">Busca limitada. Alguns arquivos podem não aparecer.</p>':'');
     if(tab._galleryFrame)tab._galleryFrame.prefix=banner+tab._galleryFrame.prefix;
     return banner+html;
   };
   $('pages').addEventListener('click', event => {
     if (event.target.closest('[data-gallery-rescan]')) {
-      mediaStatus='loading';
-      indexedMedia=[];
+      if(galleryScan){toast('A Galeria já está sendo indexada.');return}
       galleryCache.clear();
       requestMediaIndex(true);
       render();
