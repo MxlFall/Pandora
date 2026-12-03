@@ -1113,8 +1113,10 @@
   const zipPreviewBase=window.PandoraFilePreview;
   const archiveThumbCache=new Map(),archiveThumbPending=new Set();
   let archiveThumbBytes=0;
+  let archiveThumbBudget=4*1024*1024;
+  try{archiveThumbBudget=Math.min(8*1024*1024,Math.max(4*1024*1024,Number(android.archiveThumbnailMemoryBytes())||archiveThumbBudget))}catch(_){}
   function dropArchiveThumb(key){const old=archiveThumbCache.get(key);if(old!==undefined){archiveThumbBytes-=old.length*2;archiveThumbCache.delete(key)}}
-  function putArchiveThumb(key,value){dropArchiveThumb(key);archiveThumbCache.set(key,value);archiveThumbBytes+=value.length*2;while(archiveThumbCache.size>192||archiveThumbBytes>8*1024*1024)dropArchiveThumb(archiveThumbCache.keys().next().value)}
+  function putArchiveThumb(key,value){dropArchiveThumb(key);archiveThumbCache.set(key,value);archiveThumbBytes+=value.length*2;while(archiveThumbCache.size>192||archiveThumbBytes>archiveThumbBudget)dropArchiveThumb(archiveThumbCache.keys().next().value)}
   function getArchiveThumb(key){const value=archiveThumbCache.get(key);if(value!==undefined){archiveThumbCache.delete(key);archiveThumbCache.set(key,value)}return value}
   let archiveThumbObserver=null,archiveThumbBusy=false,archiveThumbWatch=0;
   const thumbKey=(tab,f)=>JSON.stringify([tab.archive.path,tab.archive.revision||'',f.path]);
@@ -1483,7 +1485,20 @@
   window.PandoraSafResult=(ok,message)=>{
     invalidateDirectories();render();toast(message);
   };
-  window.PandoraStorageSettings=()=>'<button class="settings-storage-button" data-saf-settings>'+iconLabel('folder','Autorizar escrita no cartão SD')+'</button><p class="module-note">'+(rootNames.has('Cartão SD')?(android.sdWriteAuthorized()?'Raiz do cartão autorizada.':'Raiz sem autorização completa; permissões de subpastas podem estar ativas.'):'Cartão SD não encontrado.')+'</p>';
+  const storageSettingsBase=()=>'<button class="settings-storage-button" data-saf-settings>'+iconLabel('folder','Autorizar escrita no cartão SD')+'</button><p class="module-note">'+(rootNames.has('Cartão SD')?(android.sdWriteAuthorized()?'Raiz do cartão autorizada.':'Raiz sem autorização completa; permissões de subpastas podem estar ativas.'):'Cartão SD não encontrado.')+'</p>';
+  const thumbnailLimits=[0,32,64,128,256];
+  function thumbnailLimit(){try{const n=Number(android.thumbnailCacheLimitMb());return thumbnailLimits.includes(n)?n:64}catch(_){return 64}}
+  window.PandoraStorageSettings=()=>{
+    const selected=thumbnailLimit();
+    return storageSettingsBase()+'<section class="settings-section thumbnail-settings"><h3>'+iconLabel('image','Cache de miniaturas')+'</h3><div class="theme-font-choices" role="group" aria-label="Limite do cache em disco">'+thumbnailLimits.map(n=>'<button data-thumb-cache-limit="'+n+'" aria-pressed="'+(selected===n)+'">'+(n===0?'Desativado':n+' MiB')+'</button>').join('')+'</div><p class="note">Limite do cache de miniaturas em disco. Desativar libera esse cache; as miniaturas podem ser recriadas sob demanda. Seus arquivos originais não são alterados.</p></section>';
+  };
+  $('pages').addEventListener('click',e=>{
+    const button=e.target.closest('[data-thumb-cache-limit]');if(!button)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    const n=Number(button.dataset.thumbCacheLimit);if(!thumbnailLimits.includes(n))return;
+    try{if(android.setThumbnailCacheLimitMb(n)){render();toast(n===0?'Cache em disco desativado.':'Limite de miniaturas: '+n+' MiB.')}else toast('Não foi possível alterar o limite.')}
+    catch(_){toast('Não foi possível alterar o limite.')}
+  },true);
   $('pages').addEventListener('click',e=>{
     if(!e.target.closest('[data-saf-settings]'))return;
     e.preventDefault();e.stopImmediatePropagation();
@@ -2046,7 +2061,22 @@
     if(d.moduleExternal!==undefined){closeModal();chooserDialog({mode:'open',path:r.path});return}
   },true);
   const moduleBaseRender=render;
-  let lastModuleTab=null;
+  let lastModuleTab=null,moduleLoadObserver=null,moduleLoadGeneration=0;
+  function watchModuleLoad(t){
+    moduleLoadObserver?.disconnect();moduleLoadObserver=null;
+    const generation=++moduleLoadGeneration;
+    // Bound automatic growth; the existing manual button is always available.
+    if(t?.kind!=='module'||selectionMode||moduleState==='loading'||(t.moduleLimit||80)>=400||typeof IntersectionObserver==='undefined')return;
+    const page=$('pages').querySelector('[data-page="'+t.id+'"]'),more=page?.querySelector('[data-module-load]');
+    if(!more)return;
+    moduleLoadObserver=new IntersectionObserver(entries=>{
+      if(generation!==moduleLoadGeneration||current()!==t||selectionMode||!entries.some(e=>e.isIntersecting))return;
+      moduleLoadObserver?.disconnect();moduleLoadObserver=null;
+      t.moduleLimit=Math.min(400,(t.moduleLimit||80)+80);
+      render();
+    },{root:page,rootMargin:'180px'});
+    moduleLoadObserver.observe(more);
+  }
   render=function(...args){
     const t=current();
     const oldCategoryBar=$('pages').querySelector('[data-page="'+active+'"] .module-filters');
@@ -2067,6 +2097,7 @@
       const categories=$('pages').querySelector('[data-page="'+active+'"] .module-filters');
       if(categories){categories.scrollLeft=t._moduleCategoryScroll||0;if(t._moduleLastMode!==moduleMode(t)){categories.querySelector('[aria-pressed="true"]')?.scrollIntoView({inline:'nearest',block:'nearest'});t._moduleLastMode=moduleMode(t)}}
     }
+    watchModuleLoad(t);
     return result;
   };
   const moduleParent=parent;
