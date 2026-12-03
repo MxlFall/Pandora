@@ -841,3 +841,15 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 /* v0.31.1 — miniature storage ring, pinned beside tabs. */
 .top .tabs .storage-remaining{flex:0 0 29px;width:29px;height:29px;min-width:29px;align-self:center;border-radius:50%;padding:2px;background:conic-gradient(var(--storage-free) 0 var(--free),var(--storage-used) var(--free) 100%);color:var(--storage-free);font:700 10px/1 Arial,sans-serif;margin:0 2px}
 .top .tabs .storage-remaining>span{width:100%;height:100%;border-radius:50%;background:var(--card);display:grid;place-items:center}
+
+/* v0.32 — compact, read-only storage analysis. */
+.storage-analysis-results{max-height:52vh;overflow:auto;display:grid;gap:6px}
+.storage-analysis-row{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line);padding:5px 2px;font-size:calc(11px * var(--ui-scale))}
+.storage-analysis-row>div{flex:1;min-width:0}
+.storage-analysis-row strong,.storage-analysis-row small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.storage-analysis-row small{color:var(--muted)}
+.storage-analysis-row>button{min-width:32px;min-height:32px}
+.storage-category{padding:4px 0}
+.storage-category>div{display:flex;justify-content:space-between;gap:5px;font-size:calc(12px * var(--ui-scale))}
+.storage-category progress{width:100%;height:7px;accent-color:var(--accent)}
+.storage-duplicate-group{border:1px solid var(--line);padding:5px;border-radius:5px}
