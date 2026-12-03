@@ -227,7 +227,7 @@
       if(mutationCommands.has(command)){invalidateDirectories();}
       if (onDone) onDone(response);
       else { toast(response.message || (response.ok?'Operação concluída.':'Não foi possível concluir a operação.')); render(); }
-      if((response.ok||response.completed>0)&&['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','archiveEdit','restore','erase','eraseBatch','restoreBatch','trashEraseBatch','moduleConvert','moduleExtract'].includes(command)){
+      if(mutationCommands.has(command)&&!response.safRequired){
         galleryCache.clear();galleryDirty=true;if(current()?.kind==='gallery')requestMediaIndex(true);
         moduleDirty=true;if(current()?.kind==='module')requestModuleIndex(true);
       }
@@ -1078,7 +1078,7 @@
   function dropArchiveThumb(key){const old=archiveThumbCache.get(key);if(old!==undefined){archiveThumbBytes-=old.length*2;archiveThumbCache.delete(key)}}
   function putArchiveThumb(key,value){dropArchiveThumb(key);archiveThumbCache.set(key,value);archiveThumbBytes+=value.length*2;while(archiveThumbCache.size>192||archiveThumbBytes>8*1024*1024)dropArchiveThumb(archiveThumbCache.keys().next().value)}
   function getArchiveThumb(key){const value=archiveThumbCache.get(key);if(value!==undefined){archiveThumbCache.delete(key);archiveThumbCache.set(key,value)}return value}
-  let archiveThumbObserver=null,archiveThumbBusy=false;
+  let archiveThumbObserver=null,archiveThumbBusy=false,archiveThumbWatch=0;
   const thumbKey=(tab,f)=>JSON.stringify([tab.archive.path,tab.archive.revision||'',f.path]);
   function thumbHTML(data,name){return '<span class="file-media-thumb"><img loading="lazy" alt="'+esc(name)+'" src="data:image/webp;base64,'+data+'">'+thumbnailTypeBadge('image',name)+'</span>'}
   window.PandoraFilePreview=(file,tab)=>{
@@ -1090,13 +1090,14 @@
   function watchZipThumbs(tab,page){
     if(archiveThumbObserver)archiveThumbObserver.disconnect();
     archiveThumbObserver=null;
+    const watch=++archiveThumbWatch;
     if(!page||typeof IntersectionObserver==='undefined')return;
     const pending=new Set();
     let timer=null;
     const z=tab.archive,gen=z.generation;
     function flush(){
       timer=null;
-      if(current()!==tab||z.generation!==gen)return;
+      if(watch!==archiveThumbWatch||current()!==tab||z.generation!==gen)return;
       if(archiveThumbBusy){timer=setTimeout(flush,100);return}
       const batch=[...pending].slice(0,12);batch.forEach(x=>pending.delete(x));
       const files=batch.map(name=>z.byName?.get(name)).filter(Boolean)
@@ -1113,19 +1114,20 @@
             const key=thumbKey(tab,f),safe=/^[A-Za-z0-9+/=]+$/.test(data||'')?data:'';
             putArchiveThumb(key,safe);
             if(safe&&current()===tab){
-              for(const el of $('pages').querySelectorAll('[data-zip-thumb]')){
+              for(const el of $('pages').querySelector('[data-page="'+tab.id+'"]')?.querySelectorAll('[data-zip-thumb]')||[]){
                 if(el.dataset.zipThumb===f.name)el.innerHTML=thumbHTML(safe,f.name);
               }
             }
           }
-          if(pending.size&&current()===tab&&!timer)timer=setTimeout(flush,30);
+          if(watch===archiveThumbWatch&&pending.size&&current()===tab&&!timer)timer=setTimeout(flush,30);
         });
         if(!accepted){archiveThumbBusy=false;keys.forEach(x=>archiveThumbPending.delete(x))}
       }else if(pending.size&&!timer)timer=setTimeout(flush,30);
     }
-    archiveThumbObserver=new IntersectionObserver(entries=>{
+    archiveThumbObserver=new IntersectionObserver((entries,observer)=>{
+      if(watch!==archiveThumbWatch)return;
       for(const x of entries)if(x.isIntersecting){
-        archiveThumbObserver?.unobserve(x.target);pending.add(x.target.dataset.zipThumb);
+        observer.unobserve(x.target);pending.add(x.target.dataset.zipThumb);
       }
       if(pending.size&&!timer)timer=setTimeout(flush,30);
     },{root:page,rootMargin:'100px'});
@@ -1240,7 +1242,7 @@
   render=function(...args){
     const result=zipRenderBase(...args),t=current();
     if(archiveObserver){archiveObserver.disconnect();archiveObserver=null}
-    if(archiveThumbObserver){archiveThumbObserver.disconnect();archiveThumbObserver=null}
+    if(archiveThumbObserver){archiveThumbObserver.disconnect();archiveThumbObserver=null}++archiveThumbWatch;
     zipSelectionBar.classList.toggle('hidden',!archiveTab(t)||!selectionMode);
     $('pasteBottom').querySelector('[data-operation="paste"]').disabled=false;
     if(archiveTab(t)){

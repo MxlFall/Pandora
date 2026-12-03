@@ -16,6 +16,9 @@ class PandoraPathPolicyTest {
 
     @Test fun requiresCanonicalPathsInsideStorageRoot() {
         val root = "/storage/emulated/0"
+        assertTrue(PandoraPathPolicy.isInside("/",root))
+        assertTrue(PandoraPathPolicy.isChild("/",root))
+        assertFalse(PandoraPathPolicy.isChild("/","/"))
         assertTrue(PandoraPathPolicy.isInside(root, root))
         assertTrue(PandoraPathPolicy.isInside(root, "$root/Download"))
         assertTrue(PandoraPathPolicy.isChild(root, "$root/Download"))

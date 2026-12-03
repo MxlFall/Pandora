@@ -76,6 +76,7 @@ internal class PandoraTrash(context: Context) {
                     synchronized(indexLock){writeIndex(list()+record)}
                     val moved = deleteViaSaf==null&&source.renameTo(stored)
                     val sourceWasRemoved = if (moved) true else {
+                        val originalStamp=PandoraSourceStamp.capture(source)
                         val operation=PandoraOperation.current.get()
                         val previousDone=operation?.done?:0
                         val previousTotal=operation?.total?:0
@@ -88,6 +89,7 @@ internal class PandoraTrash(context: Context) {
                         PandoraOperation.check()
                         Files.move(File(staging,source.name).toPath(),stored.toPath())
                         staging.delete()
+                        PandoraSourceStamp.requireUnchanged(source,originalStamp)
                         if(deleteViaSaf!=null)deleteViaSaf(source)else {PandoraTrashPaths.remove(source);true}
                     }
                     if (sourceWasRemoved) done++

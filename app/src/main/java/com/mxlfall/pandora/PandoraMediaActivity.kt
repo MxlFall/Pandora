@@ -173,10 +173,10 @@ class PandoraMediaActivity:ComponentActivity(){
         else{item.drawable.bitmap.recycle();null}
     }
     private fun prepareNeighbor(token:Int){
-        val path=paths.getOrNull(index+navigationDirection)?:paths.getOrNull(index-navigationDirection)?:return
-        if(session.bridge.isArchivePath(path)||session.bridge.isTrashPath(path)||isVideoPath(path))return
+        val path=paths.getOrNull(index+navigationDirection)?:paths.getOrNull(index-navigationDirection)?:run{clearPrepared();return}
+        if(session.bridge.isArchivePath(path)||session.bridge.isTrashPath(path)||isVideoPath(path)){clearPrepared();return}
         val name=JSONArray(path).let{it.getString(it.length()-1)}
-        if(name.substringAfterLast('.').lowercase() !in setOf("jpg","jpeg","jpe","png","bmp"))return
+        if(name.substringAfterLast('.').lowercase() !in setOf("jpg","jpeg","jpe","png","bmp")){clearPrepared();return}
         executor.execute{
             if(dead||token!=generation)return@execute
             var candidate:BitmapDrawable?=null

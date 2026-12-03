@@ -94,6 +94,26 @@ class LocalFileOperationsTest {
         }finally{PandoraOperation.current.remove()}
     }
 
+    @Test fun longFileNamesCanBeCopied(){
+        val origin=temp.newFolder("longOrigin");val dest=temp.newFolder("longDest")
+        val name="a".repeat(240)+".txt"
+        val source=File(origin,name).apply{writeText("long")}
+        val report=LocalFileOperations.transfer(listOf(source),dest,false)
+        assertEquals(1,report.completed);assertEquals("long",File(dest,name).readText());assertTrue(source.exists())
+    }
+
+    @Test fun sourceStampDetectsNewAndChangedFiles(){
+        val folder=temp.newFolder("stamp")
+        val file=File(folder,"a.txt").apply{writeText("a")}
+        val stamp=PandoraSourceStamp.capture(folder)
+        PandoraSourceStamp.requireUnchanged(folder,stamp)
+        file.writeText("changed")
+        assertThrows(IllegalArgumentException::class.java){PandoraSourceStamp.requireUnchanged(folder,stamp)}
+        val updated=PandoraSourceStamp.capture(folder)
+        File(folder,"new.txt").writeText("new")
+        assertThrows(IllegalArgumentException::class.java){PandoraSourceStamp.requireUnchanged(folder,updated)}
+    }
+
     @Test fun rejectsCopyingFolderIntoItself() {
         val folder = temp.newFolder("inside")
         val child = File(folder, "child").apply { mkdir() }

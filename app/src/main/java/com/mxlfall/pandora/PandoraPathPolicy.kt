@@ -14,8 +14,9 @@ internal object PandoraPathPolicy {
 
     fun isInside(rootCanonicalPath: String, candidateCanonicalPath: String): Boolean =
         candidateCanonicalPath == rootCanonicalPath ||
-            candidateCanonicalPath.startsWith(rootCanonicalPath + File.separator)
+            isChild(rootCanonicalPath,candidateCanonicalPath)
 
     fun isChild(folderCanonicalPath: String, candidateCanonicalPath: String): Boolean =
-        candidateCanonicalPath.startsWith(folderCanonicalPath + File.separator)
+        candidateCanonicalPath != folderCanonicalPath &&
+            candidateCanonicalPath.startsWith(if(folderCanonicalPath.endsWith(File.separator))folderCanonicalPath else folderCanonicalPath + File.separator)
 }

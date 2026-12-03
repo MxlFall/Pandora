@@ -228,6 +228,7 @@ internal class PandoraSafStorage(private val context:Context,private val removab
                 require(source.exists()&&source.canRead()&&!java.nio.file.Files.isSymbolicLink(source.toPath())){"Origem inacessível."}
                 require(source.parentFile?.canonicalPath!=destination.canonicalPath){"Origem e destino coincidem."}
                 require(!source.isDirectory||!PandoraSafPaths.covers(source,destination)){"Não é permitido copiar uma pasta para dentro dela mesma."}
+                val original=if(move)PandoraSourceStamp.capture(source)else null
                 if(parent!=null){
                     if(source.isFile)PandoraStorageErrors.requireSpace(destination,source.length())
                     val name=targetName(source,parent)?:error("Nome existente; item ignorado.")
@@ -243,6 +244,7 @@ internal class PandoraSafStorage(private val context:Context,private val removab
                 }
                 retry.remove(source.name)
                 if(move){
+                    PandoraSourceStamp.requireUnchanged(source,original!!)
                     val deleted=if(sourceSaf[source]==true)delete(source)else {PandoraTrashPaths.remove(source);true}
                     require(deleted){"Cópia verificada; origem não removida. Nenhuma cópia foi descartada."}
                 }

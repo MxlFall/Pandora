@@ -48,7 +48,7 @@ internal object PandoraModuleConversion {
         val ext=extension(kind)
         PandoraOperation.item(source.name,length)
         if(kind.startsWith("pdf-"))return convertPdf(source,folder,ext,maxPixels,modified,length)
-        val target=available(folder,source.nameWithoutExtension+"."+ext,false)
+        val target=available(folder,PandoraConflictNames.fit(source.nameWithoutExtension,"."+ext),false)
         val temp=File(folder,".pandora-convert-"+UUID.randomUUID()+".part")
         try{
             if(kind in setOf("rpgmvp-png","mz-png")){
@@ -79,7 +79,7 @@ internal object PandoraModuleConversion {
         }finally{temp.delete()}
     }
     private fun convertPdf(source:File,folder:File,ext:String,maxPixels:Long,modified:Long,length:Long):File{
-        val target=available(folder,source.nameWithoutExtension+"_paginas_"+ext,true)
+        val target=available(folder,PandoraConflictNames.fit(source.nameWithoutExtension,"_paginas_"+ext),true)
         val stage=Files.createTempDirectory(folder.toPath(),".pandora-convert-pdf-").toFile()
         try{
             val fd=ParcelFileDescriptor.open(source,ParcelFileDescriptor.MODE_READ_ONLY)

@@ -41,11 +41,12 @@ internal object LocalFileOperations {
                 PandoraFileTasks.locks.withPaths(listOf(target.canonicalPath)){
                     require(!target.exists()){"O destino passou a existir."}
                     val movedDirectly = move && source.isFile && tryLocalMove(source, target)
+                    val original=if(move&&!movedDirectly)PandoraSourceStamp.capture(source)else null
                     if (!movedDirectly) copyRoot(source,target)
                     // Do not offer a retry of a source whose verified destination already exists.
                     retry.remove(source.name)
                     if (move && !movedDirectly) {
-                        try{PandoraTrashPaths.remove(source);complete++}
+                        try{PandoraSourceStamp.requireUnchanged(source,original!!);PandoraTrashPaths.remove(source);complete++}
                         catch(e:Exception){errors.add(source.name+": cópia verificada; origem não removida por completo. "+PandoraStorageErrors.describe(e))}
                     }else complete++
                 }
@@ -104,14 +105,15 @@ internal object LocalFileOperations {
             }
         } else {
             PandoraStorageErrors.requireSpace(target.parentFile?:error("Destino inválido."),source.length())
-            val temp = File(target.parentFile, "." + target.name + ".pandora-" + UUID.randomUUID() + ".tmp")
+            val temp = File(target.parentFile, ".pandora-" + UUID.randomUUID() + ".tmp")
             try {
                 PandoraOperation.item(source.name,source.length())
                 val sourceHash = MessageDigest.getInstance("SHA-256")
                 val expectedLength=source.length();val expectedModified=source.lastModified()
                 var copied = 0L
                 source.inputStream().buffered().use { input ->
-                    temp.outputStream().buffered().use { output ->
+                    temp.outputStream().use { raw ->
+                        val output=raw.buffered()
                         val buffer = ByteArray(65536)
                         while (true) {
                             PandoraOperation.check()
@@ -123,7 +125,7 @@ internal object LocalFileOperations {
                             copied += n
                             PandoraOperation.advance(n)
                         }
-                        output.flush()
+                        output.flush();raw.fd.sync()
                     }
                 }
                 PandoraOperation.current.get()?.phase="Verificando integridade"

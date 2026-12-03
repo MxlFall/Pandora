@@ -128,8 +128,9 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         catalogueWorker.shutdownNow()
         mediaFiles.clear()
         rpgSessionKeys.clear()
-        PandoraArchiveFormats.clear(activity.cacheDir)
-        thumbnails.evictAll()
+        // Archive credentials and leased files belong to the process, not one WebView.
+        // Do not erase protected materializations while a viewer or file task may use them.
+        synchronized(thumbnails){thumbnails.evictAll()}
     }
 
     @JavascriptInterface
@@ -218,8 +219,10 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
     internal fun viewerFile(path: String): File {
         if(isArchivePath(path)){
-            val (source,entry)=archiveSource(JSONArray(path))
+            val parts=JSONArray(path)
+            val (source,entry)=archiveSource(parts)
             return pathLocks.withReadPaths(listOf(source.canonicalPath)){
+                if(parts.length()==5)checkArchiveRevision(source,parts.getString(3))
                 val file=PandoraArchiveAccess.materialize(activity.cacheDir,source,entry)
                 require(fileType(file) in setOf("image","video")){"Mídia indisponível."}
                 file
@@ -232,8 +235,12 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     internal fun viewerType(file: File): String = fileType(file)
     internal fun viewerThumbnail(path: String): android.graphics.Bitmap? {
         if(isArchivePath(path)){
-            val (source,entry)=archiveSource(JSONArray(path))
-            return pathLocks.withReadPaths(listOf(source.canonicalPath)){PandoraArchiveBrowser.thumbnail(source,entry)}
+            val parts=JSONArray(path)
+            val (source,entry)=archiveSource(parts)
+            return pathLocks.withReadPaths(listOf(source.canonicalPath)){
+                if(parts.length()==5)checkArchiveRevision(source,parts.getString(3))
+                PandoraArchiveBrowser.thumbnail(source,entry)
+            }
         }
         val file = viewerFile(path)
         val ext = file.extension.lowercase()
@@ -352,7 +359,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     androidx.core.content.ContextCompat.startForegroundService(activity.applicationContext,Intent(activity.applicationContext,PandoraFileTaskService::class.java))
                     PandoraFileTasks.workers.execute{
                         PandoraOperation.current.set(task.operation)
-                        val answer=try{task.operation.check();action(command,requestJson)}catch(e:Exception){failureJson(e)}finally{PandoraOperation.current.remove()}
+                        val answer=try{task.operation.check();action(command,requestJson)}catch(e:Exception){failureJson(e)}catch(_:OutOfMemoryError){failureJson(IllegalStateException("Memória insuficiente. Confira os resultados já gravados antes de repetir a operação."))}finally{PandoraOperation.current.remove()}
                         PandoraFileTasks.finish(id,answer)
                         activity.runOnUiThread{responder?.invoke(id,answer)}
                     }
@@ -372,7 +379,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             else->workers
         }
         queue.execute{
-            val answer=action(command,requestJson)
+            val answer=try{action(command,requestJson)}catch(_:OutOfMemoryError){failureJson(IllegalStateException("Memória insuficiente para concluir esta operação."))}
             activity.runOnUiThread{responder?.invoke(id,answer)}
         }
     }
