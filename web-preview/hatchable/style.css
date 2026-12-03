@@ -777,3 +777,12 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 @media(max-width:360px){.theme-font-choices{flex-wrap:wrap}.theme-font-choices>button{flex:1 1 29%}.gallery-lista .file-list-details{max-width:38%}#trashBottom.trash-selecting button{flex-direction:column;gap:2px}.file-list-details{font-size:10px}}
 
 .background-video-mini{flex:none;display:flex;align-items:center;gap:4px;padding:4px 6px;background:var(--card);border-top:1px solid var(--line);min-height:38px;color:var(--ink)}.background-video-mini.hidden{display:none!important}.background-video-mini button{display:flex;align-items:center;justify-content:center;gap:6px;min-width:34px;min-height:34px;background:none;border:0;color:var(--ink);font:12px Arial,sans-serif}.background-video-mini .bg-video-title{flex:1;min-width:0;justify-content:flex-start}.bg-video-title span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.background-video-mini .p-icon{width:18px;height:18px;flex:none}
+
+/* v0.30.2 — identical header geometry and a pinned free-storage indicator. */
+.top,.top.browsing,.top.gallery-top{padding-top:7px}
+.top .title-row,.top.browsing .title-row,.top.gallery-top .title-row{height:49px;min-height:49px;max-height:49px}
+.top .tabs,.top.browsing .tabs,.top.gallery-top .tabs{height:34px;min-height:34px;max-height:34px;overflow:hidden;align-items:stretch;gap:5px;padding:2px 0 5px}
+.top .tabs .tab-track{display:flex;align-items:stretch;gap:4px;flex:1;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain}
+.tab-track::-webkit-scrollbar{display:none}
+.top .tabs .storage-remaining{flex:0 0 auto;min-width:35px;display:flex;align-items:center;justify-content:center;font:600 11px Arial,sans-serif;color:var(--muted);font-variant-numeric:tabular-nums;padding:0 3px;white-space:nowrap}
+.module-filters{touch-action:pan-x pan-y;overscroll-behavior-x:contain}
