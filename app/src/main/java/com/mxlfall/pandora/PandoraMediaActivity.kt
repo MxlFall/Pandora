@@ -290,7 +290,7 @@ class PandoraMediaActivity:ComponentActivity(){
         subtitleSize=playbackPrefs.getFloat("subtitleSize",.0533f).coerceIn(.035f,.09f)
         subtitleDarkBackground=playbackPrefs.getBoolean("subtitleDarkBackground",true)
         subtitleBottom=playbackPrefs.getFloat("subtitleBottom",.08f).coerceIn(.04f,.25f)
-        backgroundVideo=playbackPrefs.getBoolean("backgroundVideo",false)
+        backgroundVideo=false // Explicit opt-in for this viewer session.
         videoThumbs=playbackPrefs.getBoolean("videoThumbs",false)
         videoFit=playbackPrefs.getInt("videoFit",androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT)
         pixelZoom=playbackPrefs.getBoolean("pixelZoom",false)
@@ -1583,7 +1583,7 @@ class PandoraMediaActivity:ComponentActivity(){
         }
     }
     private fun setBackgroundVideo(value:Boolean){
-        backgroundVideo=value;playbackPrefs.edit().putBoolean("backgroundVideo",value).apply()
+        backgroundVideo=value
         player?.let{p->if(value&&!inTrash()){if(!PandoraPlaybackService.arm(this,p,"video",paths.toList(),index))Toast.makeText(this,"Segundo plano indisponível.",Toast.LENGTH_SHORT).show()}else PandoraPlaybackService.disarm(this,p)}
     }
     private fun continueAudio(){
