@@ -31,7 +31,8 @@ internal object PandoraMediaIndex {
     }
 
     private fun registerAll(json: JSONObject, rootFiles: Map<String, File>,
-                            thumbnailUrl: (File, Long, Long) -> String): JSONObject {
+                            thumbnailUrl: (File, Long, Long) -> String,
+                            publish: (JSONArray) -> Unit = {}): JSONObject {
         val output = JSONArray()
         val rows = json.getJSONArray("items")
         for (i in 0 until rows.length()) {
@@ -48,9 +49,10 @@ internal object PandoraMediaIndex {
                 !file.isFile || !file.canRead() || java.nio.file.Files.isSymbolicLink(file.toPath())) continue
             val size = file.length().coerceAtLeast(0L)
             val modified = file.lastModified().coerceAtLeast(0L)
-            output.put(JSONArray()
-                .put(parts).put(source.getString(1)).put(size).put(modified)
-                .put(thumbnailUrl(file, modified, size)))
+            if(Thread.currentThread().isInterrupted)throw InterruptedException()
+            val row=JSONArray().put(parts).put(source.getString(1)).put(size).put(modified)
+                .put(thumbnailUrl(file, modified, size))
+            output.put(row);publish(row)
         }
         return JSONObject()
             .put("ok", true)
@@ -93,6 +95,15 @@ internal object PandoraMediaIndex {
         return scan(context, roots, thumbnailUrl, MAX_RESULTS, save = true)
     }
 
+    fun progressive(context: Context, roots: Map<String,File>,
+                    thumbnailUrl: (File,Long,Long)->String, publish:(JSONArray)->Unit):String {
+        // Always reconcile actual readable storage. The first small filesystem
+        // batch is published even if the MediaProvider is slow.
+        val result=JSONObject(scan(context,roots,thumbnailUrl,MAX_RESULTS,save=true,publish=publish,quick=true))
+        return JSONObject().put("ok",true).put("count",result.getJSONArray("items").length())
+            .put("truncated",result.optBoolean("truncated")).toString()
+    }
+
     /**
      * The MediaProvider can be empty on some devices although real media is
      * readable by the file manager. Search accessible folders as a bounded
@@ -104,7 +115,9 @@ internal object PandoraMediaIndex {
         thumbnailUrl: (File, Long, Long) -> String,
         limit: Int,
         output: JSONArray,
-        specialsOnly: Boolean = false
+        specialsOnly: Boolean = false,
+        publish: (JSONArray)->Unit = {},
+        quick: Boolean = false
     ): Boolean {
         val catalogue = PandoraFileCatalog(context)
         val locations=roots.entries.mapNotNull{(alias,root)->runCatching{alias to root.canonicalPath}.getOrNull()}.sortedByDescending{it.second.length}
@@ -131,10 +144,13 @@ internal object PandoraMediaIndex {
             queue.addLast(root to 0)
         }
         var directoriesVisited = 0
-        val maxDirectories = if (limit <= PREVIEW_RESULTS) 350 else 16000
+        val maxDirectories = if (quick) 40 else if (limit <= PREVIEW_RESULTS) 350 else 16000
+        val deadline = android.os.SystemClock.elapsedRealtime() + if(quick) 900L else 30000L
         while (queue.isNotEmpty() && output.length() < limit &&
             directoriesVisited < maxDirectories
         ) {
+            if(Thread.currentThread().isInterrupted)throw InterruptedException()
+            if(android.os.SystemClock.elapsedRealtime()>=deadline)return true
             val (directory, depth) = queue.removeFirst()
             if (depth > 32 || !directory.isDirectory || !directory.canRead()) continue
             val canonical = try { directory.canonicalPath } catch (_: Exception) { continue }
@@ -143,7 +159,9 @@ internal object PandoraMediaIndex {
             directoriesVisited++
             val children = directory.listFiles() ?: continue
             for (child in children) {
-                if (output.length() >= limit) return true
+                if (output.length() >= limit || android.os.SystemClock.elapsedRealtime()>=deadline) return true
+                if(Thread.currentThread().isInterrupted)throw InterruptedException()
+                if(quick&&child.name.startsWith("."))continue
                 if (java.nio.file.Files.isSymbolicLink(child.toPath())) continue
                 if (child.isDirectory) {
                     if (PandoraPathPolicy.excludedIndexSegment(child.name, directory.name)) continue
@@ -162,9 +180,9 @@ internal object PandoraMediaIndex {
                     relative.forEach { path.put(it) }
                     val size = child.length().coerceAtLeast(0L)
                     val modified = child.lastModified().coerceAtLeast(0L)
-                    output.put(JSONArray()
-                        .put(path).put(type).put(size).put(modified)
-                        .put(thumbnailUrl(child, modified, size)))
+                    val row=JSONArray().put(path).put(type).put(size).put(modified)
+                        .put(thumbnailUrl(child, modified, size))
+                    output.put(row);publish(row)
                 }
             }
         }
@@ -173,10 +191,12 @@ internal object PandoraMediaIndex {
 
     private fun scan(context: Context, roots: Map<String, File>,
                      thumbnailUrl: (File, Long, Long) -> String,
-                     limit: Int, save: Boolean): String {
+                     limit: Int, save: Boolean,
+                     publish:(JSONArray)->Unit = {}, quick:Boolean=false): String {
         val locations = roots.map { (alias, dir) -> alias to dir.canonicalPath }
             .sortedByDescending { it.second.length }
         val entries = JSONArray()
+        if(quick&&roots.isNotEmpty()) filesystemFallback(context,roots,thumbnailUrl,minOf(80,limit),entries,publish=publish,quick=true)
         val mediaUri = MediaStore.Files.getContentUri("external")
         val typeColumn = MediaStore.Files.FileColumns.MEDIA_TYPE
         val columns = arrayOf(
@@ -199,6 +219,13 @@ internal object PandoraMediaIndex {
         }
         var truncated = false
         val seen = hashSetOf<String>()
+        for(i in 0 until entries.length()){
+            val parts=entries.getJSONArray(i).getJSONArray(0)
+            var file=roots[parts.getString(0)]?:continue
+            for(j in 1 until parts.length())file=File(file,parts.getString(j))
+            runCatching{file.canonicalPath}.getOrNull()?.let{seen.add(it)}
+        }
+        val providerDeadline=android.os.SystemClock.elapsedRealtime()+30000L
         // Some OEM MediaProviders reject the structured query arguments.
         // Fall back to an ordinary sorted query without losing the Gallery.
         val cursorResult = try {
@@ -221,7 +248,8 @@ internal object PandoraMediaIndex {
             val pi = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATA)
             val ti = cursor.getColumnIndexOrThrow(typeColumn)
             while (cursor.moveToNext()) {
-                if (entries.length() >= limit) { truncated = true; break }
+                if(Thread.currentThread().isInterrupted)throw InterruptedException()
+                if (entries.length() >= limit || android.os.SystemClock.elapsedRealtime()>=providerDeadline) { truncated = true; break }
                 val path = cursor.getString(pi) ?: continue
                 val file = File(path)
                 if (!file.isFile || !file.canRead() || java.nio.file.Files.isSymbolicLink(file.toPath())) continue
@@ -235,22 +263,22 @@ internal object PandoraMediaIndex {
                 val modified = file.lastModified().coerceAtLeast(0L)
                 val type = if (cursor.getInt(ti) ==
                     MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO) "video" else "image"
-                entries.put(JSONArray()
-                    .put(segments).put(type).put(size).put(modified)
-                    .put(thumbnailUrl(file, modified, size)))
+                val row=JSONArray().put(segments).put(type).put(size).put(modified)
+                    .put(thumbnailUrl(file, modified, size))
+                entries.put(row);publish(row)
             }
         }
         // No MediaStore matches is not proof of an empty Gallery. It may be
         // an OEM index issue or an unindexed user folder.
         val fallbackUsed = entries.length() == 0 && roots.isNotEmpty()
         if (fallbackUsed) {
-            truncated = filesystemFallback(context, roots, thumbnailUrl, limit, entries) ||
+            truncated = filesystemFallback(context, roots, thumbnailUrl, limit, entries,publish=publish) ||
                 truncated
         } else if (save && roots.isNotEmpty() && entries.length() < limit) {
             // MediaStore does not index Photoshop, SVG or encrypted game graphics
             // consistently. Enrich the full index on the worker, never on the UI.
             truncated = filesystemFallback(
-                context, roots, thumbnailUrl, limit, entries, specialsOnly = false
+                context, roots, thumbnailUrl, limit, entries, specialsOnly = false,publish=publish
             ) || truncated
         }
         val response = JSONObject().put("ok", true)
@@ -259,7 +287,7 @@ internal object PandoraMediaIndex {
             .put("cached", false)
             .put("source", if (fallbackUsed) "filesystem" else "mediastore")
             .put("truncated", truncated)
-        if (save) {
+        if (save && !quick) {
             try {
                 // The saved index does not need live /thumb token registrations.
                 val stored = JSONObject(response.toString())
