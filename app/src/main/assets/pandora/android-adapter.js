@@ -558,7 +558,7 @@
     return url;
   };
   window.PandoraFilePreview = (file, tab) => {
-    const apk=file.type==='app'&&file.name.toLowerCase().endsWith('.apk');
+    const apk=file.type==='app'&&/\.(apk|xapk)$/i.test(file.name);
     const book=/\.(pdf|cbz)$/i.test(file.name);
     if ((!isNativeFolder(tab.path)&&tab.path[0]!=='Lixeira') ||
         (!['image','video'].includes(file.type)&&!apk&&!book)) return iconFor(file.type);
