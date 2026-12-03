@@ -640,7 +640,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         JSONObject().put("ok", true).put("roots", list).toString()
     } catch (t: Exception) { failureJson(t) }
 
-    private fun supportsThumbnail(file:File):Boolean=file.isFile&&file.extension.lowercase().let{it in imageExtensions||it in videoExtensions||it in setOf("apk","pdf","cbz")}
+    private fun supportsThumbnail(file:File):Boolean=file.isFile&&file.extension.lowercase().let{it in imageExtensions||it in videoExtensions||it in setOf("apk","xapk","pdf","cbz")}
     @JavascriptInterface
     fun listDirectory(pathJson: String): String = listDirectoryBounded(pathJson,3000)
     private fun listDirectoryBounded(pathJson:String,limit:Int):String=try{
@@ -762,6 +762,27 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             WebResourceResponse("image/png",null,ByteArrayInputStream(bytes))
         }.getOrNull()
     }
+    // Source archive remains locked; publish a complete backup before removal.
+    private fun retainArchiveBackup(source:File,viaSaf:Boolean):String{
+        val parent=source.parentFile?:error("Origem inválida.")
+        val name="Pandora_backup_"+source.nameWithoutExtension.take(48)+"_"+UUID.randomUUID()+".zip"
+        val stage=java.nio.file.Files.createTempDirectory((if(viaSaf)activity.cacheDir else parent).toPath(),".pandora-backup-").toFile()
+        val temp=File(stage,name)
+        try{
+            val length=source.length()
+            source.inputStream().use{input->temp.outputStream().use{output->
+                val buffer=ByteArray(128*1024)
+                while(true){PandoraOperation.check();val count=input.read(buffer);if(count<0)break;output.write(buffer,0,count)}
+            }}
+            require(temp.length()==length&&source.length()==length){"Cópia de segurança incompleta."}
+            PandoraOperation.check()
+            if(viaSaf){
+                val report=saf.transfer(listOf(temp),parent,false)
+                require(report.completed==1&&report.errors.isEmpty()){"Não foi possível gravar a cópia de segurança: "+report.summary()}
+            }else java.nio.file.Files.move(temp.toPath(),File(parent,name).toPath())
+            return name
+        }finally{stage.deleteRecursively()}
+    }
     private fun apkIcon(file:File):ByteArray?{
         val pm=activity.packageManager
         val info=pm.getPackageArchiveInfo(file.absolutePath,0)?.applicationInfo?:return null
@@ -778,14 +799,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         try {
             val ext = file.extension.lowercase()
             val specialPng = ext in setOf("rpgmvp","png_","psd","psb","ipv")
-            val png = specialPng || ext in setOf("png","webp","gif","apng","apk")
+            val png = specialPng || ext in setOf("png","webp","gif","apng","apk","xapk")
             val mime = if(png) "image/png" else "image/jpeg"
             val cached = synchronized(thumbnails) { thumbnails.get(key) } ?: readThumb(key)?.also{bytes->synchronized(thumbnails){thumbnails.put(key,bytes)}}
             if (cached != null) return WebResourceResponse(mime, null, ByteArrayInputStream(cached))
             thumbnailDecodeSlots.acquire();acquired=true
             if(Thread.currentThread().isInterrupted)return null
-            if(ext=="apk"){
-                val bytes=apkIcon(file)?:return null
+            if(ext=="apk"||ext=="xapk"){
+                val bytes=(if(ext=="xapk")PandoraXapkPreview.icon(file,activity.cacheDir,::apkIcon)else apkIcon(file))?:return null
                 saveThumb(key,bytes)
                 return WebResourceResponse("image/png",null,ByteArrayInputStream(bytes))
             }
@@ -1414,14 +1435,21 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     PandoraOperation.check()
                     val report=if(viaSaf)saf.transfer(inputs,destination,false)else PandoraArchiveAccess.publishLocal(inputs,destination)
                     if(moving&&report.completed==selection.size&&report.errors.isEmpty()){
+                        val retained=mutableListOf<String>()
                         try{
                             PandoraOperation.check()
                             require(sourceRevision==PandoraArchiveFormats.revision(source)){"ZIP original mudou."}
                             val folder=request.optString("folder","")
+                            if(request.optBoolean("keepOriginalBackup",false)){
+                                retained.add(retainArchiveBackup(source,sourceSaf))
+                                PandoraOperation.check()
+                                require(sourceRevision==PandoraArchiveFormats.revision(source)){"ZIP original mudou durante a cópia de segurança."}
+                            }
                             val backup=if(sourceSaf)saf.editZip(source){target->PandoraArchiveEditor.edit(target,folder,"delete",selection)}.backup else {PandoraArchiveEditor.edit(source,folder,"delete",selection);null}
-                            JSONObject().put("ok",true).put("completed",report.completed).put("moved",true).put("backups",JSONArray(listOfNotNull(backup)))
-                                .put("message","Movimentação concluída."+if(backup==null)"" else " Backup: "+backup).toString()
-                        }catch(err:Exception){JSONObject().put("ok",false).put("partial",true).put("completed",report.completed).put("message","Destino gravado; origem não removida por completo. Confira os dois locais. "+PandoraStorageErrors.describe(err)).toString()}
+                            backup?.let{retained.add(it)}
+                            JSONObject().put("ok",true).put("completed",report.completed).put("moved",true).put("backups",JSONArray(retained))
+                                .put("message","Movimentação concluída."+if(retained.isEmpty())"" else " Backup: "+retained.joinToString(", ")).toString()
+                        }catch(err:Exception){JSONObject().put("ok",false).put("partial",true).put("completed",report.completed).put("backups",JSONArray(retained)).put("message","Destino gravado; origem não removida por completo. Confira os dois locais. "+PandoraStorageErrors.describe(err)+(if(retained.isEmpty())"" else " Backup: "+retained.joinToString(", "))).toString()}
                     }else JSONObject().put("ok",report.errors.isEmpty()&&(!moving||report.completed==selection.size)).put("completed",report.completed)
                         .put("partial",moving&&report.completed>0).put("errors",JSONArray(report.errors)).put("message",report.summary()+if(moving)" Origem mantida." else "").toString()
                 }finally{stage.deleteRecursively()}
