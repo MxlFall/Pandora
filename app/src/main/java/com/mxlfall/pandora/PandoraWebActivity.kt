@@ -350,7 +350,9 @@ class PandoraWebActivity : ComponentActivity() {
         if (::webView.isInitialized) {
             if (hasStorageAccess() != storageGranted) updateStoragePermission()
             else if (storageGranted) {
-                val changed = mediaViewerChanged
+                val docChanges=getSharedPreferences("pandora.document.changes",MODE_PRIVATE)
+                val changed = mediaViewerChanged||docChanges.getBoolean("changed",false)
+                if(changed)docChanges.edit().remove("changed").apply()
                 mediaViewerChanged = false
                 val action = mediaViewerAction
                 mediaViewerAction = null

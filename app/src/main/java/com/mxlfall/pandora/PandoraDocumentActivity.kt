@@ -84,7 +84,11 @@ class PandoraDocumentActivity:ComponentActivity(){
     private val bookKind get()=session.kind in setOf("docx","epub","fb2")
     private val readingKey get()=UUID.nameUUIDFromBytes((file.absolutePath+":"+file.lastModified()+":"+file.length()).toByteArray(Charsets.UTF_8)).toString()
     private fun saveReading(){
-        if(::session.isInitialized&&bookKind&&bookPages!=null)getSharedPreferences("pandora.reading",MODE_PRIVATE).edit().putLong(readingKey,page).putFloat("font",textSize).apply()
+        if(::session.isInitialized&&(bookKind&&bookPages!=null||visualPages&&displayedPage>=0)){
+            val edit=getSharedPreferences("pandora.reading",MODE_PRIVATE).edit().putLong(readingKey,if(visualPages)displayedPage else page)
+            if(bookKind)edit.putFloat("font",textSize)
+            edit.apply()
+        }
     }
     private var light=false
     @Volatile private var dead=false
@@ -153,6 +157,7 @@ class PandoraDocumentActivity:ComponentActivity(){
             val prefs=getSharedPreferences("pandora.reading",MODE_PRIVATE)
             page=prefs.getLong(readingKey,0L).coerceAtLeast(0L);textSize=prefs.getFloat("font",16f).coerceIn(10f,30f)
         }
+        if(visualPages)page=getSharedPreferences("pandora.reading",MODE_PRIVATE).getLong(readingKey,0L).coerceAtLeast(0L)
         root=row(true).apply{setBackgroundColor(surface)}
         val header=row().apply{setPadding(dp(5),dp(3),dp(5),dp(3));setBackgroundColor(card)}
         header.addView(button("‹","Voltar"){finish()},LinearLayout.LayoutParams(dp(44),dp(48)))
@@ -598,6 +603,52 @@ class PandoraDocumentActivity:ComponentActivity(){
             ui.postDelayed(this,250)
         }
     }
+    private var editingPdf=false
+    private fun choosePdfPages(cut:Boolean){
+        if(editingPdf||pageLoading||displayedPage<0){toast("Aguarde o carregamento do PDF.");return}
+        val body=row(true).apply{setPadding(dp(20),dp(8),dp(20),dp(8))}
+        body.addView(label("Páginas de 1 a $pages. Exemplo: 1, 3-5"))
+        val input=EditText(this).apply{setSingleLine(true);setText((displayedPage+1).toString());selectAll()}
+        body.addView(input)
+        body.addView(label(if(cut)"O PDF extraído será salvo em Documents/Pandora/PDF. Escolha onde aplicar o corte." else "O original será mantido. Saída: Documents/Pandora/PDF."))
+        val builder=AlertDialog.Builder(this).setTitle(if(cut)"Cortar páginas do PDF"else "Extrair páginas do PDF").setView(body).setNegativeButton("Cancelar",null)
+        if(cut){
+            builder.setPositiveButton("Criar cópia",null).setNeutralButton("Editar original",null)
+        }else builder.setPositiveButton("Extrair",null)
+        val dialog=builder.create();dialog.show()
+        fun submit(mode:PandoraPdfEditor.Mode){
+            val value=input.text.toString()
+            val selection=runCatching{PandoraPdfSelection.parse(value,pages.toInt())}.getOrElse{input.error=it.message;return}
+            if(cut&&selection.size>=pages){input.error="Mantenha pelo menos uma página.";return}
+            dialog.dismiss()
+            if(mode==PandoraPdfEditor.Mode.CUT_ORIGINAL)AlertDialog.Builder(this).setTitle("Modificar original?").setMessage("As páginas selecionadas serão removidas deste PDF após salvar e verificar o PDF extraído. Não será criada uma cópia integral do original. Esta operação não é uma remoção segura de informações confidenciais.").setNegativeButton("Cancelar",null).setPositiveButton("Confirmar corte"){_,_->editPdf(value,mode)}.show()
+            else editPdf(value,mode)
+        }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{submit(if(cut)PandoraPdfEditor.Mode.CUT_COPY else PandoraPdfEditor.Mode.EXTRACT)}
+        if(cut)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener{submit(PandoraPdfEditor.Mode.CUT_ORIGINAL)}
+    }
+    private fun editPdf(selection:String,mode:PandoraPdfEditor.Mode){
+        if(editingPdf||dead)return
+        val source=file
+        editingPdf=true
+        val dialog=AlertDialog.Builder(this).setTitle("Processando PDF").setMessage("Preparando e verificando os arquivos…").setCancelable(false).create();dialog.show()
+        worker.execute{
+            val result=try{Result.success(PandoraPdfEditor.edit(applicationContext,source,selection,mode))}catch(e:Exception){Result.failure(e)}catch(e:OutOfMemoryError){Result.failure(IllegalStateException("Memória insuficiente para editar o PDF."))}
+            if(result.isSuccess)getSharedPreferences("pandora.document.changes",MODE_PRIVATE).edit().putBoolean("changed",true).apply()
+            ui.post{
+                editingPdf=false
+                if(dead)return@post
+                dialog.dismiss()
+                result.onSuccess{out->
+                    if(out.replaced){
+                        ++generation;resetPageMotion();adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear()
+                        pageImage.setImageDrawable(null);bitmap?.recycle();bitmap=null;displayedPage=-1;page=0;load()
+                    }
+                    AlertDialog.Builder(this).setTitle("PDF salvo").setMessage("Extraído: "+out.extracted.name+"\n"+(if(out.replaced)"Original atualizado."else out.remainder?.let{"Cópia editada: "+it.name}?:"Original mantido.")+"\n\nDocuments/Pandora/PDF").setPositiveButton("OK",null).show()
+                }.onFailure{AlertDialog.Builder(this).setTitle("Não foi possível concluir").setMessage(it.message?:"Falha na operação de PDF.").setPositiveButton("OK",null).show()}
+            }
+        }
+    }
     private var exportingPage=false
     private fun savePageImage(){
         val current=bitmap
@@ -651,6 +702,10 @@ class PandoraDocumentActivity:ComponentActivity(){
             }
         }
         if(visualPages){actions["Direção das páginas"]={pageDirection()};actions["Guardar imagem"]={savePageImage()};actions["Restaurar zoom"]={resetZoom()}}
+        if(session.kind=="pdf"){
+            actions["Extrair páginas"]={choosePdfPages(false)}
+            actions["Cortar páginas"]={choosePdfPages(true)}
+        }
         if(session.kind=="audio"){
             actions["Velocidade"]={
                 val speeds=listOf(.5f,.75f,1f,1.25f,1.5f,2f)
@@ -673,6 +728,8 @@ class PandoraDocumentActivity:ComponentActivity(){
                     title.startsWith("Copiar")->R.drawable.mv_copy
                     title=="Direção das páginas"->R.drawable.mv_page_direction
                     title=="Guardar imagem"->R.drawable.mv_image
+                    title=="Extrair páginas"->R.drawable.mv_copy
+                    title=="Cortar páginas"->R.drawable.mv_cut
                     title.contains("segundo plano")->R.drawable.mv_audio_background
                     title=="Restaurar zoom"->R.drawable.mv_restore
                     title=="Velocidade"->R.drawable.mv_forward
