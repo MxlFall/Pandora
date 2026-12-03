@@ -283,6 +283,15 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         (activity as? PandoraWebActivity)?.returningFromInternalViewer=true
         activity.startActivity(Intent(activity,PandoraMediaActivity::class.java).putExtra("session",token))
     }}
+    @JavascriptInterface fun backgroundMusicStatus():String=PandoraPlaybackService.musicSnapshot()
+    @JavascriptInterface fun backgroundMusicControl(action:String){activity.runOnUiThread{PandoraPlaybackService.musicControl(action)}}
+    @JavascriptInterface fun resumeBackgroundMusic(){activity.runOnUiThread{
+        val (files,index)=PandoraPlaybackService.musicQueue()?:return@runOnUiThread
+        if(activity.isFinishing||activity.isDestroyed)return@runOnUiThread
+        val token=PandoraDocumentSessions.put(PandoraDocumentSession(files,index,"audio",true))
+        (activity as? PandoraWebActivity)?.returningFromInternalViewer=true
+        activity.startActivity(Intent(activity,PandoraDocumentActivity::class.java).putExtra("session",token))
+    }}
     @JavascriptInterface fun operationStatus(id:String):String=PandoraFileTasks.get(id)?.json()?:"{}"
     @JavascriptInterface fun cancelOperation(id:String){PandoraFileTasks.get(id)?.cancel()}
     @JavascriptInterface fun resolveDuplicate(id:String,choice:String){PandoraFileTasks.get(id)?.reply(choice)}

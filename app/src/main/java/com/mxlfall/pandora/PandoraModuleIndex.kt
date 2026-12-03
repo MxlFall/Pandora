@@ -14,7 +14,7 @@ internal object PandoraModuleIndex {
     private const val MAX_DIRS=20000
     private const val MAX_ITEMS=60000
     private const val MAX_PER_KIND=25000
-    private data class Tags(val title:String="",val artist:String="",val album:String="",val genre:String="",val duration:Long=0L,val music:Boolean=false,val width:Int=0,val height:Int=0)
+    private data class Tags(val title:String="",val artist:String="",val album:String="",val genre:String="",val duration:Long=0L,val music:Boolean=false,val width:Int=0,val height:Int=0,val year:Int=0)
     fun videoClass(duration:Long):String=when{
         duration<=0L->"unknown"
         duration>4500000L->"film"
@@ -27,11 +27,11 @@ internal object PandoraModuleIndex {
         fun canonical(path:String)=runCatching{File(path).canonicalPath}.getOrDefault(path)
         runCatching{
             resolver.query(MediaStore.Audio.Media.getContentUri("external"),
-                arrayOf("_data","title","artist","album","duration","is_music"),null,null,null)?.use{c->
+                arrayOf("_data","title","artist","album","duration","is_music","year"),null,null,null)?.use{c->
                 while(c.moveToNext()&&result.size<MAX_ITEMS){
                     val path=c.getString(0)?:continue
                     result[canonical(path)]=Tags(c.getString(1).orEmpty(),c.getString(2).orEmpty(),c.getString(3).orEmpty(),
-                        duration=c.getLong(4).coerceAtLeast(0),music=c.getInt(5)!=0)
+                        duration=c.getLong(4).coerceAtLeast(0),music=c.getInt(5)!=0,year=c.getInt(6).coerceAtLeast(0))
                 }
             }
         }
@@ -79,6 +79,7 @@ internal object PandoraModuleIndex {
                 .put("artist",value(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST))
                 .put("album",value(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM))
                 .put("genre",value(android.media.MediaMetadataRetriever.METADATA_KEY_GENRE))
+                .put("year",value(android.media.MediaMetadataRetriever.METADATA_KEY_YEAR).toIntOrNull()?.takeIf{it>0}?:0)
         }finally{runCatching{retriever.release()}}
     }
     fun scan(context:Context,roots:Map<String,File>,thumbnail:(File,Long,Long)->String,publish:(JSONObject)->Unit):String{
@@ -122,7 +123,7 @@ internal object PandoraModuleIndex {
                     .put("name",file.name).put("ext",if(kind=="archive"&&actualExt=="zip")"zip"else ext)
                     .put("size",file.length()).put("modified",file.lastModified())
                 if(kind=="audio")row.put("title",tag.title).put("artist",tag.artist).put("album",tag.album).put("genre",tag.genre)
-                    .put("music",tag.music||parts.firstOrNull().equals("Music",true)).put("duration",tag.duration)
+                    .put("music",tag.music||parts.firstOrNull().equals("Music",true)).put("duration",tag.duration).put("year",tag.year)
                 if(kind=="video")row.put("duration",tag.duration).put("videoClass",videoClass(tag.duration)).put("width",tag.width).put("height",tag.height)
                     .put("thumb",thumbnail(file,file.lastModified(),file.length()))
                 if(kind=="book"){

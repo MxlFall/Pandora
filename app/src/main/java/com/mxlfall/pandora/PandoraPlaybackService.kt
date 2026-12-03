@@ -31,7 +31,22 @@ class PandoraPlaybackService:Service(){
         private var slot:Slot?=null
         private var instance:PandoraPlaybackService?=null
         @Volatile private var snapshot="{}"
+        @Volatile private var musicSnapshot="{}"
         fun videoSnapshot():String=snapshot
+        fun musicSnapshot():String=musicSnapshot
+        fun musicQueue():Pair<List<java.io.File>,Int>?{
+            val current=slot?.takeIf{it.owned&&it.ready&&it.kind=="music"}?:return null
+            val p=current.player
+            val files=(0 until p.mediaItemCount).map{i->val uri=p.getMediaItemAt(i).localConfiguration?.uri?:return null;if(uri.scheme!="file")return null;java.io.File(uri.path?:return null)}
+            return if(p.currentMediaItemIndex in files.indices)files to p.currentMediaItemIndex else null
+        }
+        fun claimMusic(files:List<java.io.File>):ExoPlayer?{
+            val current=slot?:return null
+            if(musicQueue()?.first!=files)return null
+            current.owned=false;musicSnapshot="{}"
+            return current.player
+        }
+        fun musicControl(action:String){val current=slot?:return;if(current.kind=="music"&&current.owned&&action in setOf("toggle","previous","next","stop"))instance?.control(action)}
         fun videoQueue():Pair<List<String>,Int>?=slot?.takeIf{it.owned&&it.kind=="video"&&it.index in it.paths.indices}?.let{it.paths to it.index}
         fun claimVideo(file:java.io.File):ExoPlayer?{
             val current=slot?:return null
@@ -64,12 +79,12 @@ class PandoraPlaybackService:Service(){
         }
         fun disarm(context:Context,player:ExoPlayer){
             if(slot?.player!==player)return
-            slot=null;snapshot="{}";instance?.detach()
+            slot=null;snapshot="{}";musicSnapshot="{}";instance?.detach()
             context.stopService(Intent(context,PandoraPlaybackService::class.java))
         }
         fun stopExisting(context:Context){
             val old=slot?:return
-            instance?.saveVideoPosition(old);slot=null;snapshot="{}";instance?.detach()
+            instance?.saveVideoPosition(old);slot=null;snapshot="{}";musicSnapshot="{}";instance?.detach()
             if(old.owned)runCatching{old.player.release()}else runCatching{old.player.pause()}
             context.stopService(Intent(context,PandoraPlaybackService::class.java))
         }
@@ -148,7 +163,7 @@ class PandoraPlaybackService:Service(){
             "next"->{if(p.hasNextMediaItem())p.seekToNextMediaItem()else seekStep(current,1)}
             "rewind"->seekStep(current,-1)
             "forward"->seekStep(current,1)
-            "stop"->{p.pause();saveVideoPosition(current);slot=null;snapshot="{}";detach();if(current.owned)p.release();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return}
+            "stop"->{p.pause();saveVideoPosition(current);slot=null;snapshot="{}";musicSnapshot="{}";detach();if(current.owned)p.release();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return}
         }
         refresh()
     }
@@ -156,6 +171,22 @@ class PandoraPlaybackService:Service(){
     private fun seekStep(current:Slot,direction:Int){val p=current.player;if(p.isCurrentMediaItemSeekable&&p.duration>0)p.seekTo((p.currentPosition+direction*step(current)).coerceIn(0L,p.duration))}
     private fun title(p:ExoPlayer):String=p.mediaMetadata.title?.toString()?.takeIf{it.isNotBlank()}
         ?:p.currentMediaItem?.localConfiguration?.uri?.lastPathSegment?:"Pandora"
+    private var lastArtwork:ByteArray?=null
+    private var artwork:android.graphics.Bitmap?=null
+    private fun artworkFor(p:ExoPlayer):android.graphics.Bitmap?{
+        val bytes=p.mediaMetadata.artworkData
+        if(bytes===lastArtwork)return artwork
+        lastArtwork=bytes;artwork=null
+        if(bytes==null||bytes.isEmpty()||bytes.size>8*1024*1024)return null
+        artwork=runCatching{
+            val bounds=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+            android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
+            if(bounds.outWidth<=0||bounds.outHeight<=0)null else{
+                var sample=1;while(maxOf(bounds.outWidth,bounds.outHeight)/sample>256)sample*=2
+                android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,android.graphics.BitmapFactory.Options().apply{inSampleSize=sample})
+            }
+        }.getOrNull();return artwork
+    }
     private fun notification():Notification{
         val current=attached?:error("Sem reprodução")
         val p=current.player
@@ -164,7 +195,7 @@ class PandoraPlaybackService:Service(){
         val subtitle=if(current.kind=="video")"Vídeo · áudio em segundo plano" else listOfNotNull(p.mediaMetadata.artist?.toString()?.takeIf{it.isNotBlank()},p.mediaMetadata.albumTitle?.toString()?.takeIf{it.isNotBlank()}).joinToString(" · ").ifBlank{"Música"}
         return Notification.Builder(this,CHANNEL)
             .setSmallIcon(R.drawable.pandora_notification).setContentTitle(title(p))
-            .setContentText(subtitle).setShowWhen(false).setCategory(Notification.CATEGORY_TRANSPORT)
+            .setContentText(subtitle).apply{if(current.kind=="music")artworkFor(p)?.let{setLargeIcon(it)}}.setShowWhen(false).setCategory(Notification.CATEGORY_TRANSPORT)
             .setContentIntent(openApp()).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOngoing(playing)
             .addAction(Notification.Action.Builder(if(previous)R.drawable.mv_previous else R.drawable.mv_rewind,if(previous)"Faixa anterior" else "Voltar "+step(current)/1000+" segundos",action("previous")).build())
@@ -179,6 +210,7 @@ class PandoraPlaybackService:Service(){
         if(slot!==current||!current.ready)return
         val p=current.player
         snapshot=if(current.owned&&current.kind=="video")org.json.JSONObject().put("active",true).put("title",title(p)).put("playing",p.playWhenReady&&p.playbackState!=Player.STATE_ENDED&&p.playbackState!=Player.STATE_IDLE).toString()else "{}"
+        musicSnapshot=if(current.owned&&current.kind=="music")org.json.JSONObject().put("active",true).put("kind","music").put("title",title(p)).put("playing",p.playWhenReady&&p.playbackState!=Player.STATE_ENDED&&p.playbackState!=Player.STATE_IDLE).toString()else "{}"
         val state=when{
             p.playerError!=null->PlaybackState.STATE_ERROR
             p.playbackState==Player.STATE_BUFFERING&&p.playWhenReady->PlaybackState.STATE_BUFFERING
@@ -189,6 +221,7 @@ class PandoraPlaybackService:Service(){
         session?.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,title(p))
             .putString(MediaMetadata.METADATA_KEY_ARTIST,p.mediaMetadata.artist?.toString().orEmpty())
             .putString(MediaMetadata.METADATA_KEY_ALBUM,p.mediaMetadata.albumTitle?.toString().orEmpty())
+            .apply{if(current.kind=="music")artworkFor(p)?.let{putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART,it)}}
             .putLong(MediaMetadata.METADATA_KEY_DURATION,if(p.isCurrentMediaItemSeekable)p.duration.coerceAtLeast(0)else -1L).build())
         session?.setPlaybackState(PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
@@ -215,7 +248,7 @@ class PandoraPlaybackService:Service(){
     private fun detach(){
         handler.removeCallbacks(positionTick)
         attached?.player?.let{runCatching{it.removeListener(listener)}}
-        attached=null;session?.release();session=null
+        attached=null;session?.release();session=null;lastArtwork=null;artwork=null
     }
     override fun onDestroy(){
         val old=attached
@@ -225,7 +258,7 @@ class PandoraPlaybackService:Service(){
             slot=null
             if(old.owned)runCatching{old.player.release()}
         }
-        if(instance===this){instance=null;snapshot="{}"}
+        if(instance===this){instance=null;snapshot="{}";musicSnapshot="{}"}
         super.onDestroy()
     }
 }

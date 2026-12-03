@@ -34,7 +34,7 @@ import java.util.concurrent.Executors
 import java.util.zip.ZipFile
 import kotlin.math.*
 
-internal data class PandoraDocumentSession(val files:List<File>,val index:Int,val kind:String)
+internal data class PandoraDocumentSession(val files:List<File>,val index:Int,val kind:String,val resumeMusic:Boolean=false)
 internal object PandoraDocumentSessions {
     private val sessions=ConcurrentHashMap<String,PandoraDocumentSession>()
     fun put(session:PandoraDocumentSession):String{sessions.clear();return UUID.randomUUID().toString().also{sessions[it]=session}}
@@ -189,14 +189,14 @@ class PandoraDocumentActivity:ComponentActivity(){
         audioPanel.addView(audioSeek,LinearLayout.LayoutParams(-1,dp(42)))
         val transport=row()
         transport.addWeighted(button("‹","Faixa anterior"){move(-1)})
-        play=button("Reproduzir"){val p=player?:return@button;if(p.playbackState==Player.STATE_ENDED){p.seekTo(0);p.play()}else if(p.playWhenReady)p.pause()else p.play()}
+        play=button("Reproduzir"){val p=player?:return@button;if(p.playbackState==Player.STATE_ENDED||p.playbackState==Player.STATE_IDLE){if(p.playbackState==Player.STATE_IDLE)p.prepare()else p.seekTo(0);p.play()}else if(p.playWhenReady)p.pause()else p.play()}
         transport.addWeighted(play,56);transport.addWeighted(button("›","Próxima faixa"){move(1)})
         audioPanel.addView(transport,LinearLayout.LayoutParams(-1,-2))
         val extras=row()
         extras.addWeighted(button("−10 s"){player?.seekBack()})
-        shuffle=button("Aleatório"){player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled;audioModes()}}
+        shuffle=button("Aleatório"){player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled;playbackPrefs.edit().putBoolean("musicShuffle",it.shuffleModeEnabled).apply();audioModes()}}
         extras.addWeighted(shuffle)
-        repeat=button("Repetir"){player?.let{it.repeatMode=when(it.repeatMode){Player.REPEAT_MODE_OFF->Player.REPEAT_MODE_ALL;Player.REPEAT_MODE_ALL->Player.REPEAT_MODE_ONE;else->Player.REPEAT_MODE_OFF};audioModes()}}
+        repeat=button("Repetir"){player?.let{it.repeatMode=when(it.repeatMode){Player.REPEAT_MODE_OFF->Player.REPEAT_MODE_ALL;Player.REPEAT_MODE_ALL->Player.REPEAT_MODE_ONE;else->Player.REPEAT_MODE_OFF};playbackPrefs.edit().putInt("musicRepeat",it.repeatMode).apply();audioModes()}}
         extras.addWeighted(repeat)
         extras.addWeighted(button("+10 s"){player?.seekForward()})
         audioPanel.addView(extras)
@@ -515,7 +515,7 @@ class PandoraDocumentActivity:ComponentActivity(){
     }
     private fun audioMetadata(metadata:androidx.media3.common.MediaMetadata){
         audioName.text=metadata.title?.toString()?.takeIf{it.isNotBlank()}?:file.nameWithoutExtension
-        audioArtist.text=listOfNotNull(metadata.artist?.toString(),metadata.albumTitle?.toString()).filter{it.isNotBlank()}.distinct().joinToString(" · ").ifBlank{file.extension.uppercase()}
+        audioArtist.text=listOfNotNull(metadata.artist?.toString(),metadata.albumTitle?.toString(),(metadata.recordingYear?:metadata.releaseYear)?.toString()).filter{it.isNotBlank()}.distinct().joinToString(" · ").ifBlank{file.extension.uppercase()}
         artwork.setImageResource(android.R.drawable.ic_media_play);artwork.setColorFilter(accent)
         val bytes=metadata.artworkData?:return
         if(bytes.size>8*1024*1024)return
@@ -531,13 +531,14 @@ class PandoraDocumentActivity:ComponentActivity(){
     private fun openAudio(){
         val source=file;title.text=source.name;audioName.text=source.nameWithoutExtension;audioPanel.visibility=View.VISIBLE;status("")
         try{
-            PandoraPlaybackService.stopExisting(this)
-            val p=ExoPlayer.Builder(applicationContext).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build()
+            val resumed=if(session.resumeMusic)PandoraPlaybackService.claimMusic(session.files)else null
+            if(resumed==null)PandoraPlaybackService.stopExisting(this)
+            val p=resumed?:ExoPlayer.Builder(applicationContext).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build()
             player=p
             p.setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(androidx.media3.common.C.USAGE_MEDIA).setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC).build(),true)
             p.setHandleAudioBecomingNoisy(true)
             val listener=object:Player.Listener{
-                override fun onPlayerError(error:PlaybackException){if(player===p)status("Áudio incompatível ou arquivo inválido.")}
+                override fun onPlayerError(error:PlaybackException){if(player===p)status("Áudio indisponível: "+error.errorCodeName)}
                 override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){
                     if(player!==p)return
                     index=p.currentMediaItemIndex.coerceIn(session.files.indices);title.text=file.name;status("");audioMetadata(p.mediaMetadata);nav()
@@ -548,8 +549,14 @@ class PandoraDocumentActivity:ComponentActivity(){
                 override fun onIsPlayingChanged(isPlaying:Boolean){if(player===p&&isPlaying&&backgroundMusic&&backgroundAllowed())PandoraPlaybackService.arm(this@PandoraDocumentActivity,p,"music")}
             }
             audioListener=listener;p.addListener(listener)
-            p.setMediaItems(session.files.map{MediaItem.Builder().setUri(Uri.fromFile(it)).setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(it.nameWithoutExtension).build()).build()},index,0L)
-            p.prepare();p.playWhenReady=true;audioModes()
+            if(resumed==null){
+                p.setMediaItems(session.files.map{MediaItem.fromUri(Uri.fromFile(it))},index,0L)
+                p.shuffleModeEnabled=playbackPrefs.getBoolean("musicShuffle",false)
+                p.repeatMode=playbackPrefs.getInt("musicRepeat",Player.REPEAT_MODE_OFF).coerceIn(0,2)
+                p.setPlaybackSpeed(playbackPrefs.getFloat("musicSpeed",1f).coerceIn(.5f,2f))
+                p.prepare();p.playWhenReady=true
+            }else{index=p.currentMediaItemIndex.coerceIn(session.files.indices);title.text=file.name;audioMetadata(p.mediaMetadata)}
+            audioModes()
             if(backgroundMusic&&backgroundAllowed())PandoraPlaybackService.arm(this,p,"music")
         }catch(e:Exception){status(e.message?:"Áudio indisponível.")}
     }
@@ -573,7 +580,7 @@ class PandoraDocumentActivity:ComponentActivity(){
     }
     private fun handoffMusic():Boolean{
         val p=player?:return false
-        if(!backgroundMusic||!backgroundAllowed()||!p.playWhenReady||!PandoraPlaybackService.handoff(p))return false
+        if(!backgroundMusic||!backgroundAllowed()||!PandoraPlaybackService.handoff(p))return false
         audioListener?.let{p.removeListener(it)};audioListener=null;player=null;return true
     }
     private fun time(ms:Long):String{val seconds=ms.coerceAtLeast(0)/1000;return "%d:%02d".format(seconds/60,seconds%60)}
@@ -647,7 +654,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         if(session.kind=="audio"){
             actions["Velocidade"]={
                 val speeds=listOf(.5f,.75f,1f,1.25f,1.5f,2f)
-                AlertDialog.Builder(this).setTitle("Velocidade").setItems(speeds.map{"$it×"}.toTypedArray()){_,i->player?.setPlaybackSpeed(speeds[i])}.show()
+                AlertDialog.Builder(this).setTitle("Velocidade").setItems(speeds.map{"$it×"}.toTypedArray()){_,i->player?.let{p->p.setPlaybackSpeed(speeds[i]);playbackPrefs.edit().putFloat("musicSpeed",speeds[i]).apply()}}.show()
             }
             actions["Fila de reprodução"]={audioQueue()}
             actions[if(backgroundMusic)"Desativar segundo plano" else "Ativar segundo plano"]={setBackgroundMusic(!backgroundMusic)}
