@@ -702,7 +702,9 @@
     if(!indexedMedia.length)
       return '<div class="empty-message">Nenhuma mídia localizada pelo índice. O Pandora também verificou as pastas acessíveis.<p><button class="action" data-gallery-rescan>Verificar novamente</button></p></div>';
     const html=originalGalleryHTML(tab,query);
-    return mediaStatus==='partial'?'<p class="module-note">Indexando mídias… as contagens ainda podem mudar.</p>'+html:html;
+    const banner=mediaStatus==='partial'?'<p class="module-note">Indexando mídias… as contagens ainda podem mudar.</p>':'';
+    if(tab._galleryFrame)tab._galleryFrame.prefix=banner+tab._galleryFrame.prefix;
+    return banner+html;
   };
   $('pages').addEventListener('click', event => {
     if (event.target.closest('[data-gallery-rescan]')) {

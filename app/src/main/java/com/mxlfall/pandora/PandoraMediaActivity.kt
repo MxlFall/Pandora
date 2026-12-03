@@ -187,10 +187,11 @@ class PandoraMediaActivity:ComponentActivity(){
                 if(bounds.outWidth<=0||bounds.outHeight<=0||bounds.outWidth.toLong()*bounds.outHeight>cap.toLong()/4)return@execute
                 if(dead||token!=generation)return@execute
                 val d=decode(f,null)
-                candidate=d as? BitmapDrawable
-                if(candidate==null){(d as? GifDrawable)?.recycle();return@execute}
-                if(candidate.bitmap.allocationByteCount>cap||f.lastModified()!=modified||f.length()!=length)return@execute
-                synchronized(preparedLock){if(!dead&&token==generation){preparedImage?.drawable?.bitmap?.recycle();preparedImage=PreparedImage(path,f.absolutePath,modified,length,candidate!!);candidate=null}}
+                val ready=d as? BitmapDrawable
+                if(ready==null){(d as? GifDrawable)?.recycle();return@execute}
+                candidate=ready
+                if(ready.bitmap.allocationByteCount>cap||f.lastModified()!=modified||f.length()!=length)return@execute
+                synchronized(preparedLock){if(!dead&&token==generation){preparedImage?.drawable?.bitmap?.recycle();preparedImage=PreparedImage(path,f.absolutePath,modified,length,ready);candidate=null}}
             }catch(_:Exception){}catch(_:OutOfMemoryError){}finally{candidate?.bitmap?.recycle()}
         }
     }
