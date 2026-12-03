@@ -82,11 +82,23 @@
   const filePath = (folder, name) => [...folder, name];
   const moduleLabels={gallery:'Galeria',video:'Vídeo',audio:'Música',book:'Biblioteca',app:'Aplicativos',convert:'Conversor',archive:'Compactados'};
   const ruleKey='pandora.module-hidden.v1';
-  let moduleRules={};try{moduleRules=JSON.parse(localStorage.getItem(ruleKey)||'{}')||{}}catch(_){}
+  let moduleRules={};
+  function moduleRuleMatches(rule,path){return Array.isArray(rule)&&Array.isArray(path)&&rule.length<=path.length&&rule.every((part,i)=>part===path[i])}
+  function normalizeModuleRules(source){
+    const normalized={};
+    for(const kind of Object.keys(moduleLabels)){
+      const raw=source&&Array.isArray(source[kind])?source[kind]:[];
+      const rules=raw.filter(p=>Array.isArray(p)&&p.length>=2&&p.every(s=>typeof s==='string'&&s.length>0&&s!=='.'&&s!=='..')).sort((a,b)=>a.length-b.length);
+      normalized[kind]=[];
+      for(const rule of rules)if(!normalized[kind].some(parent=>moduleRuleMatches(parent,rule)))normalized[kind].push([...rule]);
+    }
+    return normalized;
+  }
+  try{moduleRules=normalizeModuleRules(JSON.parse(localStorage.getItem(ruleKey)||'{}'))}catch(_){moduleRules=normalizeModuleRules({})}
   let rulesRevision=0;
-  function moduleRuleMatches(rule,path){return Array.isArray(rule)&&rule.length<=path.length&&rule.every((part,i)=>part===path[i])}
   function hiddenInModule(kind,path){return (moduleRules[kind]||[]).some(rule=>moduleRuleMatches(rule,path))}
   function persistModuleRules(){
+    moduleRules=normalizeModuleRules(moduleRules);
     try{localStorage.setItem(ruleKey,JSON.stringify(moduleRules))}catch(_){}
     rulesRevision++;galleryCache.clear();
   }
@@ -249,8 +261,13 @@
       if (onDone) onDone(response);
       else { toast(response.message || (response.ok?'Operação concluída.':'Não foi possível concluir a operação.')); render(); }
       if(mutationCommands.has(command)&&!response.safRequired){
-        galleryCache.clear();galleryDirty=true;if(current()?.kind==='gallery')requestMediaIndex(true);
-        moduleDirty=true;if(current()?.kind==='module')requestModuleIndex(true);
+        // A successfully created empty folder has no indexed files. Preserve
+        // both media catalogues; other mutations still reconcile with storage.
+        const emptyFolder=command==='create'&&payload.kind==='folder'&&response.ok;
+        if(!emptyFolder){
+          galleryCache.clear();galleryDirty=true;if(current()?.kind==='gallery')requestMediaIndex(true);
+          moduleDirty=true;if(current()?.kind==='module')requestModuleIndex(true);
+        }
       }
       if(Array.isArray(response.safRequired))android.requestSaf(JSON.stringify(response.safRequired));
       else operationError(command,response);
