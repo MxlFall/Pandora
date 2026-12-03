@@ -179,7 +179,7 @@
     try{callback(asJson(raw))}finally{android.acknowledgeOperation(id)}
   };
   let progressJob=null;
-  const progressActions={transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',archiveExtractSelection:'Extraindo seleção',archiveEdit:'Atualizando ZIP',archiveVerify:'Verificando integridade',eraseBatch:'Apagando definitivamente',moduleConvert:'Convertendo',moduleExtract:'Descompactando',restore:'Restaurando',erase:'Apagando definitivamente',restoreBatch:'Restaurando',trashEraseBatch:'Apagando definitivamente'};
+  const progressActions={moduleAppBackup:'Salvando backup',transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',archiveExtractSelection:'Extraindo seleção',archiveEdit:'Atualizando ZIP',archiveVerify:'Verificando integridade',eraseBatch:'Apagando definitivamente',moduleConvert:'Convertendo',moduleExtract:'Descompactando',restore:'Restaurando',erase:'Apagando definitivamente',restoreBatch:'Restaurando',trashEraseBatch:'Apagando definitivamente'};
   const operationOverlay=document.createElement('div');
   operationOverlay.id='nativeOperationOverlay';operationOverlay.hidden=true;
   operationOverlay.innerHTML='<section class="native-operation" role="dialog" aria-label="Progresso da operação"><h3></h3><div class="op-route"></div><div class="op-name"></div><div class="op-item-text"></div><progress class="op-item"></progress><div class="op-total-text"></div><progress class="op-total"></progress><div class="op-conflict" hidden></div><div class="op-buttons"><button data-op="switch">Outra tarefa</button><button data-op="cancel">Cancelar</button><button data-op="hide">Ocultar</button></div></section>';
@@ -241,7 +241,7 @@
     if(!progressJobs.size){clearInterval(progressTimer);progressTimer=null;operationOverlay.hidden=true;opBadge.hidden=true;op('.op-conflict').hidden=true}
     else pollOperation();
   }
-  const mutationCommands=new Set(['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','archiveEdit','restore','erase','eraseBatch','restoreBatch','trashEraseBatch','moduleConvert','moduleExtract']);
+  const mutationCommands=new Set(['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','archiveEdit','restore','erase','eraseBatch','restoreBatch','trashEraseBatch','moduleConvert','moduleExtract','moduleAppBackup']);
   let operationErrors=[];
   const errorBadge=document.createElement('button');errorBadge.className='operation-error-badge';errorBadge.hidden=true;document.body.append(errorBadge);
   function refreshErrorBadge(){errorBadge.hidden=!operationErrors.length;errorBadge.innerHTML=iconLabel('info',operationErrors.length+' falha(s) · Detalhes')}
@@ -836,7 +836,8 @@
       toast('Este módulo ainda não tem acesso nativo a esses arquivos.');
       return;
     }
-    if(/\.(zip|rar|tar|gz|tgz|7z)$/i.test(name)) { nativeArchiveList(path,name);return; }
+    if(/\.(xapk|apks)$/i.test(name)){packageInstallDialog(name,filePath(path,name));return}
+    if(/\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz)$/i.test(name)) { nativeArchiveList(path,name);return; }
     const mediaType=PandoraFormats.identify(name,type).type;
     if(mediaType==='image'||mediaType==='video'){nativeFolderMedia(name,path,mediaType);return}
     if(openDocument(name,mediaType,path))return;
@@ -1491,7 +1492,7 @@
   function zipPreview(tab,entry){
     const z=tab.archive;
     if(z.locked){unlockArchive(tab);return}
-    if(/\.(zip|rar|tar|gz|tgz|7z)$/i.test(entry.name)){
+    if(/\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz)$/i.test(entry.name)){
       perform('archiveNested',{path:z.path,entry:entry.path,revision:z.revision||''},r=>{if(r.ok&&Array.isArray(r.path))openZipTab(r.path,entry.name);else toast(r.message||'Não foi possível abrir ZIP interno.')});return;
     }
     if(['image','video'].includes(entry.type)){
@@ -2090,7 +2091,7 @@
     }
     if(t.title==='Compactados'){
       moduleDialogRow=r;
-      if(['zip','rar','7z','tar','gz','tgz'].includes(r.ext)){openZipTab(r.path,r.name);return}
+      if(['zip','rar','7z','tar','gz','tgz','bz2','tbz2','xz','txz','tar.gz','tar.bz2','tar.xz'].includes(r.ext)){openZipTab(r.path,r.name);return}
       if(r.ext!=='zip'){modal('Compactado','<p>'+esc(r.name)+'</p><p>Formato indisponível no leitor interno.</p><button class="action" data-module-external="'+r.id+'">Abrir com outro aplicativo</button>');return}
       modal('Descompactar','<p>'+esc(r.name)+'</p><p>Destino: Documents/Pandora/Compactados/'+esc(r.name.replace(/\.zip$/i,''))+'</p><label class="delete-check"><input id="moduleTrashOriginal" type="checkbox"> Enviar o original à Lixeira após extrair</label><button class="action" data-module-confirm-extract="'+r.id+'">Descompactar</button>');return;
     }
@@ -2138,7 +2139,10 @@
     if(d.moduleMore!==undefined){moduleOptionsDialog(moduleRows[Number(d.moduleMore)]);return}
     if(d.moduleOpen!==undefined){moduleOpen(moduleRows[Number(d.moduleOpen)],t);return}
     if(d.modulePlay!==undefined){moduleOpen(moduleVisible(t).find(r=>moduleMode(t)!=='Pastas'||r.folder.join('/')===t.moduleGroup),t,true);return}
-    if(d.moduleApp!==undefined||d.moduleAppinfo!==undefined){perform(d.moduleAppinfo!==undefined||d.launch==='false'?'moduleAppInfo':'moduleAppOpen',{package:d.moduleAppinfo||d.moduleApp},r=>{if(!r.ok)toast(r.message)});return}
+    if(d.moduleApp!==undefined||d.moduleAppinfo!==undefined){
+      if(d.moduleAppinfo!==undefined||d.launch==='false'){installedAppDetails(d.moduleAppinfo||d.moduleApp);return}
+      perform('moduleAppOpen',{package:d.moduleApp},r=>{if(!r.ok)toast(r.message)});return
+    }
   }
   $('pages').addEventListener('click',moduleHandle,true);
   $('modal').addEventListener('click',e=>{
@@ -2399,6 +2403,27 @@
   },true);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)runTrashRetention()});
   setTimeout(runTrashRetention,1200);
+  function packageInstallDialog(name,path){
+    modal('Instalar pacote','<p>'+esc(name)+'</p><p class="note">O Android verificará os APKs e solicitará sua confirmação. Instale somente pacotes de origem confiável. Pacotes com OBB não são suportados nesta versão.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-package-install>Continuar</button></div>');
+    $('modalBody').querySelector('[data-package-install]').onclick=()=>{
+      closeModal();if(perform('packageInstall',{path},r=>toast(r.message||'Confira a confirmação do Android.')))toast('Preparando o pacote…');
+    };
+  }
+  function installedAppDetails(pkg){
+    perform('moduleAppDetails',{package:pkg},r=>{
+      if(!r.ok){toast(r.message);return}
+      const fields=[['Pacote',r.package],['Versão',r.version+' ('+r.versionCode+')'],['Tamanho dos APKs',compactBytes(r.size||0)],['APKs complementares',r.splits],['Android SDK mínimo / alvo',r.minSdk+' / '+r.targetSdk],['Instalação',new Date(r.installedAt).toLocaleString('pt-BR')],['Atualização',new Date(r.updatedAt).toLocaleString('pt-BR')],['Tipo',r.system?'Sistema':'Usuário']];
+      const rows=fields.map(([k,v])=>'<p class="note"><strong>'+esc(k)+'</strong><br>'+esc(v)+'</p>').join('');
+      const permissions=(r.permissions||[]).map(p=>'<p class="note" style="overflow-wrap:anywhere">'+esc(p.name)+' — '+(p.granted?'Concedida':'Não concedida')+'</p>').join('');
+      const signatures=(r.signatures||[]).map(s=>'<p class="note" style="overflow-wrap:anywhere">'+esc(s)+'</p>').join('');
+      modal('Informações do aplicativo','<h3>'+esc(r.name)+'</h3><div class="storage-analysis-results">'+rows+'<details><summary>Permissões ('+(r.permissions||[]).length+')</summary>'+permissions+'</details><details><summary>Assinatura SHA-256</summary>'+signatures+'</details></div><div class="dialog-actions"><button class="action secondary" data-app-system>Configurações Android</button><button class="action" data-app-backup>Backup</button></div>');
+      $('modalBody').querySelector('[data-app-system]').onclick=()=>{closeModal();perform('moduleAppInfo',{package:pkg},x=>{if(!x.ok)toast(x.message)})};
+      $('modalBody').querySelector('[data-app-backup]').onclick=()=>{
+        modal('Backup do aplicativo','<p>'+esc(r.name)+'</p><p class="note">Salvar os APKs em Documents/Pandora/Backup de Aplicativos. Dados pessoais, contas e configurações não são incluídos. O aplicativo original será mantido.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-app-backup-confirm>Salvar backup</button></div>');
+        $('modalBody').querySelector('[data-app-backup-confirm]').onclick=()=>{closeModal();perform('moduleAppBackup',{package:pkg},x=>{toast(x.message);render()})};
+      };
+    });
+  }
   // Background session mini-player: only visible while service owns a video.
   const videoMini=document.createElement('div');videoMini.className='background-video-mini hidden';videoMini.setAttribute('aria-label','Vídeo em segundo plano');$('normalBottom').before(videoMini);
   let miniSignature='',miniKind='video';
