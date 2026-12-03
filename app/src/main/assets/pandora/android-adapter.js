@@ -2188,7 +2188,11 @@
     if(current()?.kind==='gallery'){
       const t=current();
       moduleMainMenu();
-      if(!selectionMode)$('menu').insertAdjacentHTML('beforeend','<button class="submenu-row" data-menu="modulehidden:menu">'+iconLabel('eye','Escondidos')+icon('chevron')+'</button>');
+      if(!selectionMode){
+        $('menu').insertAdjacentHTML('beforeend','<button class="submenu-row" data-menu="modulehidden:menu">'+iconLabel('eye','Escondidos')+icon('chevron')+'</button>');
+        const first=$('menu').querySelector('.submenu-row');
+        first?.insertAdjacentHTML('beforebegin','<button class="submenu-row" data-menu="gallery:refresh">'+iconLabel('refresh','Atualizar')+'</button>');
+      }
       return;
     }
     if(current()?.kind==='module'){
@@ -2199,6 +2203,7 @@
   };
   const moduleCommand=command;
   command=function(action){
+    if(action==='gallery:refresh'&&current()?.kind==='gallery'){hideMenu();galleryCache.clear();galleryDirty=true;requestMediaIndex(true);render();return}
     if(action==='modulehide'){
       const t=current();
       if(!isNativeFolder(t.path)||!t.selected.size)return;
