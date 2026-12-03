@@ -151,7 +151,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         val value=PandoraDocumentSessions.take(intent.getStringExtra("session").orEmpty())
         if(value==null){finish();return}
         session=value;index=value.index
-        backgroundMusic=playbackPrefs.getBoolean("backgroundMusic",false)
+        backgroundMusic=false // Explicit opt-in for this player session.
         verticalPages=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("vertical_"+session.kind,false)
         if(bookKind){
             val prefs=getSharedPreferences("pandora.reading",MODE_PRIVATE)
@@ -567,7 +567,7 @@ class PandoraDocumentActivity:ComponentActivity(){
     }
     private fun backgroundAllowed()=session.files.none{PandoraPathPolicy.isInside(cacheDir.canonicalPath,it.canonicalPath)}
     private fun setBackgroundMusic(value:Boolean){
-        backgroundMusic=value;playbackPrefs.edit().putBoolean("backgroundMusic",value).apply()
+        backgroundMusic=value
         player?.let{p->if(value&&backgroundAllowed()){if(!PandoraPlaybackService.arm(this,p,"music"))toast("Segundo plano indisponível.")}else PandoraPlaybackService.disarm(this,p)}
     }
     private fun continueMusic(){
