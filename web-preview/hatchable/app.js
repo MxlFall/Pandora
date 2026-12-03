@@ -316,7 +316,8 @@ function galleryCategory(name,type,path=[]){
 }
 function galleryAllowed(name,type,path,filter){
  const category=galleryCategory(name,type,path);
- return category!==null&&(Array.isArray(filter)?filter:allGalleryFilters()).includes(category)
+ const selected=Array.isArray(filter)?filter:allGalleryFilters();
+ return category!==null&&(selected.includes(category)||selected.includes(category+':'+PandoraFormats.extension(name)))
 }
 function measureGalleryImage(file,key){
  if(typeof Image==='undefined')return;
@@ -415,10 +416,40 @@ function galleryNavigate(path){
 }
 function galleryToggle(){const t=current();if(t.kind!=='gallery')return;if(t.path.length){setGalleryPref(t,'originalRatio',!galleryPrefs(t).originalRatio);render();return}clearSearch();t.galleryFlat=!t.galleryFlat;render()}
 function galleryCameraAction(){const t=current();if(t.kind!=='gallery')return;if(t.path.length){setGalleryPref(t,'showNames',galleryPrefs(t).showNames===false);render();return}$('galleryCameraInput').click()}
+function galleryExtensionGroups(){
+ const groups=new Map(GALLERY_FILTERS.map(([key])=>[key,new Set()]));
+ for(const c of PandoraFormats.categories)for(const f of c.formats){
+  if(!['image','video'].includes(c.type))continue;
+  const type=PandoraFormats.identify('file.'+f.ext,c.type).type;
+  const category=galleryCategory('file.'+f.ext,type);
+  if(groups.has(category))groups.get(category).add(f.ext);
+ }
+ for(const ext of groups.get('image'))groups.get('portrait').add(ext);
+ return GALLERY_FILTERS.map(([key,label,glyph])=>({key,label,glyph,extensions:[...groups.get(key)].sort()}));
+}
 function galleryFilterDialog(){
  const t=current();if(t.kind!=='gallery')return;
  const selected=Array.isArray(t.galleryFilter)?t.galleryFilter:allGalleryFilters();
- modal('Filtrar mídia','<div class="gallery-filter">'+GALLERY_FILTERS.map(([v,n,i])=>'<label class="extension-choice"><input type="checkbox" name="galleryFilter" value="'+v+'" '+(selected.includes(v)?'checked':'')+'>'+icon(i)+'<span>'+n+'</span></label>').join('')+'</div><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-gallery-filter-confirm>OK</button></div>')
+ const rows=galleryExtensionGroups().map(g=>{
+  const values=g.extensions.length?g.extensions.map(x=>g.key+':'+x):[g.key];
+  return '<details class="gallery-extension-group" data-gallery-group="'+esc(g.key)+'"><summary>'+icon(g.glyph)+'<span>'+esc(g.label)+'</span><small data-gallery-count></small>'+icon('chevron')+'</summary><label class="extension-choice"><input type="checkbox" data-gallery-group-all><strong>Marcar grupo</strong></label>'+values.map(v=>'<label class="extension-choice"><input type="checkbox" name="galleryFilter" value="'+esc(v)+'" '+(selected.includes(g.key)||selected.includes(v)?'checked':'')+'><span>'+esc(v.includes(':')?'.'+v.split(':')[1].toUpperCase():g.label)+'</span></label>').join('')+'</details>';
+ }).join('');
+ modal('Filtrar mídia','<div class="extension-form"><label class="extension-choice extension-all"><input type="checkbox" data-gallery-all><span>Marcar todas</span></label><div class="extension-options">'+rows+'</div><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-gallery-filter-confirm>OK</button></div></div>');
+ const body=$('modalBody');
+ function sync(){
+  for(const g of body.querySelectorAll('[data-gallery-group]')){
+   const boxes=[...g.querySelectorAll('input[name="galleryFilter"]')],count=boxes.filter(b=>b.checked).length,all=g.querySelector('[data-gallery-group-all]');
+   all.checked=count===boxes.length;all.indeterminate=count>0&&count<boxes.length;g.querySelector('[data-gallery-count]').textContent=count+'/'+boxes.length;
+  }
+  const boxes=[...body.querySelectorAll('input[name="galleryFilter"]')],count=boxes.filter(b=>b.checked).length,all=body.querySelector('[data-gallery-all]');
+  if(all){all.checked=count===boxes.length;all.indeterminate=count>0&&count<boxes.length}
+ }
+ body.querySelector('[data-gallery-all]').addEventListener('change',e=>{for(const b of body.querySelectorAll('input[name="galleryFilter"]'))b.checked=e.target.checked;sync()});
+ for(const group of body.querySelectorAll('[data-gallery-group]')){
+  group.querySelector('[data-gallery-group-all]').addEventListener('change',e=>{for(const b of group.querySelectorAll('input[name="galleryFilter"]'))b.checked=e.target.checked;sync()});
+  for(const b of group.querySelectorAll('input[name="galleryFilter"]'))b.addEventListener('change',sync);
+ }
+ sync();
 }
 
 /* Apresentação de um álbum — fila independente dos filtros da grade. */
@@ -1521,7 +1552,7 @@ document.querySelectorAll('[data-operation]').forEach(b=>b.addEventListener('cli
 $('modalBody').addEventListener('change',e=>{if(e.target.id==='extensionAll'){for(const b of $('modalBody').querySelectorAll('[data-extension-index]'))b.checked=e.target.checked;updateExtensionCount()}else if(e.target.hasAttribute('data-extension-index'))updateExtensionCount();if(e.target.name==='conflictChoice'){const ok=$('modalBody').querySelector('[data-confirm-conflict]');if(ok)ok.disabled=false}});
 $('modalClose').addEventListener('click',closeModal);$('modal').addEventListener('click',e=>{
  if(e.target.closest('[data-start-gallery-slide]')){startGallerySlide();return}
- if(e.target.closest('[data-gallery-filter-confirm]')){const t=current();if(t.kind==='gallery'){t.galleryFilter=[...$('modalBody').querySelectorAll('input[name="galleryFilter"]:checked')].map(x=>x.value);closeModal();render()}return}
+ if(e.target.closest('[data-gallery-filter-confirm]')){const t=current();if(t.kind==='gallery'){t.galleryFilter=[...$('modalBody').querySelectorAll('[data-gallery-group]')].flatMap(g=>{const boxes=[...g.querySelectorAll('input[name="galleryFilter"]')],checked=boxes.filter(b=>b.checked);return checked.length===boxes.length?[g.dataset.galleryGroup]:checked.map(b=>b.value)});t.galleryPageLimit=48;t._scrollTop=0;t._resetScroll=true;closeModal();render()}return}
 
  const mode=e.target.closest('[data-local-mode]');if(mode&&localFileSession){renderLocalFile(localFileSession.file,mode.dataset.localMode);return}
  if(e.target.closest('[data-view-only-apply]')){applyViewOnly();return}
