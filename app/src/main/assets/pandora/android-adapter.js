@@ -2287,11 +2287,11 @@
   function windowsDialog(){
     const rows=tabs.map((t,i)=>'<div class="advanced-manager-row'+(t.id===active?' is-current':'')+'"><button class="advanced-manager-name" data-window-open="'+t.id+'">'+icon(labelIcon(t.title))+'<span>'+esc(t.title)+'</span></button><button data-window-up="'+t.id+'" aria-label="Mover para esquerda" '+(i===0?'disabled':'')+'>'+icon('back')+'</button><button data-window-down="'+t.id+'" aria-label="Mover para direita" '+(i===tabs.length-1?'disabled':'')+'>'+icon('chevron')+'</button>'+(t.kind==='home'?'':'<button data-window-close="'+t.id+'" aria-label="Fechar">'+icon('close')+'</button>')+'</div>').join('');
     modal('Gerenciar janelas','<p class="note">'+tabs.length+' janela(s) aberta(s). A janela inicial é preservada.</p><div class="advanced-manager-list">'+rows+'</div><div class="dialog-actions"><button class="action secondary" data-window-new>Nova janela</button><button class="action" data-window-close-others>Fechar outras</button></div>');
-    $('modalBody').addEventListener('click',windowManagerClick,{once:true});
+    $('modalBody').querySelectorAll('[data-window-open],[data-window-close],[data-window-up],[data-window-down],[data-window-new],[data-window-close-others]').forEach(b=>b.addEventListener('click',windowManagerClick));
   }
   function windowManagerClick(e){
     const b=e.target.closest('button');
-    if(!b||b.disabled){$('modalBody').addEventListener('click',windowManagerClick,{once:true});return}
+    if(!b||b.disabled)return;
     const id=Number(b.dataset.windowOpen||b.dataset.windowClose||b.dataset.windowUp||b.dataset.windowDown);
     if(b.hasAttribute('data-window-open')&&tabs.some(t=>t.id===id)){closeModal();activate(id);return}
     if(b.hasAttribute('data-window-new')){closeModal();command('new');return}
@@ -2301,7 +2301,6 @@
       const i=tabs.findIndex(t=>t.id===id),j=i+(b.hasAttribute('data-window-up')?-1:1);
       if(i>=0&&j>=0&&j<tabs.length){[tabs[i],tabs[j]]=[tabs[j],tabs[i]];render()}windowsDialog();return
     }
-    $('modalBody').addEventListener('click',windowManagerClick,{once:true});
   }
   function clipboardDialog(){
     const clip=clipboard;
