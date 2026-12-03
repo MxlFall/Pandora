@@ -796,6 +796,19 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     } catch (t: Exception) { failureJson(t) }
 
     @JavascriptInterface
+    fun galleryGifUrl(pathJson:String):String=try{
+        val file=resolve(JSONArray(pathJson))
+        require(file.isFile&&file.canRead()&&file.extension.equals("gif",true)&&file.length() in 13L..2097152L)
+        val head=ByteArray(10)
+        java.io.DataInputStream(file.inputStream()).use{it.readFully(head)}
+        require(String(head,0,6,Charsets.US_ASCII) in setOf("GIF87a","GIF89a"))
+        val width=(head[6].toInt() and 255)+((head[7].toInt() and 255) shl 8)
+        val height=(head[8].toInt() and 255)+((head[9].toInt() and 255) shl 8)
+        require(width in 1..512&&height in 1..512)
+        mediaUrl(pathJson)
+    }catch(_:Exception){""}
+
+    @JavascriptInterface
     fun mediaUrl(pathJson: String): String = try {
         val file = resolve(JSONArray(pathJson))
         require(file.isFile && file.canRead() &&
