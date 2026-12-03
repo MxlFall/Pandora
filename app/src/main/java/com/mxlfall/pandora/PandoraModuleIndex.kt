@@ -100,10 +100,7 @@ internal object PandoraModuleIndex {
             val actualExt=file.extension.lowercase(Locale.ROOT)
             val path=runCatching{file.canonicalPath}.getOrNull()?:return
             val location=locations.firstOrNull{PandoraPathPolicy.isChild(it.second,path)}?:return
-            val parts=path.removePrefix(location.second+File.separator).split(File.separatorChar)
-            if(parts.any{runCatching{PandoraPathPolicy.validateSegment(it)}.isFailure})return
-            if(parts.any{it in setOf("cache",".cache",".thumbnails","pandora-trash")})return
-            if(parts.zipWithNext().any{(a,b)->a=="Android"&&b in setOf("data","obb")})return
+            val parts=PandoraPathPolicy.indexRelative(location.second,path)?:return
             if(!seen.add(path))return
             val full=JSONArray().put(location.first);parts.forEach{full.put(it)}
             val tag=metadata[path]?:Tags()
@@ -156,7 +153,7 @@ internal object PandoraModuleIndex {
                 if(total>=MAX_ITEMS){truncated=true;break}
                 if(java.nio.file.Files.isSymbolicLink(file.toPath()))continue
                 if(file.isDirectory){
-                    if(file.name in setOf("cache",".cache",".thumbnails","pandora-trash")||file.name in setOf("data","obb")&&folder.name=="Android")continue
+                    if(PandoraPathPolicy.excludedIndexSegment(file.name,folder.name))continue
                     if(depth<32)queue.addLast(file to depth+1)
                 }else include(file)
             }
