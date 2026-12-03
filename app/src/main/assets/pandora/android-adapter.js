@@ -32,6 +32,24 @@
   const folderCountCache=new Map();let folderCountObserver=null,folderCountBusy=false;
   function invalidateDirectories(){directoryEpoch++;directoryPending.clear();directoryErrors.clear();dirCache.clear();metadataCache.clear();folderCountCache.clear()}
   function removeDirectory(key){const old=dirCache.get(key);if(old){for(const name of old.entries){const itemKey=pathKey([...old.path,name[0]]);metadataCache.delete(itemKey);folderCountCache.delete(itemKey)}dirCache.delete(key)}}
+  // Local mutations invalidate the affected subtree and ancestors only.
+  // Other operations and storage permission changes retain full invalidation.
+  function invalidateLocalDirectory(folder){
+    if(!Array.isArray(folder)||!folder.length||!folder.every(p=>typeof p==='string')||!isNativeFolder(folder)){
+      invalidateDirectories();return;
+    }
+    const prefix=(a,b)=>a.length<=b.length&&a.every((part,i)=>part===b[i]);
+    const affected=key=>{
+      try{const path=JSON.parse(key);return Array.isArray(path)&&(prefix(path,folder)||prefix(folder,path))}
+      catch(_){return true}
+    };
+    for(const key of [...dirCache.keys()])if(affected(key))removeDirectory(key);
+    // Deleting a pending token prevents a late native response from restoring stale data.
+    for(const key of [...directoryPending.keys()])if(affected(key))directoryPending.delete(key);
+    for(const key of [...directoryErrors.keys()])if(affected(key))directoryErrors.delete(key);
+    for(const key of [...metadataCache.keys()])if(affected(key))metadataCache.delete(key);
+    for(const key of [...folderCountCache.keys()])if(affected(key))folderCountCache.delete(key);
+  }
   function rememberDirectory(path,response,limit){
     const key=pathKey(path);removeDirectory(key);directoryErrors.delete(key);
     const entries=(response.items||[]).map(row=>{const name=String(row[0]);metadataCache.set(pathKey([...path,name]),{size:Number(row[2])||0,thumbUrl:typeof row[4]==='string'?row[4]:'',date:Number(row[3])||0,created:null,modified:Number(row[3])||0});return [name,row[1]]});
@@ -224,7 +242,10 @@
     callbacks.set(id, response => {
       endOperation(id);
       if(!heavy&&!archiveRead)quickWorking=false;
-      if(mutationCommands.has(command)){invalidateDirectories();}
+      if(mutationCommands.has(command)){
+        if((command==='create'||command==='rename')&&Array.isArray(payload.folder))invalidateLocalDirectory(payload.folder);
+        else invalidateDirectories();
+      }
       if (onDone) onDone(response);
       else { toast(response.message || (response.ok?'Operação concluída.':'Não foi possível concluir a operação.')); render(); }
       if(mutationCommands.has(command)&&!response.safRequired){
