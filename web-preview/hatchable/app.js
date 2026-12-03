@@ -609,8 +609,9 @@ function nextConflictNameIfNeeded(name,type,items){return items.some(x=>x[0]===n
 
 function storageIndicatorHTML(){
  const d=DEMO_STORAGE.find(x=>x.name==='Armazenamento interno');
- const value=d&&Number(d.total)>0?storageMetrics(d).percent+'%':'—';
- return '<span class="storage-remaining" title="Espaço livre no armazenamento interno" aria-label="Armazenamento interno: '+esc(value)+' livre">'+esc(value)+'</span>';
+ const m=d&&Number(d.total)>0?storageMetrics(d):null;
+ const value=m?m.percent+'%':'—';
+ return '<span class="storage-remaining" style="--free:'+(m?m.ratio:0)+'%" title="Espaço livre no armazenamento interno" aria-label="Armazenamento interno: '+esc(value)+' livre"><span>'+esc(value)+'</span></span>';
 }
 function storageMetrics(d){const total=Math.max(0,d.total),free=Math.min(total,Math.max(0,d.free)),used=total-free;return {total,free,used,percent:total?Math.round(free/total*100):0,ratio:total?free/total*100:0}}
 const storageGB=n=>n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+' GB';
