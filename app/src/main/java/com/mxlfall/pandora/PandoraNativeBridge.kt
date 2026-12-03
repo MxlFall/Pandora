@@ -154,6 +154,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val query=normalized(request.getString("query"))
         require(query.isNotEmpty()&&query.length<=255){"Pesquisa inválida."}
         val includeHidden=request.optBoolean("hidden",false)
+        val matchMode=request.optString("matchMode","contains")
+        require(matchMode in setOf("contains","starts","exact")){"Modo de pesquisa inválido."}
+        val extension=request.optString("extension","").lowercase(java.util.Locale.ROOT).trim().removePrefix(".")
+        require(extension.length<=64&&extension.all{it.isLetterOrDigit()||it=='.'||it=='_'||it=='-'}){"Extensão inválida."}
+        val kind=request.optString("kind","all")
+        require(kind in setOf("all","file","folder")){"Tipo inválido."}
+        val minBytes=request.optLong("minBytes",0L)
+        require(minBytes>=0){"Tamanho inválido."}
         val raw=request.getJSONArray("roots")
         require(raw.length() in 1..16){"Escopo inválido."}
         val results=JSONArray()
@@ -186,9 +194,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                         if(runCatching{PandoraPathPolicy.validateSegment(file.name)}.isFailure)continue
                         val dir=file.isDirectory
                         if(!file.canRead())continue
-                        if(normalized(file.name).contains(query))results.put(JSONObject().put("name",file.name)
+                        val name=normalized(file.name)
+                        val matched=when(matchMode){"exact"->name==query;"starts"->name.startsWith(query);else->name.contains(query)}
+                        val size=if(dir)0L else file.length()
+                        val kindMatches=kind=="all"||(kind=="folder"&&dir)||(kind=="file"&&!dir)
+                        val extMatches=extension.isEmpty()||(!dir&&file.name.lowercase(java.util.Locale.ROOT).endsWith("."+extension))
+                        if(matched&&kindMatches&&extMatches&&size>=minBytes)results.put(JSONObject().put("name",file.name)
                             .put("type",if(dir)"folder" else fileType(file)).put("path",JSONArray(parts))
-                            .put("size",if(dir)0L else file.length()).put("modified",file.lastModified()))
+                            .put("size",size).put("modified",file.lastModified()))
                         if(dir&&parts.size<63&&pending.size<12000)pending.add(file to (parts+file.name))
                         else if(dir)limited=true
                     }
