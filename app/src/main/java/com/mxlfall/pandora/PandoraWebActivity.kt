@@ -367,6 +367,11 @@ class PandoraWebActivity : ComponentActivity() {
         }
     }
 
+    override fun onTrimMemory(level:Int) {
+        super.onTrimMemory(level)
+        if(::bridge.isInitialized)bridge.trimThumbnailMemory(level)
+    }
+
     override fun onDestroy() {
         chosenFiles?.onReceiveValue(null)
         chosenFiles = null
