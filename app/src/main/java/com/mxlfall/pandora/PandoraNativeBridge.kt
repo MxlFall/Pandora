@@ -144,6 +144,60 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
     private val workers = Executors.newSingleThreadExecutor()
     private val directoryReader = Executors.newSingleThreadExecutor()
+    private val searchWorker = Executors.newSingleThreadExecutor()
+    @Volatile private var activeSearchId = ""
+    @JavascriptInterface fun cancelFileSearch() { activeSearchId = "" }
+
+    private fun searchFiles(id:String, request:JSONObject):String {
+        fun normalized(value:String)=java.text.Normalizer.normalize(value,java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"),"").lowercase(java.util.Locale.ROOT).trim()
+        val query=normalized(request.getString("query"))
+        require(query.isNotEmpty()&&query.length<=255){"Pesquisa inválida."}
+        val includeHidden=request.optBoolean("hidden",false)
+        val raw=request.getJSONArray("roots")
+        require(raw.length() in 1..16){"Escopo inválido."}
+        val results=JSONArray()
+        val pending=java.util.ArrayDeque<Pair<File,List<String>>>()
+        for(i in 0 until raw.length()){
+            val p=raw.getJSONArray(i)
+            val folder=resolve(p)
+            val parts=(0 until p.length()).map{p.getString(it)}
+            if(!includeHidden&&parts.drop(1).any{it.startsWith(".")})continue
+            if(folder.isDirectory&&folder.canRead())pending.add(folder to parts)
+        }
+        val visited=hashSetOf<String>()
+        var examined=0
+        var limited=false
+        scan@ while(pending.isNotEmpty()){
+            if(activeSearchId!=id||Thread.currentThread().isInterrupted)return JSONObject().put("ok",false).put("cancelled",true).toString()
+            if(visited.size>=12000||examined>=150000||results.length()>=500){limited=true;break}
+            val (folder,parts)=pending.removeFirst()
+            val canonical=runCatching{folder.canonicalPath}.getOrNull()?:continue
+            val root=rootFiles[parts.first()]?:continue
+            val rootCanonical=runCatching{root.canonicalPath}.getOrNull()?:continue
+            if(!PandoraPathPolicy.isInside(rootCanonical,canonical)||!visited.add(canonical))continue
+            try {
+                java.nio.file.Files.newDirectoryStream(folder.toPath()).use { children ->
+                    for(child in children){
+                        if(activeSearchId!=id||Thread.currentThread().isInterrupted)return JSONObject().put("ok",false).put("cancelled",true).toString()
+                        if(++examined>150000||results.length()>=500){limited=true;break}
+                        val file=child.toFile()
+                        if(java.nio.file.Files.isSymbolicLink(child)||(!includeHidden&&file.name.startsWith(".")))continue
+                        if(runCatching{PandoraPathPolicy.validateSegment(file.name)}.isFailure)continue
+                        val dir=file.isDirectory
+                        if(!file.canRead())continue
+                        if(normalized(file.name).contains(query))results.put(JSONObject().put("name",file.name)
+                            .put("type",if(dir)"folder" else fileType(file)).put("path",JSONArray(parts))
+                            .put("size",if(dir)0L else file.length()).put("modified",file.lastModified()))
+                        if(dir&&parts.size<63&&pending.size<12000)pending.add(file to (parts+file.name))
+                        else if(dir)limited=true
+                    }
+                }
+            }catch(_:java.io.IOException){}catch(_:SecurityException){}
+            if(examined>=150000||results.length()>=500){limited=true;break@scan}
+        }
+        return JSONObject().put("ok",true).put("items",results).put("truncated",limited).toString()
+    }
     private val archiveReader = Executors.newSingleThreadExecutor()
     private val archiveThumbWorker = Executors.newSingleThreadExecutor()
     private val pathLocks = PandoraFileTasks.locks
@@ -168,6 +222,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         // Process-owned file tasks are independent of this WebView.
         workers.shutdownNow()
         directoryReader.shutdownNow()
+        activeSearchId=""
+        searchWorker.shutdownNow()
         archiveReader.shutdownNow()
         archiveThumbWorker.shutdownNow()
         mediaWorker.shutdownNow()
@@ -389,6 +445,15 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     @JavascriptInterface
     fun submit(id: String, command: String, requestJson: String) {
         if (!id.matches(Regex("[a-zA-Z0-9_-]{1,40}"))) return
+        if(command=="fileSearch"){
+            activeSearchId=id
+            searchWorker.execute {
+                val answer=try{searchFiles(id,JSONObject(requestJson))}catch(e:Exception){failureJson(e)}
+                    catch(_:OutOfMemoryError){failureJson(IllegalStateException("Memória insuficiente para pesquisa."))}
+                activity.runOnUiThread{responder?.invoke(id,answer)}
+            }
+            return
+        }
         val heavy=command in setOf("transfer","trash","archiveCreate","archiveExtract","archiveExtractSelection","archiveEdit","archiveVerify","eraseBatch","moduleConvert","moduleExtract","restore","erase","restoreBatch","trashEraseBatch")
         if(heavy){
             val request=try{JSONObject(requestJson)}catch(e:Exception){
