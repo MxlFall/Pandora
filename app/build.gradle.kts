@@ -23,8 +23,8 @@ android {
         applicationId = "com.mxlfall.pandora"
         minSdk = 29
         targetSdk = 35
-        versionCode = 67
-        versionName = "0.27"
+        versionCode = 68
+        versionName = "0.28"
     }
 
     buildTypes {
