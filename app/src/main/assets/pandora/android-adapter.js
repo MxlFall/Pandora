@@ -1668,7 +1668,12 @@
     {id:'mz-png',from:'PNG_',to:'PNG',ext:['png_'],note:'RPG Maker MZ · imagem original'},
     {id:'jpg-png',from:'JPG / JPEG',to:'PNG',ext:['jpg','jpeg'],note:'Imagem sem perdas adicionais'},
     {id:'png-jpg',from:'PNG',to:'JPG',ext:['png'],note:'Fundo branco em áreas transparentes'},
-    {id:'webp-png',from:'WebP',to:'PNG',ext:['webp'],note:'Primeiro quadro se animado'}
+    {id:'webp-png',from:'WebP',to:'PNG',ext:['webp'],note:'Primeiro quadro se animado'},
+    {id:'webp-jpg',from:'WebP',to:'JPG',ext:['webp'],note:'Primeiro quadro · fundo branco'},
+    {id:'bmp-png',from:'BMP',to:'PNG',ext:['bmp'],note:'Imagem estática'},
+    {id:'gif-png',from:'GIF',to:'PNG',ext:['gif'],note:'Somente primeiro quadro'},
+    {id:'pdf-png',from:'PDF',to:'PNG',ext:['pdf'],note:'Todas as páginas · pasta própria · até 500 páginas'},
+    {id:'pdf-jpg',from:'PDF',to:'JPG',ext:['pdf'],note:'Todas as páginas · pasta própria · até 500 páginas'}
   ];
   let videoHistory={},videoHistoryRevision=0,videoPlaylists=[];
   const playlistKey='pandora.video.playlists.v1';
@@ -1913,6 +1918,7 @@
     html+='<div class="module-summary">'+rows.length+' arquivo(s)'+(moduleState==='loading'?' · Atualizando…':'')+'</div>';
     if(!rows.length)return html+'<p class="empty-message">'+(moduleState==='loading'?'Buscando arquivos desta categoria…':'Nenhum arquivo encontrado nesta categoria.')+'</p></div>';
     if(t.title==='Música'||isMediaModule(t)&&mode==='Playlists')html+='<button class="module-primary" data-module-play>'+iconLabel('play','Reproduzir fila')+'</button>';
+    if(t.title==='Conversor'&&t.conversion)html+='<button class="module-primary" data-convert-batch>'+iconLabel('check','Converter em lote')+'</button><button class="module-back" data-convert-output>'+iconLabel('folder','Abrir pasta de resultados')+'</button>';
     const visible=rows.slice(0,t.moduleLimit||80);
     html+=t.title==='Biblioteca'&&t.moduleView==='grid'?moduleBooks(visible,t):'<div class="'+(t.moduleView==='grid'?'module-grid':'')+'">'+visible.map(r=>moduleRow(r,t)).join('')+'</div>';
     if(rows.length>visible.length)html+=moduleLoadButton();
@@ -1944,11 +1950,20 @@
     if(!r)return;moduleDialogRow=r;
     modal('Opções','<p>'+esc(r.name)+'</p><div class="module-dialog-actions"><button class="action" data-module-locate="'+r.id+'">'+icon('folder')+' Localizar na pasta</button><button class="action secondary" data-module-favorite="'+r.id+'">'+icon('star')+' Adicionar aos favoritos</button><button class="action secondary" data-module-hide="'+r.id+'">'+icon('eye')+' Esconder deste módulo</button><button class="action secondary" data-module-external="'+r.id+'">'+icon('open')+' Abrir com</button>'+(['video','audio'].includes(r.kind)?'<button class="action secondary" data-video-playlist-add>'+iconLabel('playlist','Adicionar à playlist')+'</button>'+(moduleMode(current())==='Playlists'&&current().moduleGroup?'<button class="action secondary" data-video-playlist-remove>'+iconLabel('trash','Remover da playlist')+'</button>':''):'')+'</div>');
   }
+  function conversionBatch(t){
+    const c=conversions.find(x=>x.id===t.conversion),rows=moduleVisible(t).slice(0,100);
+    if(!c||!rows.length)return;
+    modal('Converter em lote','<p class="note">'+esc(c.from+' → '+c.to)+' · Selecione até 100 arquivos. Use a pesquisa para reduzir a lista. O original será mantido.</p><label class="delete-check"><input type="checkbox" data-convert-all> Marcar todos desta lista</label><div class="archive-conflict-list">'+rows.map((r,i)=>'<label class="extension-choice"><input type="checkbox" data-convert-index="'+i+'"><span>'+esc(r.name)+'<small> · '+esc(r.folder.join('/'))+'</small></span></label>').join('')+'</div><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-convert-start>Converter selecionados</button></div>');
+    const body=$('modalBody');body.querySelector('[data-convert-all]').addEventListener('change',e=>body.querySelectorAll('[data-convert-index]').forEach(x=>x.checked=e.target.checked));
+    body.querySelector('[data-convert-start]').addEventListener('click',()=>{const paths=[...body.querySelectorAll('[data-convert-index]:checked')].map(x=>rows[Number(x.dataset.convertIndex)].path);if(!paths.length){toast('Selecione os arquivos.');return}if(perform('moduleConvert',{paths,conversion:c.id},r=>{toast(r.message);render()}))closeModal()});
+  }
   function moduleHandle(e){
     const t=current();if(t.kind!=='module')return;
-    const button=e.target.closest('[data-module-mode],[data-module-group],[data-module-back],[data-module-refresh],[data-module-sort],[data-module-hidden],[data-module-clear],[data-module-conversion],[data-module-open],[data-module-more],[data-module-load],[data-module-play],[data-module-app],[data-module-appinfo],[data-module-metadata],[data-module-view],[data-video-playlist-new],[data-video-playlist-delete],[data-video-clear-history]');
+    const button=e.target.closest('[data-convert-batch],[data-convert-output],[data-module-mode],[data-module-group],[data-module-back],[data-module-refresh],[data-module-sort],[data-module-hidden],[data-module-clear],[data-module-conversion],[data-module-open],[data-module-more],[data-module-load],[data-module-play],[data-module-app],[data-module-appinfo],[data-module-metadata],[data-module-view],[data-video-playlist-new],[data-video-playlist-delete],[data-video-clear-history]');
     if(!button)return;e.preventDefault();e.stopImmediatePropagation();
     const d=button.dataset;
+    if(d.convertBatch!==undefined){conversionBatch(t);return}
+    if(d.convertOutput!==undefined){makeTab('Cópia de Conversão',['Armazenamento interno','Documents','Pandora','Cópia de Conversão']);return}
     if(d.videoClearHistory!==undefined){modal('Limpar histórico','<p>Limpar o histórico de vídeos? Arquivos e posições salvas não serão apagados.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-video-confirm-clear-history>Limpar</button></div>');return}
     if(d.videoPlaylistNew!==undefined){modal('Nova playlist','<input id="videoPlaylistName" maxlength="80" placeholder="Nome da playlist"><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-video-playlist-create>Criar</button></div>');return}
     if(d.videoPlaylistDelete!==undefined){modal('Excluir playlist','<p>Excluir apenas a playlist? Os arquivos serão mantidos.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-video-playlist-confirm-delete>Excluir</button></div>');return}

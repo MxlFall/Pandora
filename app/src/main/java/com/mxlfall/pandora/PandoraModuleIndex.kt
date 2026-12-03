@@ -113,14 +113,14 @@ internal object PandoraModuleIndex {
             if(models.any{it.type=="video"})kinds.add("video")
             if(models.any{it.type=="archive"}||actualExt in setOf("zip","rar","7z","tar","gz","bz2","xz","zst","tgz","tbz2","txz","cbz","cbr"))kinds.add("archive")
             if(models.any{it.type=="app"})kinds.add("app")
-            if(actualExt in setOf("rpgmvp","png_","jpg","jpeg","png","webp"))kinds.add("convert")
+            if(PandoraModuleConversion.conversions.values.any{actualExt in it}&&parts.take(3)!=listOf("Documents","Pandora","Cópia de Conversão"))kinds.add("convert")
             for(kind in kinds){
                 if(total>=MAX_ITEMS){truncated=true;break}
                 val count=counts[kind]?:0
                 if(count>=MAX_PER_KIND){truncated=true;continue}
-                val type=when(kind){"book"->"doc";"convert"->"image";else->kind}
+                val type=when(kind){"book"->"doc";"convert"->if(actualExt=="pdf")"doc"else "image";else->kind}
                 val row=JSONObject().put("path",full).put("kind",kind).put("type",type)
-                    .put("name",file.name).put("ext",if(kind=="archive"&&actualExt=="zip")"zip"else ext)
+                    .put("name",file.name).put("ext",if(kind=="convert"||kind=="archive"&&actualExt=="zip")actualExt else ext)
                     .put("size",file.length()).put("modified",file.lastModified())
                 if(kind=="audio")row.put("title",tag.title).put("artist",tag.artist).put("album",tag.album).put("genre",tag.genre)
                     .put("music",tag.music||parts.firstOrNull().equals("Music",true)).put("duration",tag.duration).put("year",tag.year)

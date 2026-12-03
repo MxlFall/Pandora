@@ -785,6 +785,13 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     private fun prepareModuleFolder(name:String):File=moduleFolder(name).also{
         require(it.isDirectory||it.mkdirs()){"Não foi possível preparar Documents/Pandora/"+name}
     }
+    private fun conversionInputs(request:JSONObject):List<File>{
+        val paths=request.optJSONArray("paths")?:JSONArray().put(request.getJSONArray("path"))
+        require(paths.length() in 1..100){"Selecione até 100 arquivos por conversão."}
+        val files=(0 until paths.length()).map{resolve(paths.getJSONArray(it))}
+        require(files.map{it.canonicalPath}.distinct().size==files.size){"Seleção contém arquivos repetidos."}
+        return files
+    }
     private fun mutationPaths(command:String,request:JSONObject):List<String>{
         fun folder(key:String)=resolve(request.getJSONArray(key))
         fun names()=selected(request).map{it.canonicalPath}
@@ -826,7 +833,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val ext=PandoraArchiveWriter.extension(request.optString("format","ZIP"))
                 inputs.map{it.canonicalPath}+(if(request.optBoolean("individual",false))inputs.map{File(destination,checkName(it.name+ext)).canonicalPath}else listOf(File(destination,checkName(request.getString("name"))).canonicalPath))
             }
-            "moduleConvert"->listOf(resolve(request.getJSONArray("path")).canonicalPath,moduleFolder("Cópia de Conversão").canonicalPath)
+            "moduleConvert"->conversionInputs(request).map{it.canonicalPath}+moduleFolder("Cópia de Conversão").canonicalPath
             "moduleExtract"->{
                 val source=resolve(request.getJSONArray("path"))
                 listOf(source.canonicalPath,File(moduleFolder("Compactados"),source.nameWithoutExtension).canonicalPath)
@@ -860,6 +867,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val count=selected(request).size
                 pathLocks.withAccess(paths.take(count),paths.drop(count)){executeAction(command,request)}
             }
+            command=="moduleConvert" -> pathLocks.withAccess(paths.dropLast(1),paths.takeLast(1)){executeAction(command,request)}
             command in setOf("archiveVerify","folderCounts") -> pathLocks.withReadPaths(paths){executeAction(command,request)}
             command=="archiveEdit" -> if(request.optString("operation") in setOf("moveZip","moveLocal"))pathLocks.withPaths(paths){executeAction(command,request)}else pathLocks.withAccess(paths.drop(1),paths.take(1)){executeAction(command,request)}
             command=="archiveExtractSelection" -> if(request.optBoolean("move",false))pathLocks.withPaths(paths){executeAction(command,request)}else pathLocks.withAccess(paths.take(1),paths.drop(1)){executeAction(command,request)}
@@ -920,11 +928,26 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 JSONObject().put("ok",true).put("items",result).toString()
             }
             "moduleConvert"->{
-                val file=resolve(request.getJSONArray("path"))
-                PandoraOperation.total(1)
-                val target=PandoraModuleConversion.convert(file,prepareModuleFolder("Cópia de Conversão"),request.getString("conversion")){viewerRpg(it)}
-                PandoraOperation.next()
-                success("Convertido: "+target.name+" · Documents/Pandora/Cópia de Conversão")
+                val inputs=conversionInputs(request)
+                val kind=request.getString("conversion")
+                require(kind in PandoraModuleConversion.conversions){"Conversão indisponível."}
+                val output=prepareModuleFolder("Cópia de Conversão")
+                val cap=PandoraMediaBudget.imagePixels(memoryInfo.memoryClass,memoryInfo.isLowRamDevice).toLong()
+                val errors=mutableListOf<String>();val outputs=mutableListOf<String>()
+                PandoraOperation.total(inputs.size)
+                for(file in inputs){
+                    if(PandoraOperation.current.get()?.cancelled==true)break
+                    try{
+                        val target=PandoraModuleConversion.convert(file,output,kind,cap){viewerRpg(it)}
+                        outputs.add(target.name)
+                    }catch(e:Exception){errors.add(file.name+": "+PandoraStorageErrors.describe(e))}
+                    catch(_:OutOfMemoryError){errors.add(file.name+": Memória insuficiente para converter.");break}
+                    finally{PandoraOperation.next()}
+                }
+                if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; resultados já concluídos foram mantidos.")
+                if(outputs.size<inputs.size&&errors.isEmpty())errors.add("Conversão incompleta.")
+                JSONObject().put("ok",errors.isEmpty()).put("completed",outputs.size).put("outputs",JSONArray(outputs))
+                    .put("errors",JSONArray(errors)).put("message",outputs.size.toString()+"/"+inputs.size+" convertido(s) · Documents/Pandora/Cópia de Conversão"+if(errors.isEmpty())""else " · "+errors.size+" falha(s)").toString()
             }
             "moduleExtract"->{
                 val source=resolve(request.getJSONArray("path"))

@@ -1,0 +1,6 @@
+# Pandora 0.26 — Conversor
+Base assinada 0.25 (47044188441); versionCode 66.
+- Conversão em lote de até 100 arquivos por tarefa com seleção individual, marcar todos e progresso por arquivo. Relatório de concluídos/falhas; originais preservados. Saída Documents/Pandora/Cópia de Conversão; resultados não voltam a ser indexados no Conversor. Atalho para pasta de saída quando houver arquivos na categoria.
+- PDF para PNG/JPG: todas as páginas (até 500 por PDF), renderização até 150 DPI limitada a 4 MP e 4096 px, fundo branco, nomes pagina_001 etc., pasta temporária publicada apenas ao concluir o documento. PDFs protegidos/incompatíveis podem falhar. Sem OCR, seleção de páginas ou DPI configurável.
+- WebP→JPG, BMP→PNG, GIF→PNG (primeiro quadro). Mantém conversões existentes; imagens comuns até 6 MP em aparelho limitado ou 12 MP nos demais; JPEG qualidade 95 e fundo branco. Não preserva metadados EXIF nem animações. RPG Maker preserva bytes restaurados quando compatível. Verifica dimensões da saída nas conversões rasterizadas, grava temporários e não sobrescreve resultados.
+- Trava compartilhada na leitura dos originais e exclusiva na pasta de saída; uma conversão por vez para essa pasta. Sem nova dependência. Testes de dimensões e formatos adicionados. Sem teste físico ou benchmark.
