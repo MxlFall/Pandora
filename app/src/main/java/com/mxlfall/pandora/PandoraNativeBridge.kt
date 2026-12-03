@@ -217,6 +217,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     // Large gallery indexing must never block real file operations or opening.
     private val mediaWorker = Executors.newSingleThreadExecutor()
     private val catalogueWorker=Executors.newSingleThreadExecutor()
+    private val packageWorker=Executors.newSingleThreadExecutor()
     private val analysisWorker=Executors.newSingleThreadExecutor()
     @Volatile private var analysisId=""
     @JavascriptInterface fun cancelStorageAnalysis(){analysisId=""}
@@ -290,6 +291,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         archiveThumbWorker.shutdownNow()
         mediaWorker.shutdownNow()
         catalogueWorker.shutdownNow()
+        packageWorker.shutdownNow()
         analysisId="";analysisWorker.shutdownNow()
         mediaFiles.clear()
         rpgSessionKeys.clear()
@@ -538,7 +540,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             return
         }
-        val heavy=command in setOf("transfer","trash","archiveCreate","archiveExtract","archiveExtractSelection","archiveEdit","archiveVerify","eraseBatch","moduleConvert","moduleExtract","restore","erase","restoreBatch","trashEraseBatch")
+        val heavy=command in setOf("moduleAppBackup","transfer","trash","archiveCreate","archiveExtract","archiveExtractSelection","archiveEdit","archiveVerify","eraseBatch","moduleConvert","moduleExtract","restore","erase","restoreBatch","trashEraseBatch")
         if(heavy){
             val request=try{JSONObject(requestJson)}catch(e:Exception){
                 activity.runOnUiThread{responder?.invoke(id,failureJson(e))};return
@@ -566,6 +568,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             return
         }
         val queue=when{
+            command in setOf("packageInstall","moduleAppDetails")->packageWorker
             command in setOf("mediaIndex","mediaIndexFull","mediaIndexProgressive")->mediaWorker
             command=="moduleIndex"||command=="moduleMetadata"->catalogueWorker
             command in setOf("directoryList","folderCounts")->directoryReader
@@ -1056,6 +1059,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val ext=PandoraArchiveWriter.extension(request.optString("format","ZIP"))
                 inputs.map{it.canonicalPath}+(if(request.optBoolean("individual",false))inputs.map{File(destination,checkName(it.name+ext)).canonicalPath}else listOf(File(destination,checkName(request.getString("name"))).canonicalPath))
             }
+            "moduleAppBackup"->listOf(moduleFolder("Backup de Aplicativos").canonicalPath)
+            "packageInstall"->listOf(resolve(request.getJSONArray("path")).canonicalPath)
             "moduleConvert"->conversionInputs(request).map{it.canonicalPath}+moduleFolder("Cópia de Conversão").canonicalPath
             "moduleExtract"->{
                 val source=resolve(request.getJSONArray("path"))
@@ -1091,7 +1096,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 pathLocks.withAccess(paths.take(count),paths.drop(count)){executeAction(command,request)}
             }
             command=="moduleConvert" -> pathLocks.withAccess(paths.dropLast(1),paths.takeLast(1)){executeAction(command,request)}
-            command in setOf("archiveVerify","folderCounts") -> pathLocks.withReadPaths(paths){executeAction(command,request)}
+            command in setOf("archiveVerify","folderCounts","packageInstall") -> pathLocks.withReadPaths(paths){executeAction(command,request)}
             command=="archiveEdit" -> if(request.optString("operation") in setOf("moveZip","moveLocal"))pathLocks.withPaths(paths){executeAction(command,request)}else pathLocks.withAccess(paths.drop(1),paths.take(1)){executeAction(command,request)}
             command=="archiveExtractSelection" -> if(request.optBoolean("move",false))pathLocks.withPaths(paths){executeAction(command,request)}else pathLocks.withAccess(paths.take(1),paths.drop(1)){executeAction(command,request)}
             else -> pathLocks.withPaths(paths){executeAction(command,request)}
@@ -1185,6 +1190,19 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     result.put("message",result.optString("message")+if(removed)" Original enviado à Lixeira."else " Original mantido ou parcialmente removido; confira a Lixeira.")
                 }
                 result.toString()
+            }
+            "moduleAppDetails"->PandoraAppPackages.details(activity,request.getString("package")).toString()
+            "moduleAppBackup"->{
+                val file=PandoraAppPackages.backup(activity,request.getString("package"),prepareModuleFolder("Backup de Aplicativos"))
+                success("Backup salvo em Documents/Pandora/Backup de Aplicativos/"+file.name)
+            }
+            "packageInstall"->{
+                val file=resolve(request.getJSONArray("path"))
+                require(file.isFile&&file.canRead()&&file.extension.lowercase() in setOf("xapk","apks")){"Pacote indisponível."}
+                if(!activity.packageManager.canRequestPackageInstalls()){
+                    activity.runOnUiThread{runCatching{activity.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.packageName)))}}
+                    JSONObject().put("ok",false).put("message","Autorize a instalação desta fonte no Android e tente novamente.").toString()
+                }else success(PandoraAppPackages.installBundle(activity,file))
             }
             "moduleApps"->{
                 val pm=activity.packageManager
@@ -1365,7 +1383,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val source=archiveFile(path)
                 checkArchiveRevision(source,request.optString("revision",""))
                 val entry=request.getString("entry")
-                require(entry.substringAfterLast('.').lowercase() in setOf("zip","rar","tar","gz","tgz","7z")){"Selecione um compactado interno."}
+                require(entry.substringAfterLast('.').lowercase() in setOf("zip","rar","tar","gz","tgz","7z","bz2","tbz2","xz","txz")){"Selecione um compactado interno."}
                 require(nestedZips.size<24){"Limite de ZIPs internos nesta sessão. Reinicie o aplicativo para liberar."}
                 val file=PandoraArchiveAccess.materialize(activity.cacheDir,source,entry)
                 // Verify the central directory before exposing the handle.
