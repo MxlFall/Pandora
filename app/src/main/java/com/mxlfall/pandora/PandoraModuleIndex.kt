@@ -127,7 +127,7 @@ internal object PandoraModuleIndex {
                     row.put("bookClass",when{ext=="pdf"->"pdf";ext=="docx"->"docx";ext=="txt"->"text";models.any{it.viewer=="comic"}->"comic";else->"ebook"})
                     if(ext in setOf("pdf","cbz"))row.put("thumb",thumbnail(file,file.lastModified(),file.length()))
                 }
-                if(kind=="app"&&ext=="apk")row.put("thumb",thumbnail(file,file.lastModified(),file.length()))
+                if(kind=="app"&&ext in setOf("apk","xapk"))row.put("thumb",thumbnail(file,file.lastModified(),file.length()))
                 publish(row);counts[kind]=count+1;total++
             }
         }
