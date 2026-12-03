@@ -2317,6 +2317,88 @@
   };
   const managerCommand=command;
   command=function(action){if(action==='manager:windows'){windowsDialog();return}if(action==='manager:clipboard'){clipboardDialog();return}return managerCommand(action)};
+  // Storage analysis: read-only results, explicit navigation; never auto-delete duplicates.
+  let storageScan=null,storageOptions={root:'',mode:'summary',min:100};
+  const storageModes=[['summary','Analisar armazenamento'],['large','Arquivos grandes'],['duplicates','Arquivos duplicados'],['empty','Pastas vazias']];
+  function stopStorageScan(){
+    if(storageScan){callbacks.delete(storageScan.id);storageScan=null;try{android.cancelStorageAnalysis()}catch(_){}}
+  }
+  function storageAnalysisDialog(){
+    stopStorageScan();
+    const o=storageOptions;
+    modal('Analisador de armazenamento','<div class="advanced-search-form"><label>Armazenamento</label><select id="storageScope"><option value="">Todos</option>'+[...rootNames].map(r=>'<option value="'+esc(r)+'">'+esc(r)+'</option>').join('')+'</select><label>Ferramenta</label><select id="storageMode">'+storageModes.map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')+'</select><label id="storageMinLabel">Tamanho mínimo (MiB)</label><input id="storageMin" type="number" min="0" max="1048576" step="1" value="'+o.min+'"><p class="note">A análise é somente leitura. Pastas restritas e caches são ignorados. Duplicados são comparados pelo conteúdo (SHA-256), não pelo nome.</p><button class="action" data-storage-start>Iniciar análise</button></div>');
+    $('storageScope').value=o.root;$('storageMode').value=o.mode;
+    function sync(){const visible=['large','duplicates'].includes($('storageMode').value);$('storageMin').hidden=!visible;$('storageMinLabel').hidden=!visible}
+    $('storageMode').addEventListener('change',()=>{if($('storageMode').value==='duplicates')$('storageMin').value=0;else if($('storageMode').value==='large')$('storageMin').value=100;sync()});sync();
+    $('modalBody').querySelector('[data-storage-start]').addEventListener('click',()=>{
+      const mode=$('storageMode').value,min=Number($('storageMin').value||0);
+      if(!Number.isFinite(min)||min<0||min>1048576){toast('Tamanho inválido.');return}
+      storageOptions={root:$('storageScope').value,mode,min};
+      runStorageAnalysis();
+    });
+  }
+  function runStorageAnalysis(){
+    stopStorageScan();const o={...storageOptions},id=sessionPrefix+(++counter);
+    const scan={id};storageScan=scan;
+    modal('Analisador de armazenamento','<p class="note" data-storage-wait>Verificando os arquivos acessíveis…</p><button class="action secondary" data-storage-cancel>Cancelar</button>');
+    $('modalBody').querySelector('[data-storage-cancel]').addEventListener('click',()=>{stopStorageScan();storageAnalysisDialog()});
+    callbacks.set(id,r=>{
+      if(storageScan!==scan)return;storageScan=null;
+      if(!$('modalBody').querySelector('[data-storage-wait]')||$('modal').classList.contains('hidden'))return;
+      if(!r.ok){modal('Analisador de armazenamento','<p class="note">'+esc(r.message||'Análise cancelada ou indisponível.')+'</p><button class="action" data-storage-again>Voltar</button>');$('modalBody').querySelector('[data-storage-again]').onclick=storageAnalysisDialog;return}
+      showStorageAnalysis(o,r);
+    });
+    try{android.submit(id,'storageAnalysis',JSON.stringify({root:o.root,mode:o.mode,minBytes:['large','duplicates'].includes(o.mode)?Math.round(o.min*1048576):0}))}
+    catch(_){stopStorageScan();storageAnalysisDialog();toast('Não foi possível iniciar a análise.')}
+  }
+  function showStorageAnalysis(o,r){
+    const locations=[];
+    const row=item=>{
+      const path=item.path;if(!Array.isArray(path)||path.length<2)return '';
+      const i=locations.push(path)-1;
+      return '<div class="storage-analysis-row"><div><strong>'+esc(path.at(-1))+'</strong><small>'+esc(displayPath(path.slice(0,-1)))+'</small></div><span>'+esc(compactBytes(item.size||0))+'</span><button data-storage-locate="'+i+'" aria-label="Localizar">'+icon('folder')+'</button></div>';
+    };
+    const labels={image:'Imagens',video:'Vídeos',audio:'Áudios',doc:'Documentos',app:'Aplicativos',archive:'Compactados',file:'Outros',text:'Textos'};
+    let body='<p class="note">'+Number(r.files||0).toLocaleString('pt-BR')+' arquivo(s) · '+Number(r.directories||0).toLocaleString('pt-BR')+' pasta(s) · '+esc(compactBytes(r.bytes||0))+' analisados.</p>';
+    if(r.limited||r.inaccessible)body+='<p class="module-note">Resultado parcial: limites de análise ou pastas inacessíveis. Não representa todo o armazenamento.</p>';
+    if(o.mode==='summary')body+=(r.categories||[]).map(c=>'<div class="storage-category"><div><strong>'+esc(labels[c.type]||c.type)+'</strong><span>'+esc(compactBytes(c.bytes))+' · '+c.count+'</span></div><progress max="100" value="'+(r.bytes?100*c.bytes/r.bytes:0)+'"></progress></div>').join('');
+    else if(o.mode==='duplicates')body+='<p class="note">Somente grupos com conteúdo verificado. Confira os arquivos antes de qualquer exclusão. Arquivos vazios não são comparados.</p>'+((r.groups||[]).length?r.groups.map((g,i)=>'<section class="storage-duplicate-group"><strong>Grupo '+(i+1)+' · '+esc(compactBytes(g.size))+' por arquivo</strong>'+g.items.map(row).join('')+'</section>').join(''):'<p class="note">Nenhum grupo confirmado nesta análise.</p>');
+    else body+=(r.items||[]).length?r.items.map(row).join(''):'<p class="note">Nenhum item encontrado nesta análise.</p>';
+    modal(storageModes.find(x=>x[0]===o.mode)[1],'<div class="storage-analysis-results">'+body+'</div><div class="dialog-actions"><button class="action secondary" data-storage-again>Nova análise</button><button class="action" data-modal-action="close">Fechar</button></div>');
+    $('modalBody').querySelector('[data-storage-again]').onclick=storageAnalysisDialog;
+    $('modalBody').querySelectorAll('[data-storage-locate]').forEach(b=>b.onclick=()=>{
+      const path=locations[Number(b.dataset.storageLocate)];if(!path)return;
+      closeModal();const folder=path.slice(0,-1);makeTab(folder.at(-1),folder);selectionMode=true;current().selected.add(path.at(-1));render();
+    });
+  }
+  const analysisCloseModal=closeModal;
+  closeModal=function(){stopStorageScan();return analysisCloseModal()};
+  const analysisCommand=command;
+  command=function(action){if(action==='storage:analysis'){storageAnalysisDialog();return}return analysisCommand(action)};
+  const analysisMenu=mainMenu;
+  mainMenu=function(){analysisMenu();if(!selectionMode)$('menu').insertAdjacentHTML('beforeend','<button class="submenu-row" data-menu="storage:analysis">'+iconLabel('storage','Analisador de armazenamento')+'</button>')};
+  // Optional retention, only for the app-owned trash. Disabled by default.
+  function retentionDays(){try{return Number(android.trashRetentionDays())||0}catch(_){return 0}}
+  let retentionPending=false;
+  function runTrashRetention(){
+    if(document.hidden||retentionPending||!retentionDays())return;
+    const id=sessionPrefix+(++counter);retentionPending=true;
+    callbacks.set(id,r=>{retentionPending=false;if(r.completed){invalidateDirectories();render();toast(r.message)}else if(!r.ok)toast(r.message||'Não foi possível limpar a lixeira.')});
+    try{android.submit(id,'trashRetention','{}')}catch(_){callbacks.delete(id);retentionPending=false}
+  }
+  const retentionSettings=window.PandoraStorageSettings;
+  window.PandoraStorageSettings=()=>retentionSettings()+settingsGroupStart('trash-retention','trash','Limpeza automática da Lixeira')+'<div class="theme-font-choices">'+[0,7,30,90].map(d=>'<button data-trash-retention="'+d+'" aria-pressed="'+(retentionDays()===d)+'">'+(d?d+' dias':'Desativada')+'</button>').join('')+'</div><p class="note">Ao abrir o Pandora, verifica até uma vez ao dia os itens antigos da Lixeira. A exclusão é definitiva e não pode ser desfeita. Desativada por padrão.</p></div></details>';
+  $('pages').addEventListener('click',e=>{
+    const button=e.target.closest('[data-trash-retention]');if(!button)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    const days=Number(button.dataset.trashRetention);if(![0,7,30,90].includes(days))return;
+    const save=()=>{try{if(android.setTrashRetentionDays(days)){render();toast(days?'Limpeza automática ativada.':'Limpeza automática desativada.');if(days)runTrashRetention()}else toast('Não foi possível salvar.')}catch(_){toast('Não foi possível salvar.')}};
+    if(!days){save();return}
+    modal('Limpeza automática da Lixeira','<p class="note">Excluir definitivamente itens da Lixeira com '+days+' dias ou mais? Isso também se aplica aos itens já existentes. Não será possível restaurá-los.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-retention-confirm>Ativar</button></div>');
+    $('modalBody').querySelector('[data-retention-confirm]').onclick=()=>{closeModal();save()};
+  },true);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)runTrashRetention()});
+  setTimeout(runTrashRetention,1200);
   // Background session mini-player: only visible while service owns a video.
   const videoMini=document.createElement('div');videoMini.className='background-video-mini hidden';videoMini.setAttribute('aria-label','Vídeo em segundo plano');$('normalBottom').before(videoMini);
   let miniSignature='',miniKind='video';
