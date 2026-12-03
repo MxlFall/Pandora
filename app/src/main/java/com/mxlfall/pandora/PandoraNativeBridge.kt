@@ -217,6 +217,22 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     // Large gallery indexing must never block real file operations or opening.
     private val mediaWorker = Executors.newSingleThreadExecutor()
     private val catalogueWorker=Executors.newSingleThreadExecutor()
+    private class GallerySnapshot(val id:String){
+        private val rows=ArrayList<JSONArray>()
+        @Synchronized fun add(row:JSONArray){rows.add(row)}
+        @Synchronized fun page(offset:Int):String{
+            val start=offset.coerceIn(0,rows.size)
+            val end=minOf(start+200,rows.size)
+            val items=JSONArray()
+            for(i in start until end)items.put(rows[i])
+            return JSONObject().put("ok",true).put("items",items).put("next",end).put("available",rows.size).toString()
+        }
+    }
+    @Volatile private var gallerySnapshot:GallerySnapshot?=null
+    @JavascriptInterface fun galleryIndexPage(scanId:String,offset:Int):String{
+        val snapshot=gallerySnapshot
+        return if(snapshot?.id==scanId)snapshot.page(offset)else JSONObject().put("ok",false).put("pending",true).toString()
+    }
     @Volatile private var moduleSnapshot:PandoraModuleSnapshot?=null
     @JavascriptInterface
     fun moduleIndexPage(scanId:String,offset:Int):String{
@@ -495,7 +511,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             return
         }
         val queue=when{
-            command=="mediaIndex"||command=="mediaIndexFull"->mediaWorker
+            command in setOf("mediaIndex","mediaIndexFull","mediaIndexProgressive")->mediaWorker
             command=="moduleIndex"||command=="moduleMetadata"->catalogueWorker
             command in setOf("directoryList","folderCounts")->directoryReader
             command=="archiveThumbnails"->archiveThumbWorker
@@ -1137,6 +1153,13 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     else Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+pkg))
                 activity.runOnUiThread{runCatching{activity.startActivity(intent)}.onFailure{Toast.makeText(activity,"Não foi possível abrir.",Toast.LENGTH_SHORT).show()}}
                 success("Abrindo aplicativo.")
+            }
+            "mediaIndexProgressive" -> {
+                val scanId=request.getString("scanId")
+                require(scanId.matches(Regex("[a-zA-Z0-9_-]{1,40}"))){"Identificador inválido."}
+                val snapshot=GallerySnapshot(scanId)
+                gallerySnapshot=snapshot
+                PandoraMediaIndex.progressive(activity,rootFiles,::registerThumbnail,snapshot::add)
             }
             "mediaIndex" -> PandoraMediaIndex.preview(activity, rootFiles, ::registerThumbnail)
             "mediaIndexFull" -> PandoraMediaIndex.full(
