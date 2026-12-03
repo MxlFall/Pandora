@@ -24,6 +24,22 @@
   } catch (e) {}
   const rootNames = new Set(roots.map(r => r.name));
   DEMO_STORAGE.splice(0, DEMO_STORAGE.length, ...roots);
+  function refreshStorageIndicator(){
+    if(document.hidden)return;
+    try{
+      const result=asJson(android.roots());
+      if(!result.ok)return;
+      const fresh=result.roots.find(r=>r.name==='Armazenamento interno');
+      const known=DEMO_STORAGE.find(r=>r.name==='Armazenamento interno');
+      if(!fresh||!known)return;
+      const changed=known.free!==fresh.free||known.total!==fresh.total;
+      known.free=fresh.free;known.total=fresh.total;
+      if(changed){
+        if(current()?.kind==='home'&&!searchOpen)render();
+        else{const indicator=$('tabs').querySelector('.storage-remaining');if(indicator){const value=Number(known.total)>0?storageMetrics(known).percent+'%':'—';indicator.textContent=value;indicator.setAttribute('aria-label','Armazenamento interno: '+value+' livre')}}
+      }
+    }catch(_){}
+  }
 
   const dirCache = new Map();
   const metadataCache = new Map();
@@ -1654,7 +1670,7 @@
     if(action==='share')command('share');else operation(action);
   };
   window.pandoraAndroidRefresh = function(forceMedia=false) {
-    invalidateDirectories();
+    refreshStorageIndicator();invalidateDirectories();
     if(forceMedia){galleryCache.clear();galleryDirty=true;moduleDirty=true;if(current()?.kind==='gallery')requestMediaIndex(true);if(current()?.kind==='module')requestModuleIndex(true);render()}
     else if (current()?.kind==='gallery') requestMediaIndex(false);
     else render();
@@ -2152,7 +2168,7 @@
       const sub=t.conversion?conversions.find(c=>c.id===t.conversion)?.from+' → '+conversions.find(c=>c.id===t.conversion)?.to:t.moduleGroup!=null?String(t.moduleGroup).replaceAll('/',' / '):'';
       $('navLabel').innerHTML=esc(t.title)+(sub?'<small>'+esc(sub)+'</small>':'');
       const categories=$('pages').querySelector('[data-page="'+active+'"] .module-filters');
-      if(categories){categories.scrollLeft=t._moduleCategoryScroll||0;if(t._moduleLastMode!==moduleMode(t)){categories.querySelector('[aria-pressed="true"]')?.scrollIntoView({inline:'nearest',block:'nearest'});t._moduleLastMode=moduleMode(t)}}
+      if(categories){categories.scrollLeft=t._moduleCategoryScroll||0;if(t._moduleLastMode!==moduleMode(t)){const selected=categories.querySelector('[aria-pressed="true"]');if(selected){const a=selected.getBoundingClientRect(),b=categories.getBoundingClientRect();if(a.left<b.left)categories.scrollLeft-=b.left-a.left;else if(a.right>b.right)categories.scrollLeft+=a.right-b.right}t._moduleLastMode=moduleMode(t)}}
     }
     searchBox.querySelectorAll('.native-search-scope').forEach(b=>{b.hidden=!(t?.kind==='home'||t?.kind==='folder'&&isNativeFolder(t.path))});
     if(fileSearch&&!searchQuery(t))cancelNativeSearch();
@@ -2164,6 +2180,7 @@
     const t=current();
     if(searchOpen)return moduleParent();
     if(t?.kind==='module'&&(t.moduleGroup!=null||t.conversion)){t.moduleGroup=isMediaModule(t)&&moduleMode(t)==='Pastas'&&t.moduleGroup?.includes('/')?t.moduleGroup.split('/').slice(0,-1).join('/'):null;t.conversion=null;t.moduleSearch='';t.moduleLimit=80;render();return}
+    if(t?.kind==='module'){closeToHome(t);return}
     return moduleParent();
   };
   const moduleMainMenu=mainMenu;
@@ -2238,6 +2255,8 @@
   // Module and app indexes are initialized on first entry, not on startup.
   reconcileOperations();
   setInterval(reconcileOperations,1000);
+  setInterval(refreshStorageIndicator,15000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshStorageIndicator()});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconcileOperations()});
   // The initial HTML was rendered with demo roots by app.js. Immediately
   // replace it with actual device roots, before the user interacts.
