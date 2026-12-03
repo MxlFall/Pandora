@@ -1242,6 +1242,18 @@ function makeFileBatchNames(names,mode,base,start,prefix,extension){
  const stems=hasName?makeBatchNames(parts.map(p=>p.stem),mode,base,start,prefix):parts.map(p=>p.stem);
  return stems.map((stem,i)=>{const e=ext||parts[i].extension;return stem+(e?'.'+e:'')})
 }
+function advancedBatchNames(names,files,mode,value,replacement,extension){
+ if(!value.trim())throw Error(mode==='suffix'?'Informe o sufixo.':'Informe o trecho a localizar.');
+ const ext=extension.trim().replace(/^\./,'');
+ if(extension.trim()&&(!ext||!validItemName(ext)||/[.\s]/.test(ext)))throw Error('Informe uma extensão válida.');
+ return names.map(name=>{
+  const p=files?splitFileName(name):{stem:name,extension:''};
+  const stem=mode==='suffix'?p.stem+value:p.stem.split(value).join(replacement);
+  if(!stem.trim())throw Error('O nome não pode ficar vazio.');
+  const e=ext||p.extension;
+  return stem+(files&&e?'.'+e:'');
+ });
+}
 function renameDialog(){
  if(mixedSelection()){toast('Selecione apenas pastas ou apenas arquivos para renomear.');return}
  const t=current(),names=itemList(t).filter(x=>t.selected.has(x.name)).map(x=>x.name);
@@ -1253,7 +1265,7 @@ function renameDialog(){
  if(names.length===1){modal('Renomear','<div class="rename-form"><input id="renameSingle" maxlength="255" value="'+esc(names[0])+'" aria-label="Nome" autocomplete="off"><div class="rename-count" id="renameCount">'+names[0].length+' / 255</div><div class="rename-error hidden" id="renameError" role="alert"></div>'+actions+'</div>');return}
  if(!allFolders&&!allFiles){modal('Renomear','<div class="rename-form">'+names.map((n,i)=>'<label>'+esc(n)+'</label><input data-rename-index="'+i+'" maxlength="255" value="'+esc(n)+'">').join('')+'<div class="rename-error hidden" id="renameError" role="alert"></div>'+actions+'</div>');return}
  const extensionField=allFiles?'<div class="rename-extension"><label for="renameExtension">'+iconLabel('file','Renomear a extensão')+'</label><input id="renameExtension" maxlength="255" placeholder="Ex.: JPEG" autocomplete="off" spellcheck="false"><div class="rename-hint">Em branco, mantém as extensões originais. Alterar a extensão não converte o arquivo.</div></div>':'';
- modal('Renomear Fornada','<div class="rename-form"><label class="rename-option"><input type="radio" name="renameMode" value="number" checked><span>Novo nome + número</span></label><div id="renameNumberFields" class="rename-fields"><label for="renameBase">Nome:</label><input id="renameBase" maxlength="255" placeholder="Novo nome" autocomplete="off"><label for="renameStart">Número inicial:</label><input id="renameStart" inputmode="numeric" maxlength="255" value="1" placeholder="1, 01, 00, 001..." autocomplete="off"></div><label class="rename-option"><input type="radio" name="renameMode" value="prefix"><span>Prefixo + nome original</span></label><div id="renamePrefixFields" class="rename-fields"><label for="renamePrefix">Prefixo de entrada:</label><input id="renamePrefix" maxlength="255" placeholder="Prefixo" disabled autocomplete="off"></div>'+extensionField+'<div id="renamePreview" class="rename-preview hidden"></div><div class="rename-error hidden" id="renameError" role="alert"></div>'+actions+'</div>');
+ modal('Renomear Fornada','<div class="rename-form"><label class="rename-option"><input type="radio" name="renameMode" value="number" checked><span>Novo nome + número</span></label><div id="renameNumberFields" class="rename-fields"><label for="renameBase">Nome:</label><input id="renameBase" maxlength="255" placeholder="Novo nome" autocomplete="off"><label for="renameStart">Número inicial:</label><input id="renameStart" inputmode="numeric" maxlength="255" value="1" placeholder="1, 01, 00, 001..." autocomplete="off"></div><label class="rename-option"><input type="radio" name="renameMode" value="prefix"><span>Prefixo + nome original</span></label><div id="renamePrefixFields" class="rename-fields"><label for="renamePrefix">Prefixo de entrada:</label><input id="renamePrefix" maxlength="255" placeholder="Prefixo" disabled autocomplete="off"></div><label class="rename-option"><input type="radio" name="renameMode" value="suffix"><span>Nome original + sufixo</span></label><div id="renameSuffixFields" class="rename-fields"><label for="renameSuffix">Sufixo:</label><input id="renameSuffix" maxlength="255" disabled autocomplete="off"></div><label class="rename-option"><input type="radio" name="renameMode" value="replace"><span>Localizar e substituir</span></label><div id="renameReplaceFields" class="rename-fields"><label for="renameFind">Localizar (texto exato):</label><input id="renameFind" maxlength="255" disabled autocomplete="off"><label for="renameReplace">Substituir por (vazio remove):</label><input id="renameReplace" maxlength="255" disabled autocomplete="off"></div>'+extensionField+'<div id="renamePreview" class="rename-preview hidden"></div><div class="rename-error hidden" id="renameError" role="alert"></div>'+actions+'</div>');
  updateRenamePreview();
 }
 function readRenameNames(){
@@ -1261,6 +1273,7 @@ function readRenameNames(){
  if($('renameSingle'))return [$('renameSingle').value.trim()];
  if($('renameBase')){
  const mode=$('modalBody').querySelector('input[name="renameMode"]:checked').value,base=$('renameBase').value,start=$('renameStart').value,prefix=$('renamePrefix').value;
+ if(mode==='suffix'||mode==='replace')return advancedBatchNames(names,renameContext.allFiles,mode,mode==='suffix'?$('renameSuffix').value:$('renameFind').value,$('renameReplace').value,$('renameExtension')?.value||'');
  return renameContext.allFiles?makeFileBatchNames(names,mode,base,start,prefix,$('renameExtension').value):makeBatchNames(names,mode,base,start,prefix);
  }
  return [...$('modalBody').querySelectorAll('[data-rename-index]')].map(x=>x.value.trim())
@@ -1269,10 +1282,18 @@ function updateRenamePreview(){
  const error=$('renameError');if(error){error.classList.add('hidden');error.textContent=''}
  if($('renameSingle')){$('renameCount').textContent=$('renameSingle').value.length+' / 255';return}
  if(!$('renameBase'))return;
- const numbered=$('modalBody').querySelector('input[name="renameMode"]:checked').value==='number';
- $('renameBase').disabled=!numbered;$('renameStart').disabled=!numbered;$('renamePrefix').disabled=numbered;
- $('renameNumberFields').classList.toggle('inactive',!numbered);$('renamePrefixFields').classList.toggle('inactive',numbered);
- const preview=$('renamePreview');try{const values=readRenameNames();preview.textContent='Prévia: '+values.slice(0,3).join(' · ')+(values.length>3?' …':'');preview.classList.remove('hidden')}catch(e){preview.classList.add('hidden')}
+ const mode=$('modalBody').querySelector('input[name="renameMode"]:checked').value;
+ for(const [key,field,ids] of [['number','renameNumberFields',['renameBase','renameStart']],['prefix','renamePrefixFields',['renamePrefix']],['suffix','renameSuffixFields',['renameSuffix']],['replace','renameReplaceFields',['renameFind','renameReplace']]]){
+  $(field).classList.toggle('inactive',mode!==key);for(const id of ids)$(id).disabled=mode!==key;
+ }
+ const preview=$('renamePreview');
+ try{
+  const values=readRenameNames(),names=renameContext.names;
+  const invalid=values.some(n=>!validItemName(n))||new Set(values).size!==values.length;
+  const unchanged=values.filter((n,i)=>n===names[i]).length;
+  preview.textContent=(invalid?'Atenção: nomes inválidos ou repetidos. ':'')+(values.length-unchanged)+' alteração(ões) · '+unchanged+' sem alteração\n'+values.slice(0,8).map((n,i)=>names[i]+' → '+n).join('\n')+(values.length>8?'\n…':'');
+  preview.classList.remove('hidden');
+ }catch(e){preview.textContent=e.message;preview.classList.remove('hidden')}
 }
 function renameError(message){const e=$('renameError');if(e){e.textContent=message;e.classList.remove('hidden')}else toast(message)}
 function applyRename(){
