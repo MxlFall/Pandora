@@ -326,6 +326,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     @JavascriptInterface fun operationStatus(id:String):String=PandoraFileTasks.get(id)?.json()?:"{}"
     @JavascriptInterface fun cancelOperation(id:String){PandoraFileTasks.get(id)?.cancel()}
     @JavascriptInterface fun resolveDuplicate(id:String,choice:String){PandoraFileTasks.get(id)?.reply(choice)}
+    @JavascriptInterface fun resolveDuplicateToken(id:String,choice:String,token:String){token.toLongOrNull()?.let{PandoraFileTasks.get(id)?.reply(choice,it)}}
     @JavascriptInterface fun operationList():String=PandoraFileTasks.snapshot()
     @JavascriptInterface fun acknowledgeOperation(id:String){PandoraFileTasks.acknowledge(id)}
     @JavascriptInterface
@@ -477,8 +478,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         return parts
     }
 
-    @JavascriptInterface
-    fun requestSaf(pathJson:String){
+    @JavascriptInterface fun sdWriteAuthorized():Boolean=runCatching{rootFiles["Cartão SD"]?.let{saf.authorized(it)}?:false}.getOrDefault(false)
+    @JavascriptInterface fun requestSaf(pathJson:String){
         val folder=runCatching{resolve(JSONArray(pathJson))}.getOrNull()?:return
         val root=saf.rootFor(folder)?:return
         if(!folder.isDirectory)return
@@ -1009,7 +1010,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val report = saf.transfer(sources,destination,move)
                 JSONObject().put("ok", report.errors.isEmpty())
                     .put("completed", report.completed)
-                    .put("message", report.summary()).put("errors",JSONArray(report.errors)).toString()
+                    .put("message", report.summary()).put("errors",JSONArray(report.errors)).put("retryNames",JSONArray(report.retryNames)).toString()
             }
             "documentViewer" -> {
                 val requested = request.getJSONArray("path")

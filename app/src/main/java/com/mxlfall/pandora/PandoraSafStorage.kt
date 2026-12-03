@@ -206,11 +206,9 @@ internal class PandoraSafStorage(private val context:Context,private val removab
     private fun targetName(source:File,parent:Node):String?{
         if(child(parent,source.name)==null)return source.name
         if(PandoraOperation.current.get()?.duplicate(source.name)!=true)return null
-        val ext=if(source.isDirectory)""else source.extension
-        val stem=if(ext.isEmpty())source.name else source.nameWithoutExtension
         val used=readChildren(parent).map{it.name}.toHashSet()
         for(i in 1..10000){
-            val name=stem+" ("+i+")"+if(ext.isEmpty())""else "."+ext
+            val name=PandoraConflictNames.candidate(source.name,source.isDirectory,i)
             if(name !in used)return name
         }
         return null
@@ -222,6 +220,7 @@ internal class PandoraSafStorage(private val context:Context,private val removab
         if(!destinationSaf&&sourceSaf.values.none{it})return LocalFileOperations.transfer(sources,destination,move)
         val parent=if(destinationSaf)directory(destination)else null
         var complete=0;val errors=mutableListOf<String>()
+        val retry=sources.map{it.name}.toMutableSet()
         PandoraOperation.total(sources.size)
         for(source in sources){
             if(PandoraOperation.current.get()?.cancelled==true)break
@@ -242,8 +241,9 @@ internal class PandoraSafStorage(private val context:Context,private val removab
                     finally{if(operation!=null){operation.done=oldDone;operation.total=oldTotal}}
                     require(report.completed==1){report.errors.firstOrNull()?:"Falha ao copiar."}
                 }
+                retry.remove(source.name)
                 if(move){
-                    val deleted=if(sourceSaf[source]==true)delete(source)else source.deleteRecursively()
+                    val deleted=if(sourceSaf[source]==true)delete(source)else {PandoraTrashPaths.remove(source);true}
                     require(deleted){"Cópia verificada; origem não removida. Nenhuma cópia foi descartada."}
                 }
                 complete++
@@ -251,7 +251,7 @@ internal class PandoraSafStorage(private val context:Context,private val removab
             finally{PandoraOperation.next()}
         }
         if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; itens concluídos foram mantidos.")
-        return LocalFileOperations.Report(complete,errors)
+        return LocalFileOperations.Report(complete,errors,retry.toList())
     }
     /** Reuse the audited ZIP parser on private staging. No direct writes on SD.
      * Only items created by this invocation may be rolled back. */

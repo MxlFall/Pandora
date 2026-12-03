@@ -141,7 +141,7 @@
     let job=progressJob;if(!job)return;
     for(const candidate of progressJobs.values()){
       const state=asJson(android.operationStatus(candidate.id));
-      if(state.conflict&&candidate.conflict!==state.conflict+'|'+state.deadline){
+      if(state.conflict&&candidate.conflict!==state.conflict+'|'+state.deadline+'|'+state.conflictToken){
         progressJob=job=candidate;operationOverlay.hidden=false;opBadge.hidden=true;break;
       }
     }
@@ -157,12 +157,12 @@
     const total=op('.op-total');if(d.total>0){total.max=d.total;total.value=Math.min(d.total,d.done||0)}else total.removeAttribute('value');
     opBadge.textContent=progressJobs.size+' operação(ões) · '+job.title+' · '+(d.done||0)+'/'+(d.total||job.total||'…');
     if(d.conflict){
-      const key=d.conflict+'|'+d.deadline;
+      const key=d.conflict+'|'+d.deadline+'|'+d.conflictToken;
       if(job.conflict!==key){job.conflict=key;operationOverlay.hidden=false;opBadge.hidden=true}
       const c=op('.op-conflict');c.hidden=false;
       if(c.dataset.conflict!==key){
         c.dataset.conflict=key;
-        c.innerHTML='<strong>Nome já existente</strong><p>'+esc(d.conflict)+'</p><small></small><div class="op-buttons"><button data-op="skip">Pular</button><button data-op="keep">Manter ambos</button></div>';
+        c.innerHTML='<strong>Nome já existente</strong><p>'+esc(d.conflict)+'</p><small></small><label class="delete-check"><input type="checkbox" data-conflict-all> Aplicar a todos desta tarefa</label><div class="op-buttons"><button data-op="skip">Ignorar</button><button data-op="keep">Manter ambos</button></div>';c.dataset.token=String(d.conflictToken);
       }
       c.querySelector('small').textContent='Sem resposta, este item será ignorado em '+Math.max(0,Math.ceil((d.deadline-Date.now())/1000))+' s.';
     }else{job.conflict=null;op('.op-conflict').hidden=true}
@@ -174,7 +174,7 @@
     if(cmd==='switch'){const list=[...progressJobs.values()];progressJob=list[(list.indexOf(progressJob)+1)%list.length];pollOperation()}
     else if(cmd==='hide'){operationOverlay.hidden=true;opBadge.hidden=false}
     else if(cmd==='cancel'){android.cancelOperation(progressJob.id);op('[data-op="cancel"]').disabled=true}
-    else if(cmd==='skip'||cmd==='keep'){android.resolveDuplicate(progressJob.id,cmd);op('.op-conflict').hidden=true}
+    else if(cmd==='skip'||cmd==='keep'){const c=op('.op-conflict'),all=c.querySelector('[data-conflict-all]')?.checked;android.resolveDuplicateToken(progressJob.id,cmd+(all?'All':''),c.dataset.token||'');c.hidden=true}
   });
   opBadge.onclick=()=>{if(progressJob){operationOverlay.hidden=false;opBadge.hidden=true}};
   let progressTimer=null;
@@ -834,7 +834,10 @@
       move:Boolean(clip.cut)
     }, response => {
       if (clipboard===clip&&(response.ok || response.completed>0)) clipboard=null;
-      if(response.safRequired&&!clipboard)clipboard=clip;
+      if(!clipboard&&!response.ok){
+        if(response.safRequired)clipboard=clip;
+        else if(Array.isArray(response.retryNames)&&response.retryNames.length){const remaining=new Set(response.retryNames);clipboard={...clip,items:clip.items.filter(([name])=>remaining.has(name))};if(!clipboard.items.length)clipboard=null}
+      }
       render();
       toast(response.message || 'Não foi possível transferir.');
     });
@@ -1425,7 +1428,7 @@
   window.PandoraSafResult=(ok,message)=>{
     invalidateDirectories();render();toast(message);
   };
-  window.PandoraStorageSettings=()=>'<button class="settings-storage-button" data-saf-settings>'+iconLabel('folder','Autorizar escrita no cartão SD')+'</button>';
+  window.PandoraStorageSettings=()=>'<button class="settings-storage-button" data-saf-settings>'+iconLabel('folder','Autorizar escrita no cartão SD')+'</button><p class="module-note">'+(rootNames.has('Cartão SD')?(android.sdWriteAuthorized()?'Raiz do cartão autorizada.':'Raiz sem autorização completa; permissões de subpastas podem estar ativas.'):'Cartão SD não encontrado.')+'</p>';
   $('pages').addEventListener('click',e=>{
     if(!e.target.closest('[data-saf-settings]'))return;
     e.preventDefault();e.stopImmediatePropagation();

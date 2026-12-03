@@ -1,0 +1,6 @@
+# Pandora 0.24 — Gerenciador de arquivos
+Base assinada 0.23 (47038568065), versionCode 64.
+- Conflitos: ignorar/manter ambos com aplicar a todos por tarefa, identificador de conflito para impedir resposta tardia a outro item, numeração (01) e extensão preservada, limite de nome UTF-8. Não sobrescreve arquivos existentes: substituição ainda não implementada.
+- Transferências: guarda seleção dos itens não concluídos que ainda não publicaram destino; não oferece repetição automática de itens cuja cópia já foi verificada. Cópia de pastas locais preparada em pasta temporária e publicada somente após verificação de todos os filhos. Remoção pós-cópia sem seguir links simbólicos. Impede copiar na mesma pasta.
+- Cartão SD: estado de autorização da raiz em Configurações, aviso sobre permissões por subpasta e retorno de cancelamento do seletor. Não altera SAF existente nem promete escrita em dispositivos não testados.
+- Mantém três tarefas pesadas simultâneas, criação/renomeação em fila separada e travas de caminhos sobrepostos. Sem novo motor de tarefas persistentes após encerramento do processo. Testes unitários de nomes duplicados; testar no aparelho transferência parcial, cancelamento, conflito, SD e baixa memória.

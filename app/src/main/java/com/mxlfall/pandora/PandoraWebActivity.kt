@@ -141,8 +141,8 @@ class PandoraWebActivity : ComponentActivity() {
                         putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,initial)
                     })
                 }catch(e:Exception){safRoot=null;safTarget=null;safDialogOpen=false;safResult(false,"Não foi possível abrir o seletor de pastas.")}
-            }.setNegativeButton("Cancelar"){_,_->safDialogOpen=false}
-            .setOnCancelListener{safDialogOpen=false}.show()
+            }.setNegativeButton("Cancelar"){_,_->safDialogOpen=false;safResult(false,"Autorização cancelada. Repita a operação quando desejar.")}
+            .setOnCancelListener{safDialogOpen=false;safResult(false,"Autorização cancelada.")}.show()
     }
 
     override fun onSaveInstanceState(outState:Bundle){

@@ -10,7 +10,7 @@ import java.util.UUID
  * a origem. Pastas também podem ser movidas após verificação da cópia.
  */
 internal object LocalFileOperations {
-    internal data class Report(val completed: Int, val errors: List<String>) {
+    internal data class Report(val completed: Int, val errors: List<String>,val retryNames:List<String> = emptyList()) {
         fun summary(): String =
             completed.toString() + " concluído(s)." +
                 if (errors.isEmpty()) "" else " Erros: " + errors.take(3).joinToString("; ")
@@ -20,6 +20,7 @@ internal object LocalFileOperations {
         require(destination.isDirectory && destination.canWrite()) { "Pasta de destino sem acesso." }
         var complete = 0
         val errors = mutableListOf<String>()
+        val retry= sources.map{it.name}.toMutableSet()
         PandoraOperation.total(sources.size)
         for (source in sources) {
             if(PandoraOperation.current.get()?.cancelled==true)break
@@ -28,7 +29,7 @@ internal object LocalFileOperations {
                 require(source.exists() && source.canRead()) { "Origem inacessível." }
                 val sourcePath = source.canonicalPath
                 val destPath = destination.canonicalPath
-                require(sourcePath != destPath) { "Origem e destino coincidem." }
+                require(sourcePath != destPath&&source.parentFile?.canonicalPath!=destPath) { "Origem e destino coincidem." }
                 require(!source.isDirectory || !destPath.startsWith(sourcePath + File.separator)) {
                     "Não é permitido copiar uma pasta para dentro dela mesma."
                 }
@@ -40,18 +41,20 @@ internal object LocalFileOperations {
                 PandoraFileTasks.locks.withPaths(listOf(target.canonicalPath)){
                     require(!target.exists()){"O destino passou a existir."}
                     val movedDirectly = move && source.isFile && tryLocalMove(source, target)
-                    if (!movedDirectly) copyChecked(source, target, 0)
-                    // Once a verified copy is committed, finish the move before honoring cancel.
-                    if (move && !movedDirectly && !source.deleteRecursively()) {
-                        errors.add(source.name + ": cópia verificada, mas a origem não foi totalmente removida.")
-                    } else complete++
+                    if (!movedDirectly) copyRoot(source,target)
+                    // Do not offer a retry of a source whose verified destination already exists.
+                    retry.remove(source.name)
+                    if (move && !movedDirectly) {
+                        try{PandoraTrashPaths.remove(source);complete++}
+                        catch(e:Exception){errors.add(source.name+": cópia verificada; origem não removida por completo. "+PandoraStorageErrors.describe(e))}
+                    }else complete++
                 }
             } catch (e: Exception) {
                 errors.add(source.name + ": " + PandoraStorageErrors.describe(e))
             } finally { PandoraOperation.next() }
         }
         if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; itens já concluídos foram mantidos.")
-        return Report(complete, errors)
+        return Report(complete, errors,retry.toList())
     }
 
     /** Fast path only for regular files on the same filesystem. Folder copies
@@ -72,6 +75,18 @@ internal object LocalFileOperations {
         }
     }
 
+    private fun copyRoot(source:File,target:File){
+        if(!source.isDirectory){copyChecked(source,target,0);return}
+        // A folder is published only after every child has been verified.
+        val pending=File(target.parentFile,".pandora-folder-"+UUID.randomUUID())
+        try{
+            copyChecked(source,pending,0)
+            PandoraOperation.check()
+            require(!target.exists()){"O destino passou a existir."}
+            java.nio.file.Files.move(pending.toPath(),target.toPath())
+        }finally{if(pending.exists())runCatching{PandoraTrashPaths.remove(pending)}}
+    }
+
     private fun copyChecked(source: File, target: File, depth: Int) {
         PandoraOperation.check()
         require(!java.nio.file.Files.isSymbolicLink(source.toPath())){"Links simbólicos não são permitidos."}
@@ -84,7 +99,7 @@ internal object LocalFileOperations {
                 for (child in children) copyChecked(child, File(target, child.name), depth + 1)
             } catch (e: Exception) {
                 // Esta pasta acabou de ser criada pela operação: pode ser limpa em caso de falha.
-                if (!target.deleteRecursively()) error("Cópia parcial na pasta " + target.name + ".")
+                try{PandoraTrashPaths.remove(target)}catch(cleanup:Exception){throw java.io.IOException("Cópia temporária parcial na pasta "+target.name+".",e)}
                 throw e
             }
         } else {
