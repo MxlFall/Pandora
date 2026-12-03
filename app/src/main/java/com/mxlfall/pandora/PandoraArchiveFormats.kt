@@ -40,7 +40,7 @@ internal object PandoraArchiveFormats {
     fun special(file:File)=!file.extension.equals("zip",true)||encrypted(file)
     fun revision(file:File)=PandoraArchiveEncoding.revision(file)+if(encrypted(file))":"+unlocked(file) else ""
     private fun supported(file:File){
-        require(file.isFile&&file.canRead()&&file.extension.lowercase() in setOf("zip","rar","tar","gz","tgz","7z")){"Compactado indisponível."}
+        require(file.isFile&&file.canRead()&&file.extension.lowercase() in setOf("zip","rar","tar","gz","tgz","7z","bz2","tbz2","xz","txz")){"Compactado indisponível."}
     }
     @Synchronized private fun password(file:File)=passwords[key(file)]?.chars?.copyOf()
     @Synchronized fun unlocked(file:File)=passwords.containsKey(key(file))
@@ -163,9 +163,14 @@ internal object PandoraArchiveFormats {
                     }
                 }
             }
-            lower.endsWith(".tar")||lower.endsWith(".tar.gz")||lower.endsWith(".tgz")->{
+            lower.endsWith(".tar")||lower.endsWith(".tar.gz")||lower.endsWith(".tgz")||lower.endsWith(".tar.bz2")||lower.endsWith(".tbz2")||lower.endsWith(".tar.xz")||lower.endsWith(".txz")->{
                 file.inputStream().buffered().use{raw->
-                    val decoded=if(lower.endsWith(".tar"))raw else GZIPInputStream(raw,65536)
+                    val decoded=when{
+                        lower.endsWith(".tar")->raw
+                        lower.endsWith(".bz2")||lower.endsWith(".tbz2")->org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream(raw,true)
+                        lower.endsWith(".xz")||lower.endsWith(".txz")->org.tukaani.xz.XZInputStream(raw,65536)
+                        else->GZIPInputStream(raw,65536)
+                    }
                     val limited=object:FilterInputStream(decoded){
                         var used=0L
                         fun account(n:Long){check();if(n>0){used+=n;require(used<=MAX_TOTAL+128L*1024*1024){"TAR ultrapassa limite de expansão."}}}
@@ -186,6 +191,16 @@ internal object PandoraArchiveFormats {
             lower.endsWith(".gz")->{
                 val path=normalized(file.name.dropLast(3))?:error("Nome GZ inválido.")
                 emit(Entry(path,false,-1)){out->GZIPInputStream(file.inputStream().buffered(),65536).use{copyStream(it,out,-1,MAX_ONE,false)}}
+            }
+            lower.endsWith(".bz2")||lower.endsWith(".xz")->{
+                val path=normalized(file.name.substringBeforeLast('.'))?:error("Nome inválido.")
+                emit(Entry(path,false,-1)){out->
+                    file.inputStream().buffered().use{raw->
+                        val input=if(lower.endsWith(".bz2"))org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream(raw,true)
+                            else org.tukaani.xz.XZInputStream(raw,65536)
+                        input.use{copyStream(it,out,-1,MAX_ONE,false)}
+                    }
+                }
             }
             else->error("Formato não suportado.")
         }
