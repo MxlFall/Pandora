@@ -1273,7 +1273,9 @@ class PandoraMediaActivity:ComponentActivity(){
         header.visibility=visible;controls.visibility=visible
         val system=WindowCompat.getInsetsController(window,stage)
         system.systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if(chrome&&!pip)system.show(WindowInsetsCompat.Type.systemBars())else system.hide(WindowInsetsCompat.Type.systemBars())
+        // Keep the same immersive viewport when toggling Pandora's overlay.
+        // Android bars remain accessible with the system edge-swipe gesture.
+        if(!pip)system.hide(WindowInsetsCompat.Type.systemBars())
         scheduleHide()
     }
     private fun returnToExplorer(action:String){
