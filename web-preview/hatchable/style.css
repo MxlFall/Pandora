@@ -786,3 +786,16 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .tab-track::-webkit-scrollbar{display:none}
 .top .tabs .storage-remaining{flex:0 0 auto;min-width:35px;display:flex;align-items:center;justify-content:center;font:600 11px Arial,sans-serif;color:var(--muted);font-variant-numeric:tabular-nums;padding:0 3px;white-space:nowrap}
 .module-filters{touch-action:pan-x pan-y;overscroll-behavior-x:contain}
+
+/* v0.30.3 — shared compact action rows, including the trash and archives. */
+:is(#selectionBottom,#gallerySelectionBottom,#trashBottom,#zipSelectionBottom).selection-bottom{width:100%;min-width:0;gap:0;padding:2px 4px max(3px,env(safe-area-inset-bottom));overflow:hidden;align-items:stretch}
+:is(#selectionBottom,#gallerySelectionBottom,#trashBottom,#zipSelectionBottom) button{min-width:0;width:100%;min-height:36px;display:flex;flex-direction:row;justify-content:center;align-items:center;gap:3px;padding:3px 1px;font:11px/1.1 Arial,sans-serif;white-space:nowrap}
+:is(#selectionBottom,#gallerySelectionBottom,#trashBottom,#zipSelectionBottom) button>span{font:inherit;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:is(#selectionBottom,#gallerySelectionBottom,#trashBottom,#zipSelectionBottom) button>.p-icon{width:15px;height:15px;flex:0 0 15px}
+:is(#selectionBottom,#gallerySelectionBottom,#trashBottom,#zipSelectionBottom) button[hidden]{display:none!important}
+#gallerySelectionBottom.selection-bottom,#trashBottom.selection-bottom.trash-selecting{grid-template-columns:repeat(4,minmax(0,1fr))}
+#zipSelectionBottom.selection-bottom{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:370px){:is(#selectionBottom,#gallerySelectionBottom,#trashBottom,#zipSelectionBottom) button{font-size:10px;gap:2px}:is(#selectionBottom,#gallerySelectionBottom,#trashBottom,#zipSelectionBottom) button>.p-icon{width:13px;height:13px;flex-basis:13px}}
+@media(max-width:320px){:is(#selectionBottom,#gallerySelectionBottom,#trashBottom,#zipSelectionBottom) button{flex-direction:column;min-height:40px;gap:2px;font-size:10px}}
+.file-format-badge{font-size:8px;padding:1px 2px;gap:1px;border-radius:2px}
+.file-format-badge>.p-icon{width:8px!important;height:8px!important;flex-basis:8px}
