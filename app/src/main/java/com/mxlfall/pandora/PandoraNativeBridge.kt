@@ -217,6 +217,39 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     // Large gallery indexing must never block real file operations or opening.
     private val mediaWorker = Executors.newSingleThreadExecutor()
     private val catalogueWorker=Executors.newSingleThreadExecutor()
+    private val analysisWorker=Executors.newSingleThreadExecutor()
+    @Volatile private var analysisId=""
+    @JavascriptInterface fun cancelStorageAnalysis(){analysisId=""}
+    private val retentionPrefs=activity.getSharedPreferences("pandora.trash.retention",0)
+    @JavascriptInterface fun trashRetentionDays():Int=retentionPrefs.getInt("days",0).takeIf{it in setOf(7,30,90)}?:0
+    @JavascriptInterface fun setTrashRetentionDays(days:Int):Boolean{
+        if(days !in setOf(0,7,30,90))return false
+        return retentionPrefs.edit().putInt("days",days).remove("lastRun").commit()
+    }
+    private fun cleanExpiredTrash():String{
+        val days=trashRetentionDays()
+        if(days==0)return JSONObject().put("ok",true).put("completed",0).toString()
+        val now=System.currentTimeMillis()
+        val last=retentionPrefs.getLong("lastRun",0L)
+        if(now-last in 0L..86400000L)return JSONObject().put("ok",true).put("completed",0).toString()
+        val cutoff=now-days*86400000L
+        var done=0;var failed=0
+        for(entry in trash.list().filter{it.deletedAt>0&&it.deletedAt<=cutoff}.take(100)){
+            if(Thread.currentThread().isInterrupted||trashRetentionDays()!=days)break
+            try{
+                pathLocks.withPaths(listOf(File(entry.storedPath).canonicalPath,File(entry.originalPath).canonicalPath)){
+                    if(trashRetentionDays()==days){
+                        val fresh=trash.list().firstOrNull{it.id==entry.id}
+                        if(fresh!=null&&fresh.deletedAt in 1L..cutoff&&trash.stored(fresh).exists()){
+                            trash.eraseForever(fresh);done++
+                        }
+                    }
+                }
+            }catch(_:Exception){failed++}
+        }
+        if(trashRetentionDays()==days&&!Thread.currentThread().isInterrupted)retentionPrefs.edit().putLong("lastRun",now).apply()
+        return JSONObject().put("ok",failed==0).put("completed",done).put("message","Limpeza automática: "+done+" item(ns) excluído(s)."+if(failed>0)" Falhas: "+failed else "").toString()
+    }
     private class GallerySnapshot(val id:String){
         private val rows=ArrayList<JSONArray>()
         @Synchronized fun add(row:JSONArray){rows.add(row)}
@@ -257,6 +290,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         archiveThumbWorker.shutdownNow()
         mediaWorker.shutdownNow()
         catalogueWorker.shutdownNow()
+        analysisId="";analysisWorker.shutdownNow()
         mediaFiles.clear()
         rpgSessionKeys.clear()
         // Archive credentials and leased files belong to the process, not one WebView.
@@ -474,6 +508,27 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     @JavascriptInterface
     fun submit(id: String, command: String, requestJson: String) {
         if (!id.matches(Regex("[a-zA-Z0-9_-]{1,40}"))) return
+        if(command=="storageAnalysis"){
+            analysisId=id
+            analysisWorker.execute{
+                val result=try{
+                    val request=JSONObject(requestJson)
+                    val alias=request.optString("root","")
+                    val roots=if(alias.isEmpty())rootFiles else mapOf(alias to (rootFiles[alias]?:error("Armazenamento indisponível.")))
+                    require(roots.isNotEmpty()){"Nenhum armazenamento acessível."}
+                    PandoraStorageAnalysis.scan(roots,request.getString("mode"),request.optLong("minBytes",0),::fileType){analysisId!=id}
+                }catch(e:Exception){failureJson(e)}catch(_:OutOfMemoryError){failureJson(IllegalStateException("Memória insuficiente para análise."))}
+                activity.runOnUiThread{responder?.invoke(id,result)}
+            }
+            return
+        }
+        if(command=="trashRetention"){
+            analysisWorker.execute{
+                val result=try{cleanExpiredTrash()}catch(e:Exception){failureJson(e)}
+                activity.runOnUiThread{responder?.invoke(id,result)}
+            }
+            return
+        }
         if(command=="fileSearch"){
             activeSearchId=id
             searchWorker.execute {
