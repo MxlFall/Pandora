@@ -944,7 +944,7 @@ function render(){
  $('moreBtn').style.visibility=isTrash(t)&&sel?'hidden':'';$('backBtn').style.opacity=1;$('backBtn').innerHTML=icon(sel?'close':'back');$('backBtn').setAttribute('aria-label',sel?'Cancelar seleção':'Voltar');
  const all=gallery?(t._galleryVisibleMedia||[]):t.kind==='module'?[]:itemList(t),checked=all.length>0&&all.every(x=>t.selected.has(gallery?galleryFileKey(x):x.name));
  $('searchBtn').style.visibility=sel||canSearch(t)?'':'hidden';$('searchBtn').innerHTML=sel?icon(checked?'check':'unchecked'):searchIcon;$('searchBtn').setAttribute('aria-label',sel?'Marcar todos / Desmarcar todos':'Pesquisar');
- $('normalBottom').classList.toggle('hidden',!home);$('selectionBottom').classList.toggle('hidden',!sel||gallery||isTrash(t));$('gallerySelectionBottom').classList.toggle('hidden',!sel||!gallery);if(gallery&&sel){const picked=gallerySelected(t);$('gallerySelectionBottom').querySelectorAll('button').forEach(b=>{b.disabled=!picked.length||(b.dataset.gallerySelectionAction==='locate'&&!picked.every(f=>pathKey(f.path)===pathKey(picked[0].path)))})}$('trashBottom').classList.toggle('hidden',!isTrash(t)||t.path.length!==1);$('trashBottom').classList.toggle('trash-selecting',sel);$('trashBottom').querySelectorAll('button').forEach(b=>{const selecting=['trashcancel','trashall','restore','delete'].includes(b.dataset.operation);b.hidden=selecting!==sel;b.disabled=['restore','delete'].includes(b.dataset.operation)&&(!t.selected.size||t.path.length!==1);});
+ $('normalBottom').classList.toggle('hidden',!home);$('selectionBottom').classList.toggle('hidden',!sel||gallery||isTrash(t));$('gallerySelectionBottom').classList.toggle('hidden',!sel||!gallery);if(gallery&&sel){const picked=gallerySelected(t);$('gallerySelectionBottom').querySelectorAll('button').forEach(b=>{b.disabled=!picked.length||(b.dataset.gallerySelectionAction==='locate'&&!picked.every(f=>pathKey(f.path)===pathKey(picked[0].path)))})}$('trashBottom').classList.toggle('hidden',!isTrash(t));$('trashBottom').classList.toggle('trash-selecting',sel);$('trashBottom').querySelectorAll('button').forEach(b=>{const selecting=['trashcancel','trashall','restore','delete','trashproperties'].includes(b.dataset.operation);b.hidden=selecting!==sel||b.dataset.operation==='trashempty'&&t.path.length!==1;b.disabled=['restore','delete','trashproperties'].includes(b.dataset.operation)&&!t.selected.size;});
  $('pasteBottom').classList.toggle('hidden',!clipboard||sel||t.kind!=='folder'||isTrash(t));
  $('selectionBottom').querySelectorAll('button').forEach(b=>{const blocked=b.dataset.operation==='rename'&&mixedSelection(t);b.disabled=!t.selected.size||blocked;b.title=blocked?'Selecione apenas pastas ou apenas arquivos para renomear.':''});
  $('tabs').querySelector('.tab.active')?.scrollIntoView({inline:'nearest',block:'nearest'});
@@ -983,7 +983,7 @@ function showMenu(options,head='Opções',back=false){
 }
 function mainMenu(){
  if(current().kind==='gallery'){if(selectionMode){const picked=gallerySelected(current());const options=[['Propriedades','galleryselected:info'],['Localizar na pasta','galleryselected:locate']];if(picked.length&&picked.every(f=>f.type==='video'))options.unshift(['Reproduzir em sequência','galleryselected:play']);if(picked.length)options.push(['Reproduzir slider','galleryselected:slide']);if(picked.length&&picked.every(f=>pathKey(f.path)===pathKey(picked[0].path))&&typeof window.PandoraViewerReturn==='function')options.push(['Copiar','galleryselected:copy'],['Cortar','galleryselected:cut'],['Renomear','galleryselected:rename'],['Compartilhar','galleryselected:share'],['Apagar','galleryselected:delete']);showMenu(options);return}const options=[['Visualização　›','visual'],['Filtrar mídia','galleryfilter'],['Selecionar','select']];if(current().path.length)options.push(['Reproduzir slider','galleryslide']);showMenu(options);return}
- if(isTrash(current())&&!selectionMode){showMenu(current().path.length===1?[['Visualização　›','visual'],['Selecionar por extensão','selectextension']]:[['Visualização　›','visual']]);return}
+ if(isTrash(current())&&!selectionMode){showMenu([['Visualização　›','visual'],['Selecionar por extensão','selectextension'],...(window.PandoraAndroid?[['Atualizar','trash:refresh']]:[])]);return}
  if(isTrash(current())&&selectionMode){showMenu([],'Opções de seleção');$('menu').insertAdjacentHTML('beforeend','<div class="menu-head">Use as ações da barra inferior.</div>');return}
  if(selectionMode){const actions=selectionActions();if(actions.length){showMenu(actions,'Opções de seleção');return}showMenu([],'Opções de seleção');$('menu').insertAdjacentHTML('beforeend','<div class="menu-head">'+(current().selected.size?'Nenhuma opção disponível.':'Selecione pastas ou arquivos.')+'</div>');return}
  if(current().kind==='home'){showMenu([['Nova janela','new'],['Configurações','settings']]);return}
@@ -1128,7 +1128,7 @@ function command(action){const t=current();
  if(action==='main'){mainMenu();return}
  if(action==='newmenu'){newMenu();return}
  if(action==='visual'||action==='sort'){visualMenu();return}
- if(action==='select'){hideMenu();if(t.kind!=='folder'||isTrash(t)&&t.path.length>1)return;selectionMode=true;t.selected.clear();clearSearch();render();return}
+ if(action==='select'){hideMenu();if(t.kind!=='folder')return;selectionMode=true;t.selected.clear();clearSearch();render();return}
  if(action==='selectall'){hideMenu();const a=itemList(t);selectionMode=true;if(a.length&&a.every(x=>t.selected.has(x.name)))t.selected.clear();else a.forEach(x=>t.selected.add(x.name));render();return}
  if(action==='clear'){exitSelection();return}
  if(action.startsWith('create:')){const type=action.split(':')[1];modal(type==='folder'?'Nova pasta':type==='text'?'Novo arquivo de texto':'Novo arquivo','<input id="newName" placeholder="Nome" autocomplete="off">'+(type==='text'?'<textarea id="newContent" placeholder="Conteúdo" class="new-content"></textarea>':'')+'<button class="action" data-confirm-create="'+type+'">Criar</button>');return}
@@ -1219,7 +1219,7 @@ function deleteDialog(){
  deleteContext={tabId:t.id,path:[...t.path],names:items.map(x=>x[0])};
  const row=(label,value)=>'<div class="delete-stat"><span>'+label+':</span><strong>'+esc(value)+'</strong></div>';
  const msg=items.length===1?'Tem a certeza de que deseja eliminar '+(items[0][1]==='folder'?'a pasta ':'o arquivo '):'Tem a certeza de que deseja eliminar ';
- modal('Apagar','<div class="delete-form"><p class="delete-question">'+msg+'<strong>'+esc(items.map(x=>x[0]).join(', '))+'</strong> ('+items.length+' '+(items.length===1?'item':'itens')+')?</p><div class="delete-stats">'+row('Arquivos',a.files.toLocaleString('pt-BR'))+row('Pastas',a.folders.toLocaleString('pt-BR'))+row('Tamanho',compactBytes(a.bytes))+'</div>'+(insideTrash?'':'<label class="delete-check"><input id="moveToTrash" type="checkbox" checked>Mover para a Lixeira</label>')+'<p class="delete-note" id="deleteModeNote">'+(insideTrash?'Os itens serão removidos definitivamente da Lixeira.':'Os itens serão movidos para a Lixeira.')+'</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-confirm-delete>Apagar</button></div></div>');
+ modal('Apagar','<div class="delete-form"><p class="delete-question">'+msg+'<strong>'+esc(items.map(x=>x[0]).join(', '))+'</strong> ('+items.length+' '+(items.length===1?'item':'itens')+')?</p><div class="delete-stats">'+row('Arquivos',a.files.toLocaleString('pt-BR'))+row('Pastas',a.folders.toLocaleString('pt-BR'))+row('Tamanho',a.unknown?'Indisponível':(a.partial?'≥ ':'')+compactBytes(a.bytes))+'</div>'+(insideTrash?'':'<label class="delete-check"><input id="moveToTrash" type="checkbox" checked>Mover para a Lixeira</label>')+'<p class="delete-note" id="deleteModeNote">'+(insideTrash?'Os itens serão removidos definitivamente da Lixeira.':'Os itens serão movidos para a Lixeira.')+'</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-confirm-delete>Apagar</button></div></div>');
 }
 function isUnder(path,root){return path.length>=root.length&&root.every((part,i)=>part===path[i])}
 function copyFolderTree(from,to,ancestors=new Set()){
@@ -1251,7 +1251,7 @@ function applyDelete(){
 function emptyTrashDialog(){
  const items=itemsAt(['Lixeira']);if(!items.length){hideMenu();toast('A Lixeira está vazia');return}
  const a=aggregate(items,true,['Lixeira']);deleteContext={tabId:current().id,path:['Lixeira'],names:items.map(x=>x[0])};
- modal('Limpar tudo','<div class="delete-form"><p class="delete-question">Tem a certeza de que deseja apagar todos os itens da Lixeira?</p><div class="delete-stats"><div class="delete-stat"><span>Arquivos:</span><strong>'+a.files+'</strong></div><div class="delete-stat"><span>Pastas:</span><strong>'+a.folders+'</strong></div><div class="delete-stat"><span>Tamanho:</span><strong>'+compactBytes(a.bytes)+'</strong></div></div><p class="delete-note">Todos os itens serão apagados definitivamente. Esta ação não pode ser desfeita.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-confirm-delete>Apagar</button></div></div>');
+ modal('Limpar tudo','<div class="delete-form"><p class="delete-question">Tem a certeza de que deseja apagar todos os itens da Lixeira?</p><div class="delete-stats"><div class="delete-stat"><span>Arquivos:</span><strong>'+a.files+'</strong></div><div class="delete-stat"><span>Pastas:</span><strong>'+a.folders+'</strong></div><div class="delete-stat"><span>Tamanho:</span><strong>'+(a.unknown?'Indisponível':(a.partial?'≥ ':'')+compactBytes(a.bytes))+'</strong></div></div><p class="delete-note">Todos os itens serão apagados definitivamente. Esta ação não pode ser desfeita.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-confirm-delete>Apagar</button></div></div>');
 }
 function restoreDestination(path,name){
  const root=trashOrigins.get(path.length===1?name:path[1]);if(!root)return null;
@@ -1265,7 +1265,7 @@ function existingFolder(path){
 function restoreDialog(){
  const t=current(),items=chosenItems(t);if(!items.length)return;
  restoreContext={id:t.id,path:[...t.path],names:items.map(x=>x[0])};
- modal('Restaurar','<div class="delete-form"><p class="delete-question">Restaurar <strong>'+esc(items.map(x=>x[0]).join(', '))+'</strong> ('+items.length+' '+(items.length===1?'item':'itens')+')?</p><p class="delete-note">Os itens voltarão ao local original. Se já existir um item com o mesmo nome, ambos serão mantidos.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-confirm-restore>Restaurar</button></div></div>');
+ modal('Restaurar','<div class="delete-form"><p class="delete-question">Restaurar <strong>'+esc(items.map(x=>x[0]).join(', '))+'</strong> ('+items.length+' '+(items.length===1?'item':'itens')+')?</p><p class="delete-note">Os itens voltarão ao local original. Se já existir um item com o mesmo nome, você poderá manter ambos ou ignorar o conflito.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-confirm-restore>Restaurar</button></div></div>');
 }
 function applyRestore(){
  if(!restoreContext||current().id!==restoreContext.id||!isTrash())return;
@@ -1430,7 +1430,6 @@ document.addEventListener('pointerdown',e=>{
  const target=selectionTarget(e);if(!target||!$('pages').contains(target)||e.button>0)return;
  const gallery=target.hasAttribute('data-gallery-media'),t=current();
  if(gallery&&t.kind!=='gallery')return;
- if(isTrash(t)&&t.path.length>1)return;
  longStart={x:e.clientX,y:e.clientY,id:e.pointerId,tab:active,key:gallery?target.dataset.galleryMedia:(target.dataset.file??target.dataset.zipFile),gallery};
  longTimer=setTimeout(()=>{
   const p=longStart;if(!p||p.tab!==active)return;

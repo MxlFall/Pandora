@@ -145,14 +145,43 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     private fun trashFile(parts:JSONArray):File{
         require(parts.length() in 2..64&&parts.optString(0)=="Lixeira"){"Item inválido."}
         val entry=trash.list().firstOrNull{it.id==parts.getString(1)}?:error("Item não encontrado na lixeira.")
-        val root=File(entry.storedPath)
-        var file=root
         if(parts.length()>2)require(parts.getString(2)==entry.name){"Nome do item inválido."}
-        for(i in 3 until parts.length()){
-            file=File(file,checkName(parts.getString(i)))
-            require(PandoraPathPolicy.isChild(root.canonicalPath,file.canonicalPath)){"Caminho inválido."}
-        }
+        val file=trash.stored(entry,(3 until parts.length()).map{parts.getString(it)})
         return file.also{require(it.exists()&&it.canRead()){"Item indisponível."}}
+    }
+    private fun trashTarget(parts:JSONArray):Pair<TrashEntry,List<String>>{
+        require(parts.length() in 3..64&&parts.optString(0)=="Lixeira"){"Seleção inválida."}
+        val entry=trash.list().firstOrNull{it.id==parts.getString(1)}?:error("Item não encontrado na lixeira.")
+        require(parts.getString(2)==entry.name){"Nome inválido."}
+        val relative=(3 until parts.length()).map{checkName(parts.getString(it))}
+        trash.stored(entry,relative)
+        return entry to relative
+    }
+    private fun originalTrashTarget(entry:TrashEntry,relative:List<String>):File{
+        val path=PandoraTrashPaths.child(File(entry.originalPath),relative)
+        require(rootFiles.values.any{PandoraPathPolicy.isChild(it.canonicalPath,path.canonicalPath)}){"Armazenamento original indisponível."}
+        return path
+    }
+    private fun restoreTrash(entry:TrashEntry,relative:List<String>):String{
+        val target=originalTrashTarget(entry,relative)
+        val parent=target.parentFile?:error("Destino inválido.")
+        val base=File(entry.originalPath).parentFile?:error("Destino original inválido.")
+        require(base.isDirectory){"Pasta original indisponível. Reconecte o armazenamento ou recrie a pasta."}
+        val missing=mutableListOf<File>()
+        var cursor=parent
+        while(!cursor.isDirectory){
+            require(!cursor.exists()&&PandoraPathPolicy.isChild(base.canonicalPath,cursor.canonicalPath)){"Destino original inválido."}
+            missing.add(cursor);cursor=cursor.parentFile?:error("Destino inválido.")
+        }
+        for(folder in missing.asReversed()){
+            val p=folder.parentFile!!
+            if(saf.useSaf(p))saf.create(p,folder.name,"folder","")else require(folder.mkdir()||folder.isDirectory){"Não foi possível recriar "+folder.name}
+        }
+        val viaSaf=saf.useSaf(parent)
+        return trash.restore(entry,if(viaSaf){source:File,dest:File->
+            val report=saf.transfer(listOf(source),dest,false)
+            require(report.completed==1){report.errors.firstOrNull()?:"Falha ao restaurar pelo cartão SD."}
+        }else null,relative)
     }
     private fun readFile(parts:JSONArray):File=if(parts.optString(0)=="Lixeira")trashFile(parts)else resolve(parts)
     internal fun conversionFolder():File{
@@ -300,7 +329,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     @JavascriptInterface
     fun submit(id: String, command: String, requestJson: String) {
         if (!id.matches(Regex("[a-zA-Z0-9_-]{1,40}"))) return
-        val heavy=command in setOf("transfer","trash","archiveCreate","archiveExtract","archiveExtractSelection","archiveEdit","archiveVerify","eraseBatch","moduleConvert","moduleExtract","restore","erase")
+        val heavy=command in setOf("transfer","trash","archiveCreate","archiveExtract","archiveExtractSelection","archiveEdit","archiveVerify","eraseBatch","moduleConvert","moduleExtract","restore","erase","restoreBatch","trashEraseBatch")
         if(heavy){
             val request=try{JSONObject(requestJson)}catch(e:Exception){
                 activity.runOnUiThread{responder?.invoke(id,failureJson(e))};return
@@ -530,7 +559,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     fun properties(pathsJson: String): String = try {
         val json = JSONArray(pathsJson)
         require(json.length() in 1..10000) { "Seleção inválida." }
-        val files = (0 until json.length()).map { resolve(json.getJSONArray(it)) }
+        val files = (0 until json.length()).map { readFile(json.getJSONArray(it)) }
         val stats = FileStatistics.calculate(files)
         JSONObject().put("ok", true)
             .put("bytes", stats.bytes).put("folders", stats.folders)
@@ -545,7 +574,9 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             entries.put(JSONObject()
                 .put("id", entry.id).put("name", entry.name)
                 .put("type", fileType(File(entry.storedPath)))
-                .put("size",File(entry.storedPath).length())
+                .put("original",entry.originalPath).put("available",File(entry.storedPath).exists())
+                .put("modified",File(entry.storedPath).lastModified())
+                .put("size",if(File(entry.storedPath).isFile)File(entry.storedPath).length()else 0L)
                 .put("thumbUrl",if(supportsThumbnail(File(entry.storedPath)))registerThumbnail(File(entry.storedPath))else "")
                 .put("date", entry.deletedAt))
         }
@@ -796,6 +827,13 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             "trash"->names()
             "restore","erase"->trashPaths(listOf(request.getString("id")))
+            "restoreBatch","trashEraseBatch"->{
+                val items=request.getJSONArray("paths");require(items.length() in 1..5000){"Seleção inválida."}
+                (0 until items.length()).flatMap{i->val (entry,relative)=trashTarget(items.getJSONArray(i));
+                    val source=trash.stored(entry,relative).canonicalPath
+                    if(command=="restoreBatch")listOf(source,originalTrashTarget(entry,relative).parentFile!!.canonicalPath)else listOf(source)
+                }
+            }
             "eraseBatch"->{val ids=request.getJSONArray("ids");trashPaths((0 until ids.length()).map{ids.getString(it)})}
             else->emptyList()
         }
@@ -1327,6 +1365,21 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     .put("completed", report.succeeded)
                     .put("message", report.summary("movido(s) para a lixeira")).put("errors",JSONArray(report.failures)).toString()
             }
+            "restoreBatch","trashEraseBatch" -> {
+                val paths=request.getJSONArray("paths");require(paths.length() in 1..5000){"Seleção inválida."}
+                PandoraOperation.total(paths.length());var done=0;val failures=mutableListOf<String>()
+                for(i in 0 until paths.length()){
+                    if(PandoraOperation.current.get()?.cancelled==true)break
+                    try{val (entry,relative)=trashTarget(paths.getJSONArray(i));PandoraOperation.item(relative.lastOrNull()?:entry.name)
+                        if(command=="restoreBatch")restoreTrash(entry,relative)else trash.eraseForever(entry,relative)
+                        done++
+                    }catch(e:PandoraSafRequired){if(done==0)throw e;failures.add("Autorize a escrita no cartão SD e tente novamente.")}
+                    catch(e:Exception){failures.add(PandoraStorageErrors.describe(e))}
+                    finally{PandoraOperation.next()}
+                }
+                if(PandoraOperation.current.get()?.cancelled==true)failures.add("Operação cancelada; itens concluídos foram mantidos.")
+                JSONObject().put("ok",failures.isEmpty()).put("completed",done).put("message","$done "+(if(command=="restoreBatch")"restaurado(s)."else "excluído(s).")+" "+failures.take(3).joinToString("; ")).put("errors",JSONArray(failures)).toString()
+            }
             "eraseBatch" -> {
                 val ids=request.getJSONArray("ids")
                 require(ids.length() in 1..5000){"Seleção inválida."}
@@ -1351,9 +1404,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val entry = trash.list().firstOrNull { it.id == id }
                     ?: error("Item não encontrado na lixeira.")
                 if(command=="restore"){
-                    val folder=File(entry.originalPath).parentFile?:error("Destino inválido.")
-                    val viaSaf=saf.useSaf(folder)
-                    success(trash.restore(entry,if(viaSaf){source:File,dest:File->saf.copyOne(source,dest)}else null))
+                    success(restoreTrash(entry,emptyList()))
                 }else success(trash.eraseForever(entry))
             }
             "chooserTargets"->{

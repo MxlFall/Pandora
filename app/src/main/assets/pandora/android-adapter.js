@@ -52,7 +52,8 @@
     });
     try{android.submit(id,'directoryList',JSON.stringify({path}))}catch(e){callbacks.delete(id);directoryPending.delete(key);directoryErrors.set(key,'Falha ao consultar a pasta.')}
   }
-  const trashIds = new Map();
+  const trashIds = new Map(),trashAliases=new Map();
+  let trashError='';
   let readCount = 0;
   const MAX_DIRECTORY_READS = 180;
   let counter = 0;
@@ -129,7 +130,7 @@
     try{callback(asJson(raw))}finally{android.acknowledgeOperation(id)}
   };
   let progressJob=null;
-  const progressActions={transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',archiveExtractSelection:'Extraindo seleção',archiveEdit:'Atualizando ZIP',archiveVerify:'Verificando integridade',eraseBatch:'Apagando definitivamente',moduleConvert:'Convertendo',moduleExtract:'Descompactando',restore:'Restaurando',erase:'Apagando definitivamente'};
+  const progressActions={transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',archiveExtractSelection:'Extraindo seleção',archiveEdit:'Atualizando ZIP',archiveVerify:'Verificando integridade',eraseBatch:'Apagando definitivamente',moduleConvert:'Convertendo',moduleExtract:'Descompactando',restore:'Restaurando',erase:'Apagando definitivamente',restoreBatch:'Restaurando',trashEraseBatch:'Apagando definitivamente'};
   const operationOverlay=document.createElement('div');
   operationOverlay.id='nativeOperationOverlay';operationOverlay.hidden=true;
   operationOverlay.innerHTML='<section class="native-operation" role="dialog" aria-label="Progresso da operação"><h3></h3><div class="op-route"></div><div class="op-name"></div><div class="op-item-text"></div><progress class="op-item"></progress><div class="op-total-text"></div><progress class="op-total"></progress><div class="op-conflict" hidden></div><div class="op-buttons"><button data-op="switch">Outra tarefa</button><button data-op="cancel">Cancelar</button><button data-op="hide">Ocultar</button></div></section>';
@@ -179,7 +180,7 @@
   let progressTimer=null;
   function beginOperation(id,command,payload,recovered=false){
     if(!progressActions[command])return;
-    progressJob={id,title:command==='transfer'?(payload.move?'Movendo':'Copiando'):progressActions[command],total:payload.names?.length||payload.ids?.length||0,
+    progressJob={id,title:command==='transfer'?(payload.move?'Movendo':'Copiando'):progressActions[command],total:payload.names?.length||payload.ids?.length||payload.paths?.length||0,
       route:[payload.folder?'De: '+payload.folder.join('/'):'',payload.destination?'Para: '+payload.destination.join('/'):''].filter(Boolean).join('\n')};
     progressJobs.set(id,progressJob);
     operationOverlay.hidden=recovered;opBadge.hidden=!recovered;pollOperation();
@@ -191,7 +192,7 @@
     if(!progressJobs.size){clearInterval(progressTimer);progressTimer=null;operationOverlay.hidden=true;opBadge.hidden=true;op('.op-conflict').hidden=true}
     else pollOperation();
   }
-  const mutationCommands=new Set(['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','archiveEdit','restore','erase','eraseBatch','moduleConvert','moduleExtract']);
+  const mutationCommands=new Set(['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','archiveEdit','restore','erase','eraseBatch','restoreBatch','trashEraseBatch','moduleConvert','moduleExtract']);
   let operationErrors=[];
   const errorBadge=document.createElement('button');errorBadge.className='operation-error-badge';errorBadge.hidden=true;document.body.append(errorBadge);
   function refreshErrorBadge(){errorBadge.hidden=!operationErrors.length;errorBadge.innerHTML=iconLabel('info',operationErrors.length+' falha(s) · Detalhes')}
@@ -226,7 +227,7 @@
       if(mutationCommands.has(command)){invalidateDirectories();}
       if (onDone) onDone(response);
       else { toast(response.message || (response.ok?'Operação concluída.':'Não foi possível concluir a operação.')); render(); }
-      if((response.ok||response.completed>0)&&['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','archiveEdit','restore','erase','eraseBatch','moduleConvert','moduleExtract'].includes(command)){
+      if((response.ok||response.completed>0)&&['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','archiveEdit','restore','erase','eraseBatch','restoreBatch','trashEraseBatch','moduleConvert','moduleExtract'].includes(command)){
         galleryCache.clear();galleryDirty=true;if(current()?.kind==='gallery')requestMediaIndex(true);
         moduleDirty=true;if(current()?.kind==='module')requestModuleIndex(true);
       }
@@ -270,24 +271,33 @@
   }
   function trashNativePath(path){
     if(path.length<2)return null;
+    if(!trashIds.has(path[1]))getDirectory(['Lixeira']);
     const record=trashIds.get(path[1]);
     return record?['Lixeira',record.id,record.name,...path.slice(2)]:null;
   }
   function getDirectory(path) {
     if (!Array.isArray(path) || !path.length) return [];
     if (path[0] === 'Lixeira' && path.length===1) {
-      const raw = asJson(android.trashList());
-      if (!raw.ok) return [];
-      trashIds.clear();
-      const used = new Set();
-      return raw.entries.map(entry => {
-        let name = entry.name;
-        if (used.has(name)) name += ' [' + entry.id.slice(0,8) + ']';
-        used.add(name);
-        trashIds.set(name, {id:entry.id,name:entry.name});
-        metadataCache.set(pathKey([...path,name]),{size:Number(entry.size)||0,originalName:entry.name,thumbUrl:entry.thumbUrl||'',date:entry.date,modified:entry.date,created:null});
-        return [name, entry.type];
+      const key=pathKey(path),cached=dirCache.get(key);
+      if(cached&&Date.now()-cached.timestamp<15000)return cached.entries;
+      const raw=asJson(android.trashList());
+      trashError=raw.ok?'':raw.message||'Não foi possível consultar a Lixeira.';
+      if(!raw.ok)return [];
+      const entries=raw.entries.map(entry=>{
+        let name=trashAliases.get(entry.id);
+        if(!name){
+          name=entry.name;
+          const dot=entry.type==='folder'?-1:name.lastIndexOf('.');
+          const stem=dot>0?name.slice(0,dot):name,ext=dot>0?name.slice(dot):'';
+          for(let i=1;trashIds.has(name);i++)name=stem+' ('+String(i).padStart(2,'0')+')'+ext;
+          trashAliases.set(entry.id,name);
+        }
+        trashIds.set(name,{id:entry.id,name:entry.name,original:entry.original,date:entry.date});
+        metadataCache.set(pathKey([...path,name]),{size:Number(entry.size)||0,originalName:entry.name,thumbUrl:entry.thumbUrl||'',date:entry.date,modified:Number(entry.modified)||entry.date,created:null,available:entry.available!==false});
+        return [name,entry.type];
       });
+      dirCache.set(key,{timestamp:Date.now(),entries,path:[...path],limit:entries.length,count:entries.length,truncated:false});
+      return entries;
     }
     const nativePath=path[0]==='Lixeira'?trashNativePath(path):isNativeFolder(path)?path:null;
     if (!nativePath) return [];
@@ -325,6 +335,12 @@
     return shown<total?'<button class="explorer-more" data-explorer-more>'+iconLabel('plus','Carregar mais')+'<small>'+shown+' / '+total+'</small></button>':'';
   }
   browserHTML=function(t){
+    if(t?.kind==='folder'&&t.path[0]==='Lixeira'){
+      const all=itemList(t),cached=dirCache.get(pathKey(t.path));
+      if(t.path.length===1&&trashError)return '<p class="explorer-notice">'+esc(trashError)+'</p><button class="explorer-more" data-trash-refresh>Atualizar</button>';
+      const shown=Math.min(t._trashLimit||120,all.length);
+      return (t.path.length===1?'<p class="module-note">'+all.length+' item(ns) na Lixeira · Não desinstale o Pandora antes de restaurar seus arquivos.</p>':'')+(cached?.truncated?'<p class="explorer-notice">Listagem limitada: '+cached.entries.length+' de '+cached.count+' itens.</p>':'')+explorerGridHTML(t,all.slice(0,shown),prefs(t),selectionMode&&t.id===active,'data-file','A Lixeira está vazia.')+(shown<all.length?'<button class="explorer-more" data-trash-more>Carregar mais · '+shown+' / '+all.length+'</button>':'');
+    }
     if(t?.kind!=='folder'||!isNativeFolder(t.path))return baseBrowserHTML(t);
     const key=pathKey(t.path),all=itemList(t),cached=dirCache.get(key);
     if(!cached){
@@ -410,6 +426,7 @@
     explorerObserver.observe(more);
   }
   $('pages').addEventListener('click',event=>{
+    if(event.target.closest('[data-trash-more],[data-trash-refresh]')){event.preventDefault();event.stopImmediatePropagation();if(event.target.closest('[data-trash-refresh]'))invalidateDirectories();else current()._trashLimit=(current()._trashLimit||120)+120;render();return}
     if(event.target.closest('[data-explorer-more]')){event.preventDefault();event.stopImmediatePropagation();appendExplorer(current());return}
     if(event.target.closest('[data-explorer-retry]')){event.preventDefault();event.stopImmediatePropagation();const key=pathKey(current().path);directoryErrors.delete(key);const cached=dirCache.get(key);if(cached)cached.timestamp=0;render()}
   },true);
@@ -417,6 +434,7 @@
   render=function(...args){
     readCount=0;
     const t=current();
+    if(t?.kind==='folder'&&t.path[0]==='Lixeira'){const key=pathKey(t.path);if(t._trashKey!==key){t._trashKey=key;t._trashLimit=120}}
     for(const tab of tabs)if(tab!==t)delete tab._explorerSnapshot;
     if(t?.kind==='folder'&&isNativeFolder(t.path)){
       const key=pathKey(t.path);
@@ -429,6 +447,7 @@
   const explorerCommandBase=command;
   command=function(action){
     const t=current();
+    if(action==='trash:refresh'&&t?.path[0]==='Lixeira'){hideMenu();invalidateDirectories();render();return}
     if(action==='explorer:refresh'&&t?.kind==='folder'&&isNativeFolder(t.path)){
       hideMenu();const key=pathKey(t.path);directoryPending.delete(key);directoryErrors.delete(key);removeDirectory(key);render();return;
     }
@@ -455,16 +474,14 @@
 
   aggregate = function(items, includeRoots=false, basePath=current().path) {
     if (!items.length) return {folders:0,files:0,bytes:0};
-    if (basePath[0] === 'Lixeira') {
-      return {folders:items.filter(([,t])=>t==='folder').length,files:items.filter(([,t])=>t!=='folder').length,bytes:0};
-    }
-    const paths = items.map(([name]) => filePath(basePath,name));
+    const paths = items.map(([name]) => basePath[0]==='Lixeira'?trashNativePath(filePath(basePath,name)):filePath(basePath,name)).filter(Boolean);
+    if(paths.length!==items.length)return {folders:0,files:0,bytes:0,unknown:true};
     const response = asJson(android.properties(JSON.stringify(paths)));
-    if (!response.ok) return {folders:0,files:0,bytes:0};
+    if (!response.ok) return {folders:0,files:0,bytes:0,unknown:true};
     return {
       folders: response.folders + (includeRoots?items.filter(([,type])=>type==='folder').length:0),
       files: response.files,
-      bytes: response.bytes
+      bytes: response.bytes,partial:Boolean(response.truncated||response.inaccessible)
     };
   };
 
@@ -858,11 +875,9 @@
     if (!deleteContext || current().id!==deleteContext.tabId) return;
     const path=[...deleteContext.path], names=[...deleteContext.names];
     if (path[0]==='Lixeira') {
-      if(path.length!==1){toast('Volte à raiz da Lixeira para excluir o item completo.');return}
-      const ids=names.map(n=>trashIds.get(n)?.id).filter(Boolean);
-      if (!ids.length) { toast('Seleção da Lixeira indisponível.'); return; }
-      closeModal();exitSelection();
-      perform('eraseBatch',{ids},r=>{render();toast(r.message||'Falha na exclusão.')});
+      const targets=names.map(n=>trashNativePath([...path,n])).filter(Boolean);
+      if(targets.length!==names.length||!targets.length){toast('Seleção da Lixeira indisponível.');return}
+      if(perform('trashEraseBatch',{paths:targets},r=>{render();toast(r.message||'Falha na exclusão.')})){closeModal();exitSelection()}
       return;
     }
     if (!$('moveToTrash')?.checked) {
@@ -878,20 +893,21 @@
 
   applyRestore = function() {
     if (!restoreContext || current().id!==restoreContext.id) return;
-    if(current().path.length!==1){toast('Volte à raiz da Lixeira para restaurar o item completo.');return}
-    const ids=restoreContext.names.map(n=>trashIds.get(n)?.id).filter(Boolean);
-    if(!ids.length) { toast('Nenhum item recuperável selecionado.'); return; }
-    const run=(i,done,errors)=>{
-      if(i>=ids.length) {
-        closeModal();exitSelection();render();
-        toast(done+' restaurado(s).'+(errors?' '+errors+' falha(s).':''));
-        return;
-      }
-      perform('restore',{id:ids[i]},r=>run(i+1,done+(r.ok?1:0),errors+(r.ok?0:1)));
-    };
-    run(0,0,0);
+    const targets=restoreContext.names.map(n=>trashNativePath([...restoreContext.path,n])).filter(Boolean);
+    if(targets.length!==restoreContext.names.length||!targets.length){toast('Seleção da Lixeira indisponível.');return}
+    if(perform('restoreBatch',{paths:targets},r=>{render();toast(r.message||'Falha na restauração.')})){closeModal();exitSelection()}
   };
 
+  const baseDetail=detail;
+  detail=function(){
+    const t=current();if(t.path[0]!=='Lixeira')return baseDetail();
+    const items=chosenItems(t);if(!items.length)return;
+    const row=(label,value)=>'<div class="property-row"><span>'+esc(label)+':</span><span>'+esc(String(value))+'</span></div>';
+    const stats=aggregate(items,true),single=items.length===1;
+    let body=row('Selecionados',items.length)+row('Arquivos',stats.unknown?'Indisponível':(stats.partial?'≥ ':'')+stats.files)+row('Pastas',stats.unknown?'Indisponível':(stats.partial?'≥ ':'')+stats.folders)+row('Tamanho',stats.unknown?'Indisponível':(stats.partial?'≥ ':'')+formatBytes(stats.bytes));
+    if(single){const name=items[0][0],record=trashIds.get(t.path[1]||name),m=meta(name,items[0][1],t.path);body=row('Nome',m.originalName||name)+body;if(record){body+=row('Origem',record.original+[...t.path.slice(2),...(t.path.length>1?[name]:[])].map(p=>'/'+p).join(''))+row('Excluído em',dateLabel(record.date))}}
+    modal('Propriedades',body);
+  };
   let chooserContext=null;
   function chooserDialog(payload){
     const context={payload:{...payload},tab:current().id,targets:[]};
