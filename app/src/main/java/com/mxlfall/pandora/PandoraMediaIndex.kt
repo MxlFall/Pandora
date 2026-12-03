@@ -39,9 +39,15 @@ internal object PandoraMediaIndex {
             val parts = source.getJSONArray(0)
             val base = rootFiles[parts.getString(0)] ?: continue
             var file = base
-            for (n in 1 until parts.length()) file = File(file, parts.getString(n))
-            val size = source.optLong(2)
-            val modified = source.optLong(3)
+            val segments = (1 until parts.length()).map { parts.getString(it) }
+            if (segments.isEmpty() || segments.any { runCatching { PandoraPathPolicy.validateSegment(it) }.isFailure }) continue
+            for (segment in segments) file = File(file, segment)
+            val basePath = runCatching { base.canonicalPath }.getOrNull() ?: continue
+            val filePath = runCatching { file.canonicalPath }.getOrNull() ?: continue
+            if (PandoraPathPolicy.indexRelative(basePath, filePath) != segments ||
+                !file.isFile || !file.canRead() || java.nio.file.Files.isSymbolicLink(file.toPath())) continue
+            val size = file.length().coerceAtLeast(0L)
+            val modified = file.lastModified().coerceAtLeast(0L)
             output.put(JSONArray()
                 .put(parts).put(source.getString(1)).put(size).put(modified)
                 .put(thumbnailUrl(file, modified, size)))
@@ -113,7 +119,7 @@ internal object PandoraMediaIndex {
             val base = roots[row.getString(0)] ?: continue
             var indexed = base
             for (j in 1 until row.length()) indexed = File(indexed, row.getString(j))
-            alreadyIndexed.add(indexed.absolutePath)
+            runCatching { indexed.canonicalPath }.getOrNull()?.let { alreadyIndexed.add(it) }
         }
         val visited = hashSetOf<String>()
         val queue = ArrayDeque<Pair<File, Int>>()
@@ -140,9 +146,7 @@ internal object PandoraMediaIndex {
                 if (output.length() >= limit) return true
                 if (java.nio.file.Files.isSymbolicLink(child.toPath())) continue
                 if (child.isDirectory) {
-                    if (child.name in setOf("data", "obb") &&
-                        directory.name == "Android") continue
-                    if (child.name in setOf(".thumbnails", "cache", ".cache", "pandora-trash")) continue
+                    if (PandoraPathPolicy.excludedIndexSegment(child.name, directory.name)) continue
                     queue.addLast(child to depth + 1)
                 } else if (child.isFile && child.canRead()) {
                     if (specialsOnly && child.extension.lowercase() !in specialImageSuffixes)
@@ -153,10 +157,7 @@ internal object PandoraMediaIndex {
                         ?: continue
                     val volume = locations.firstOrNull { (_, base)->PandoraPathPolicy.isChild(base,filePath) }?:continue
                     if(!alreadyIndexed.add(filePath))continue
-                    val relative = filePath.removePrefix(volume.second + File.separator).split(File.separatorChar)
-                    if (relative.isEmpty() || relative.any {
-                        it.isEmpty() || it == "." || it == ".." || '/' in it || '\\' in it
-                    }) continue
+                    val relative = PandoraPathPolicy.indexRelative(volume.second, filePath) ?: continue
                     val path = JSONArray().put(volume.first)
                     relative.forEach { path.put(it) }
                     val size = child.length().coerceAtLeast(0L)
@@ -197,6 +198,7 @@ internal object PandoraMediaIndex {
             putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
         }
         var truncated = false
+        val seen = hashSetOf<String>()
         // Some OEM MediaProviders reject the structured query arguments.
         // Fall back to an ordinary sorted query without losing the Gallery.
         val cursorResult = try {
@@ -217,29 +219,22 @@ internal object PandoraMediaIndex {
         }
         cursorResult?.use { cursor ->
             val pi = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATA)
-            val si = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
-            val di = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
             val ti = cursor.getColumnIndexOrThrow(typeColumn)
             while (cursor.moveToNext()) {
                 if (entries.length() >= limit) { truncated = true; break }
                 val path = cursor.getString(pi) ?: continue
-                val volume = locations.firstOrNull { (_, root) ->
-                    path.startsWith(root + File.separator)
-                } ?: continue
-                val relative = path.removePrefix(volume.second + File.separator)
-                    .split(File.separatorChar)
-                if (relative.isEmpty() || relative.any {
-                    it.isEmpty() || it == "." || it == ".." || '/' in it || '\\' in it
-                }) continue
-
+                val file = File(path)
+                if (!file.isFile || !file.canRead() || java.nio.file.Files.isSymbolicLink(file.toPath())) continue
+                val canonical = runCatching { file.canonicalPath }.getOrNull() ?: continue
+                val volume = locations.firstOrNull { (_, root) -> PandoraPathPolicy.isChild(root, canonical) } ?: continue
+                val relative = PandoraPathPolicy.indexRelative(volume.second, canonical) ?: continue
+                if (!seen.add(canonical)) continue
                 val segments = JSONArray().put(volume.first)
                 relative.forEach { segments.put(it) }
-                val size = cursor.getLong(si).coerceAtLeast(0L)
-                val modified = cursor.getLong(di).coerceAtLeast(0L) * 1000L
+                val size = file.length().coerceAtLeast(0L)
+                val modified = file.lastModified().coerceAtLeast(0L)
                 val type = if (cursor.getInt(ti) ==
                     MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO) "video" else "image"
-                val file = File(path)
-                if(!file.isFile||!file.canRead()||path.contains("/pandora-trash/")||path.contains("/Android/data/")||path.contains("/Android/obb/"))continue
                 entries.put(JSONArray()
                     .put(segments).put(type).put(size).put(modified)
                     .put(thumbnailUrl(file, modified, size)))
