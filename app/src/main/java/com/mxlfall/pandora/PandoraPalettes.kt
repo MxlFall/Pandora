@@ -16,6 +16,6 @@ internal object PandoraPalettes {
     val keys get()=palettes.keys
     fun systemKey(context:Context)=if((context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES)"dark" else "light"
     fun key(context:Context)=context.getSharedPreferences("pandora.appearance",0).getString("theme","dark").orEmpty().let{if(it=="system")systemKey(context) else if(it in keys)it else "dark"}
-    fun textScale(context:Context):Float=when(context.getSharedPreferences("pandora.appearance",0).getString("textScale","normal")){"large"->1.12f;"larger"->1.22f;else->1f}
+    fun textScale(context:Context):Float=when(context.getSharedPreferences("pandora.appearance",0).getString("textScale","normal")){"tiny"->.80f;"small"->.90f;"large"->1.12f;"larger"->1.22f;else->1f}
     fun get(context:Context)=palettes.getValue(key(context))
 }
