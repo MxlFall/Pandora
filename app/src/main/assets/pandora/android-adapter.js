@@ -1548,12 +1548,12 @@
   window.PandoraSafResult=(ok,message)=>{
     invalidateDirectories();render();toast(message);
   };
-  const storageSettingsBase=()=>'<button class="settings-storage-button" data-saf-settings>'+iconLabel('folder','Autorizar escrita no cartão SD')+'</button><p class="module-note">'+(rootNames.has('Cartão SD')?(android.sdWriteAuthorized()?'Raiz do cartão autorizada.':'Raiz sem autorização completa; permissões de subpastas podem estar ativas.'):'Cartão SD não encontrado.')+'</p>';
+  const storageSettingsBase=()=>'<button class="settings-storage-button" data-saf-settings>'+iconLabel('folder','Autorizar escrita no cartão SD')+'</button><p class="module-note">'+(rootNames.has('Cartão SD')?(android.sdWriteAuthorized()?'Raiz do cartão autorizada.':'Raiz sem autorização completa; permissões de subpastas podem estar ativas.'):'Cartão SD não encontrado.')+'</p><p class="settings-sd-help">A autorização permite criar, renomear, mover e apagar arquivos no cartão SD somente nos locais escolhidos no seletor do Android. Escolha a raiz do cartão ou a pasta desejada e confirme “Usar esta pasta”. O Android pode restringir algumas pastas.</p>';
   const thumbnailLimits=[0,32,64,128,256];
   function thumbnailLimit(){try{const n=Number(android.thumbnailCacheLimitMb());return thumbnailLimits.includes(n)?n:64}catch(_){return 64}}
   window.PandoraStorageSettings=()=>{
     const selected=thumbnailLimit();
-    return storageSettingsBase()+'<section class="settings-section thumbnail-settings"><h3>'+iconLabel('image','Cache de miniaturas')+'</h3><div class="theme-font-choices" role="group" aria-label="Limite do cache em disco">'+thumbnailLimits.map(n=>'<button data-thumb-cache-limit="'+n+'" aria-pressed="'+(selected===n)+'">'+(n===0?'Desativado':n+' MiB')+'</button>').join('')+'</div><p class="note">Limite do cache de miniaturas em disco. Desativar libera esse cache; as miniaturas podem ser recriadas sob demanda. Seus arquivos originais não são alterados.</p></section>';
+    return storageSettingsBase()+settingsGroupStart('cache','image','Cache de miniaturas')+'<div class="theme-font-choices" role="group" aria-label="Limite do cache em disco">'+thumbnailLimits.map(n=>'<button data-thumb-cache-limit="'+n+'" aria-pressed="'+(selected===n)+'">'+(n===0?'Desativado':n+' MiB')+'</button>').join('')+'</div><p class="note">Limite do cache de miniaturas em disco. Desativar libera esse cache; as miniaturas podem ser recriadas sob demanda. Seus arquivos originais não são alterados.</p></div></details>';
   };
   $('pages').addEventListener('click',e=>{
     const button=e.target.closest('[data-thumb-cache-limit]');if(!button)return;
