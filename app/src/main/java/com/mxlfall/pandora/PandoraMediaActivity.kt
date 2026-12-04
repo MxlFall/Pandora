@@ -162,38 +162,73 @@ class PandoraMediaActivity:ComponentActivity(){
     private var previewRunning:String?=null
     private data class PreparedImage(val path:String,val filePath:String,val modified:Long,val size:Long,val drawable:BitmapDrawable)
     private val preparedLock=Any()
-    private var preparedImage:PreparedImage?=null
+    private val preparedImages=linkedMapOf<String,PreparedImage>()
+    private val prepareWorker=Executors.newSingleThreadExecutor()
+    private var prepareFuture:java.util.concurrent.Future<*>?=null
     private var lastImageIndex=-1
     private var navigationDirection=1
-    private fun clearPrepared(){synchronized(preparedLock){preparedImage?.drawable?.bitmap?.recycle();preparedImage=null}}
+    @Volatile private var prepareEpoch=0
+    private fun clearPrepared(){
+        prepareEpoch++;prepareFuture?.cancel(true);prepareFuture=null
+        synchronized(preparedLock){preparedImages.values.forEach{it.drawable.bitmap.recycle()};preparedImages.clear()}
+    }
     private fun takePrepared(path:String,f:File):BitmapDrawable?=synchronized(preparedLock){
-        val item=preparedImage?:return@synchronized null
-        preparedImage=null
-        if(item.path==path&&item.filePath==f.absolutePath&&item.modified==f.lastModified()&&item.size==f.length())item.drawable
+        val item=preparedImages.remove(path)?:return@synchronized null
+        if(item.filePath==f.absolutePath&&item.modified==f.lastModified()&&item.size==f.length())item.drawable
         else{item.drawable.bitmap.recycle();null}
     }
     private fun prepareNeighbor(token:Int){
-        val path=paths.getOrNull(index+navigationDirection)?:paths.getOrNull(index-navigationDirection)?:run{clearPrepared();return}
-        if(session.bridge.isArchivePath(path)||session.bridge.isTrashPath(path)||isVideoPath(path)){clearPrepared();return}
-        val name=JSONArray(path).let{it.getString(it.length()-1)}
-        if(name.substringAfterLast('.').lowercase() !in setOf("jpg","jpeg","jpe","png","bmp")){clearPrepared();return}
-        executor.execute{
-            if(dead||token!=generation)return@execute
-            var candidate:BitmapDrawable?=null
-            try{
-                val f=session.bridge.viewerFile(path);val modified=f.lastModified();val length=f.length()
-                val cap=PandoraMediaBudget.nextImageBytes(mediaMemory.memoryClass,mediaMemory.isLowRamDevice)
-                val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true};BitmapFactory.decodeFile(f.absolutePath,bounds)
-                if(bounds.outWidth<=0||bounds.outHeight<=0||bounds.outWidth.toLong()*bounds.outHeight>cap.toLong()/4)return@execute
-                if(dead||token!=generation)return@execute
-                val d=decode(f,null)
-                val ready=d as? BitmapDrawable
-                if(ready==null){(d as? GifDrawable)?.recycle();return@execute}
-                candidate=ready
-                if(ready.bitmap.allocationByteCount>cap||f.lastModified()!=modified||f.length()!=length)return@execute
-                synchronized(preparedLock){if(!dead&&token==generation){preparedImage?.drawable?.bitmap?.recycle();preparedImage=PreparedImage(path,f.absolutePath,modified,length,ready);candidate=null}}
-            }catch(_:Exception){}catch(_:OutOfMemoryError){}finally{candidate?.bitmap?.recycle()}
+        prepareFuture?.cancel(true)
+        val epoch=++prepareEpoch
+        val nearby=listOfNotNull(paths.getOrNull(index+navigationDirection),paths.getOrNull(index-navigationDirection))
+            .distinct().filter{path->
+                !session.bridge.isArchivePath(path)&&!session.bridge.isTrashPath(path)&&!isVideoPath(path)&&
+                    JSONArray(path).let{it.getString(it.length()-1)}.substringAfterLast('.').lowercase() in setOf("jpg","jpeg","jpe","png","bmp")
+            }
+        synchronized(preparedLock){
+            val old=preparedImages.keys.filter{it !in nearby}
+            old.forEach{preparedImages.remove(it)?.drawable?.bitmap?.recycle()}
         }
+        if(nearby.isEmpty())return
+        val cap=PandoraMediaBudget.nextImageBytes(mediaMemory.memoryClass,mediaMemory.isLowRamDevice)
+        prepareFuture=prepareWorker.submit{
+            for(path in nearby){
+                if(dead||token!=generation||epoch!=prepareEpoch||Thread.currentThread().isInterrupted)break
+                var candidate:BitmapDrawable?=null
+                try{
+                    val f=session.bridge.viewerFile(path);val modified=f.lastModified();val length=f.length()
+                    val remaining=synchronized(preparedLock){
+                        if(preparedImages[path]?.let{it.filePath==f.absolutePath&&it.modified==modified&&it.size==length}==true)-1
+                        else{preparedImages.remove(path)?.drawable?.bitmap?.recycle();cap-preparedImages.values.sumOf{it.drawable.bitmap.allocationByteCount}}
+                    }
+                    if(remaining<=0)continue
+                    val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true};BitmapFactory.decodeFile(f.absolutePath,bounds)
+                    if(bounds.outWidth<=0||bounds.outHeight<=0||bounds.outWidth.toLong()*bounds.outHeight>remaining.toLong()/4)continue
+                    if(dead||token!=generation||epoch!=prepareEpoch)break
+                    val d=decode(f,null)
+                    val ready=d as? BitmapDrawable
+                    if(ready==null){(d as? GifDrawable)?.recycle();continue}
+                    candidate=ready
+                    if(ready.bitmap.allocationByteCount>remaining||f.lastModified()!=modified||f.length()!=length)continue
+                    synchronized(preparedLock){
+                        if(!dead&&token==generation&&epoch==prepareEpoch&&preparedImages.values.sumOf{it.drawable.bitmap.allocationByteCount}+ready.bitmap.allocationByteCount<=cap){
+                            preparedImages[path]=PreparedImage(path,f.absolutePath,modified,length,ready);candidate=null
+                        }
+                    }
+                }catch(_:Exception){}catch(_:OutOfMemoryError){}finally{candidate?.bitmap?.recycle()}
+            }
+        }
+    }
+    // Image dimensions are read on the decoding worker, never during a gesture.
+    private fun originalImageSize(f:File):android.util.Size?{
+        if(f.extension.lowercase() !in setOf("jpg","jpeg","jpe","png","bmp","webp"))return null
+        return runCatching{
+            val opts=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+            BitmapFactory.decodeFile(f.absolutePath,opts)
+            if(opts.outWidth<=0||opts.outHeight<=0)return@runCatching null
+            val orientation=runCatching{android.media.ExifInterface(f.absolutePath).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION,1)}.getOrDefault(1)
+            if(orientation in 5..8)android.util.Size(opts.outHeight,opts.outWidth)else android.util.Size(opts.outWidth,opts.outHeight)
+        }.getOrNull()
     }
     private val thumbnailViews=mutableMapOf<String,ImageView>()
     private var thumbGeneration=0
@@ -520,6 +555,7 @@ class PandoraMediaActivity:ComponentActivity(){
     private fun load(key:String?=null){
         if(dead||paths.isEmpty()){finish();return}
         val token=++generation
+        prepareEpoch++;prepareFuture?.cancel(true);prepareFuture=null
         ui.removeCallbacks(loadingNotice)
         val target=paths[index]
         if(lastImageIndex>=0&&index!=lastImageIndex)navigationDirection=if(index>lastImageIndex)1 else -1
@@ -547,13 +583,16 @@ class PandoraMediaActivity:ComponentActivity(){
             var f:File?=null
             var drawable:Drawable?=null
             var movie=false
+            var sourceSize:android.util.Size?=null
             var failure:Exception?=null
             try{
                 val resolved=session.bridge.viewerFile(path)
                 f=resolved
                 movie=session.bridge.viewerType(resolved)=="video"
-                if(!movie)drawable=(if(key==null)takePrepared(path,resolved)else null)?:decode(resolved,key)
-                else clearPrepared()
+                if(!movie){
+                    drawable=(if(key==null)takePrepared(path,resolved)else null)?:decode(resolved,key)
+                    if(token==generation)sourceSize=originalImageSize(resolved)
+                }
             }catch(e:Exception){failure=e}
             catch(e:OutOfMemoryError){failure=IllegalStateException("Imagem grande demais para a memória disponível.")}
             runOnUiThread{
@@ -567,7 +606,7 @@ class PandoraMediaActivity:ComponentActivity(){
                 }else if(movie&&f!=null)openVideo(f!!)
                 else if(drawable!=null){
                     image.setImageDrawable(drawable);image.visibility=View.VISIBLE;image.reset()
-                    image.setRegionFile(f)
+                    image.setRegionFile(f,sourceSize)
                     applyImageBackground()
                     loadingPreview.visibility=View.GONE;loadingPreview.setImageDrawable(null)
                     (drawable as? Animatable)?.start()
@@ -1549,6 +1588,8 @@ class PandoraMediaActivity:ComponentActivity(){
                 item(animated,"Exportar todos os quadros (ZIP)",R.drawable.mv_copy){exportGifFrames(true)}
             }
             val zoom=group(improvements,"Zoom")
+            item(zoom,"Zoom 1:1 (pixels da imagem)",R.drawable.mv_image){image.zoomOneToOne()}
+            item(zoom,"Ajustar à tela",R.drawable.mv_image){image.resetZoom()}
             check(zoom,"Habilitar Zoom de pixels",pixelZoom){pixelZoom=it;image.forcePixels=it;playbackPrefs.edit().putBoolean("pixelZoom",it).apply()}
             check(zoom,"Habilitar Zoom aprofundado",imageDeepZoom){imageDeepZoom=it;image.deepZoom=it;playbackPrefs.edit().putBoolean("imageDeepZoom",it).apply()}
         }
@@ -1749,8 +1790,16 @@ class PandoraMediaActivity:ComponentActivity(){
         if(resumeVideo){player?.play();resumeVideo=false}
         if(::image.isInitialized&&!animationPaused)(image.drawable as? Animatable)?.start()
     }
+    override fun onTrimMemory(level:Int){
+        super.onTrimMemory(level)
+        if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW){
+            clearPrepared()
+            if(::image.isInitialized)image.trimRegions()
+            if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)previewCache.evictAll()
+        }
+    }
     override fun onDestroy(){
-        activeTrashOperation?.cancel();trashProgressDialog?.dismiss();trashProgressDialog=null;dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow();clearPrepared();previewWorker.shutdownNow();previewPending.clear();previewCache.evictAll()
+        activeTrashOperation?.cancel();trashProgressDialog?.dismiss();trashProgressDialog=null;dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow();clearPrepared();prepareWorker.shutdownNow();previewWorker.shutdownNow();previewPending.clear();previewCache.evictAll()
         if(::video.isInitialized)releasePlayer()
         if(::image.isInitialized){clearImage();image.closeRegions()}
         super.onDestroy()
@@ -1761,37 +1810,59 @@ internal class MediaZoomView(context:android.content.Context):ImageView(context)
     private var zoom=1f;private var angle=0f;private var dx=0f;private var dy=0f
     private var flipX=1f;private var flipY=1f
     private var regionFile:File?=null
-    private var regionGeneration=0
+    private var sourceSize:android.util.Size?=null
+    @Volatile private var regionGeneration=0
+    @Volatile private var regionsClosed=false
     private var regionBitmap:Bitmap?=null
     private var regionRect:RectF?=null
+    private var regionBusy=false
+    private var oneToOne=false
     private val regionWorker=Executors.newSingleThreadExecutor()
     private val regionTask=Runnable{requestRegion()}
-    fun setRegionFile(f:File?){
+    private val regionBudget by lazy{
+        val am=context.getSystemService(android.app.ActivityManager::class.java)
+        PandoraMediaBudget.regionPixels(am.memoryClass,am.isLowRamDevice)
+    }
+    fun setRegionFile(f:File?,size:android.util.Size?=null){
+        sourceSize=size;oneToOne=false
         regionFile=f?.takeIf{it.extension.lowercase() in setOf("jpg","jpeg","jpe","png")}
-        regionGeneration++;removeCallbacks(regionTask);regionBitmap=null;regionRect=null;invalidate()
+        trimRegions()
         scheduleRegion()
     }
+    fun trimRegions(){
+        regionGeneration++;removeCallbacks(regionTask);regionBitmap=null;regionRect=null;invalidate()
+    }
     fun mirror(horizontal:Boolean){if(horizontal)flipX=-flipX else flipY=-flipY;resetZoom()}
+    private fun wantsRegion()=!regionsClosed&&regionFile!=null&&(oneToOne||(deepZoom&&zoom>1.25f))
     private fun scheduleRegion(){
-        regionGeneration++;regionBitmap=null;regionRect=null
-        removeCallbacks(regionTask)
-        if(deepZoom&&zoom>1.5f&&regionFile!=null)postDelayed(regionTask,130)
+        regionGeneration++;removeCallbacks(regionTask)
+        if(wantsRegion())postDelayed(regionTask,85)
+        else{regionBitmap=null;regionRect=null}
         invalidate()
     }
     private fun requestRegion(){
+        if(regionBusy||!wantsRegion())return
         val f=regionFile?:return
         val d=drawable?:return
-        // Only opaque images with normal EXIF orientation, avoiding double blending or wrong coordinates.
+        // Only opaque images with normal EXIF orientation: overlaying alpha or
+        // mismatching decoder coordinates would corrupt the displayed image.
         if((d as? BitmapDrawable)?.bitmap?.hasAlpha()!=false)return
         val inverse=Matrix()
         if(!imageMatrix.invert(inverse))return
         val view=RectF(0f,0f,width.toFloat(),height.toFloat());inverse.mapRect(view)
         val dw=d.intrinsicWidth.toFloat();val dh=d.intrinsicHeight.toFloat()
         if(dw<=0||dh<=0||!view.intersect(0f,0f,dw,dh))return
-        val viewW=width;val viewH=height;val stamp=regionGeneration
+        // Slight overscan reduces visible quality changes while panning.
+        view.inset(-view.width()*.12f,-view.height()*.12f)
+        view.intersect(0f,0f,dw,dh)
+        val stamp=regionGeneration
+        val viewW=width;val viewH=height
+        val pixels=regionBudget
+        regionBusy=true
         regionWorker.execute{
             var bitmap:Bitmap?=null;var rectangle:RectF?=null
             try{
+                if(stamp!=regionGeneration||regionsClosed)return@execute
                 val orientation=runCatching{android.media.ExifInterface(f.absolutePath).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION,1)}.getOrDefault(1)
                 if(orientation!=1&&orientation!=0)return@execute
                 val decoder=BitmapRegionDecoder.newInstance(f.absolutePath,false)?:return@execute
@@ -1801,18 +1872,26 @@ internal class MediaZoomView(context:android.content.Context):ImageView(context)
                     val x=sw/dw;val y=sh/dh
                     val region=Rect(floor(view.left*x).toInt().coerceIn(0,sw-1),floor(view.top*y).toInt().coerceIn(0,sh-1),
                         ceil(view.right*x).toInt().coerceIn(1,sw),ceil(view.bottom*y).toInt().coerceIn(1,sh))
-                    if(region.width()<=0||region.height()<=0)return@execute
-                    var sample=1
-                    while(region.width().toLong()*region.height()/(sample.toLong()*sample)>3_000_000L ||
-                        (region.width()/sample>viewW*2&&region.height()/sample>viewH*2))sample*=2
+                    if(region.width()<=0||region.height()<=0||stamp!=regionGeneration)return@execute
+                    var sample=PandoraMediaBudget.regionSample(region.width(),region.height(),pixels)
+                    while(sample<1 shl 29&&region.width()/sample>viewW*2&&region.height()/sample>viewH*2)sample*=2
                     bitmap=decoder.decodeRegion(region,BitmapFactory.Options().apply{inSampleSize=sample;inPreferredConfig=Bitmap.Config.ARGB_8888})
                     rectangle=RectF(region.left/x,region.top/y,region.right/x,region.bottom/y)
                 }finally{decoder.recycle()}
-            }catch(_:Exception){}catch(_:OutOfMemoryError){}
-            val result=bitmap
-            post{
-                if(stamp==regionGeneration&&regionFile==f){regionBitmap=result;regionRect=rectangle;invalidate()}
-                else result?.recycle()
+            }catch(_:Exception){}catch(_:OutOfMemoryError){}finally{
+                val result=bitmap
+                // Only one worker request may be active. If the viewport changed,
+                // discard stale output and request the latest viewport instead.
+                val posted=post{
+                    regionBusy=false
+                    if(!regionsClosed&&stamp==regionGeneration&&regionFile==f&&wantsRegion()){
+                        if(result!=null&&rectangle!=null){regionBitmap=result;regionRect=rectangle;invalidate()}
+                    }else result?.recycle()
+                    if(!regionsClosed&&stamp!=regionGeneration&&wantsRegion()){
+                        removeCallbacks(regionTask);postDelayed(regionTask,85)
+                    }
+                }
+                if(!posted)result?.recycle()
             }
         }
     }
@@ -1825,22 +1904,41 @@ internal class MediaZoomView(context:android.content.Context):ImageView(context)
         canvas.drawBitmap(bitmap,null,rect,Paint().apply{isFilterBitmap=!forcePixels})
         canvas.restore()
     }
-    fun closeRegions(){setRegionFile(null);regionWorker.shutdownNow()}
+    fun closeRegions(){regionsClosed=true;setRegionFile(null);regionWorker.shutdownNow()}
     var forcePixels=false
         set(value){field=value;applyMatrix()}
     var deepZoom=false
         set(value){field=value;if(!value&&zoom>6f)resetZoom()else applyMatrix()}
+    private fun fitScale():Float{
+        val d=drawable?:return 1f
+        val rotated=angle%180f!=0f
+        val w=if(rotated)d.intrinsicHeight else d.intrinsicWidth
+        val h=if(rotated)d.intrinsicWidth else d.intrinsicHeight
+        return min(width.toFloat()/w.coerceAtLeast(1),height.toFloat()/h.coerceAtLeast(1)).coerceAtLeast(.000001f)
+    }
+    private fun oneToOneFactor():Float{
+        val d=drawable?:return 1f
+        val bmp=(d as? BitmapDrawable)?.bitmap
+        val w=sourceSize?.width?:bmp?.width?:d.intrinsicWidth
+        val h=sourceSize?.height?:bmp?.height?:d.intrinsicHeight
+        val pixelScale=min(w.toFloat()/d.intrinsicWidth.coerceAtLeast(1),h.toFloat()/d.intrinsicHeight.coerceAtLeast(1))
+        return (pixelScale/fitScale()).coerceIn(.001f,128f)
+    }
+    fun zoomOneToOne(){
+        if(drawable==null||width<=0||height<=0)return
+        oneToOne=true;zoom=oneToOneFactor();dx=0f;dy=0f;applyMatrix()
+    }
     private fun maxZoom():Float{
-        if(!deepZoom)return 6f
+        if(!deepZoom)return max(6f,oneToOneFactor())
         val d=drawable?:return 64f
         val fit=min(width.toFloat()/d.intrinsicWidth.coerceAtLeast(1),height.toFloat()/d.intrinsicHeight.coerceAtLeast(1))
         return (8f/fit.coerceAtLeast(.001f)).coerceIn(32f,128f)
     }
-    val zoomed:Boolean get()=zoom>1.01f
+    val zoomed:Boolean get()=abs(zoom-1f)>.01f
     var onTap:(()->Unit)?=null
     private val scaling=ScaleGestureDetector(context,object:ScaleGestureDetector.SimpleOnScaleGestureListener(){
         override fun onScale(d:ScaleGestureDetector):Boolean{
-            val old=zoom;zoom=(zoom*d.scaleFactor).coerceIn(1f,maxZoom())
+            val old=zoom;oneToOne=false;zoom=(zoom*d.scaleFactor).coerceIn(min(1f,oneToOneFactor()),max(maxZoom(),oneToOneFactor()))
             val ratio=zoom/old
             dx=(dx-(d.focusX-width/2f))*ratio+(d.focusX-width/2f)
             dy=(dy-(d.focusY-height/2f))*ratio+(d.focusY-height/2f)
@@ -1857,10 +1955,10 @@ internal class MediaZoomView(context:android.content.Context):ImageView(context)
     })
     init{scaleType=ScaleType.MATRIX;isClickable=true;contentDescription="Imagem; toque duplo ou pinça para ampliar"}
     override fun performClick():Boolean{super.performClick();onTap?.invoke();return true}
-    fun resetZoom(){zoom=1f;dx=0f;dy=0f;applyMatrix()}
+    fun resetZoom(){oneToOne=false;zoom=1f;dx=0f;dy=0f;applyMatrix()}
     fun reset(){angle=0f;flipX=1f;flipY=1f;resetZoom()}
     fun rotateImage(degrees:Float=90f){angle=(angle+degrees+360f)%360f;resetZoom()}
-    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){super.onSizeChanged(w,h,oldw,oldh);applyMatrix()}
+    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){super.onSizeChanged(w,h,oldw,oldh);if(oneToOne)zoom=oneToOneFactor();applyMatrix()}
     override fun onTouchEvent(e:MotionEvent):Boolean{scaling.onTouchEvent(e);gestures.onTouchEvent(e);return true}
     private fun applyMatrix(){
         val d=drawable?:return
