@@ -14,6 +14,15 @@ class PandoraMediaBudgetTest {
         assertEquals(8*1024*1024,PandoraMediaBudget.archiveThumbnailBytes(256,false))
     }
 
+    @Test fun regionSamplingBoundsDecodedPixels(){
+        assertEquals(1_250_000L,PandoraMediaBudget.regionPixels(128,false))
+        assertEquals(2_500_000L,PandoraMediaBudget.regionPixels(256,false))
+        assertEquals(1,PandoraMediaBudget.regionSample(1000,1000,1_250_000))
+        assertEquals(4,PandoraMediaBudget.regionSample(4000,3000,1_250_000))
+        val sample=PandoraMediaBudget.regionSample(Int.MAX_VALUE,1,1_250_000)
+        assertTrue((Int.MAX_VALUE.toLong()+sample-1)/sample<=1_250_000L)
+    }
+
     @Test fun constrainedDevicesUseSmallerBudgets(){
         assertTrue(PandoraMediaBudget.low(128,false))
         assertTrue(PandoraMediaBudget.low(512,true))
