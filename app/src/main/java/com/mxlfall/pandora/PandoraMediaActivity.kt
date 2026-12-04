@@ -91,7 +91,7 @@ class PandoraMediaActivity:ComponentActivity(){
     private var locked=false
     private var activeTrashOperation:PandoraOperation?=null
     private var trashProgressDialog:AlertDialog?=null
-    private data class ExportRequest(val path:String,val mime:String,val ext:String)
+    private data class ExportRequest(val path:String,val mime:String,val ext:String,val privateCopy:Boolean=false)
     private var exportRequest:ExportRequest?=null
     private fun inTrash()=paths.getOrNull(index)?.let{session.bridge.isTrashPath(it)||session.bridge.isArchivePath(it)}==true
     private var imageBackground="auto"
@@ -107,6 +107,11 @@ class PandoraMediaActivity:ComponentActivity(){
     private var horizontalBase=0L
     private var horizontalTarget=0L
     private var pageZone=false
+    private var imageBrightnessGesture=true
+    private var imageDismissGesture=true
+    private var imageDismissDrag=false
+    private var imageRotationGesture=false
+    private var imageOneFingerZoom=true
     private var gestureConsumed=false
     private var startRelativeX=0f
     private var seekStepSeconds=10
@@ -329,6 +334,10 @@ class PandoraMediaActivity:ComponentActivity(){
         videoThumbs=playbackPrefs.getBoolean("videoThumbs",false)
         videoFit=playbackPrefs.getInt("videoFit",androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT)
         pixelZoom=playbackPrefs.getBoolean("pixelZoom",false)
+        imageBrightnessGesture=playbackPrefs.getBoolean("imageBrightnessGesture",true)
+        imageDismissGesture=playbackPrefs.getBoolean("imageDismissGesture",true)
+        imageRotationGesture=playbackPrefs.getBoolean("imageRotationGesture",false)
+        imageOneFingerZoom=playbackPrefs.getBoolean("imageOneFingerZoom",true)
         volumeControlStream=android.media.AudioManager.STREAM_MUSIC
         val value=PandoraMediaSessions.take(intent.getStringExtra("session").orEmpty())
         if(value==null){Toast.makeText(this,"Abra a mídia novamente.",Toast.LENGTH_SHORT).show();finish();return}
@@ -339,7 +348,7 @@ class PandoraMediaActivity:ComponentActivity(){
         WindowCompat.setDecorFitsSystemWindows(window,false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         stage=FrameLayout(this).apply{setBackgroundColor(Color.BLACK)}
-        image=MediaZoomView(this).apply{visibility=View.GONE;forcePixels=pixelZoom;deepZoom=imageDeepZoom;onTap={setChrome(!chrome)}}
+        image=MediaZoomView(this).apply{visibility=View.GONE;forcePixels=pixelZoom;deepZoom=imageDeepZoom;oneFingerEnabled=imageOneFingerZoom;rotationEnabled=imageRotationGesture;onTap={setChrome(!chrome)}}
         neighbor=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_CENTER;setBackgroundColor(Color.BLACK);visibility=View.GONE}
         stage.addView(neighbor,FrameLayout.LayoutParams(-1,-1))
         stage.addView(image,FrameLayout.LayoutParams(-1,-1))
@@ -718,6 +727,16 @@ class PandoraMediaActivity:ComponentActivity(){
             exportImage(ExportRequest(paths[index],mime,ext))
         }
     }
+    private fun showExifRemoval(){
+        val f=file?:return
+        if(busy||isVideo)return
+        if(f.extension.lowercase() !in setOf("jpg","jpeg","jpe")){
+            Toast.makeText(this,"Cópia sem EXIF disponível inicialmente para JPEG.",Toast.LENGTH_LONG).show();return
+        }
+        AlertDialog.Builder(this).setTitle("Criar cópia sem EXIF")
+            .setMessage("Salvar uma nova imagem PNG, sem copiar os metadados EXIF do JPEG. A orientação visual será preservada pelo decodificador. O original não será alterado. O PNG pode ser maior.")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Salvar cópia"){_,_->exportImage(ExportRequest(paths[index],"image/png","png",true))}.show()
+    }
     private fun exportImage(request:ExportRequest){
         if(busy)return
         busy=true;updateNav();setStatus("Convertendo…")
@@ -726,9 +745,10 @@ class PandoraMediaActivity:ComponentActivity(){
                 val source=session.bridge.viewerFile(request.path)
                 val ext=source.extension.lowercase()
                 val folder=session.bridge.conversionFolder()
-                var target=File(folder,source.nameWithoutExtension+"."+request.ext)
+                val stem=source.nameWithoutExtension+if(request.privateCopy)" - sem EXIF" else ""
+                var target=File(folder,stem+"."+request.ext)
                 var suffix=1
-                while(target.exists()){target=File(folder,source.nameWithoutExtension+" ("+(suffix++)+")."+request.ext)}
+                while(target.exists()){target=File(folder,stem+" ("+(suffix++)+")."+request.ext)}
                 val temp=File(folder,".pandora-"+UUID.randomUUID()+".part")
                 try{
                 if(ext in setOf("rpgmvp","png_")&&request.ext=="png"){
@@ -743,7 +763,8 @@ class PandoraMediaActivity:ComponentActivity(){
                         Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888).also{out->d.setBounds(0,0,w,h);d.draw(Canvas(out))}
                     }else{
                         ImageDecoder.decodeBitmap(ImageDecoder.createSource(source)){decoder,info,_->
-                            require(info.size.width.toLong()*info.size.height<=16_000_000){"Imagem grande demais para exportação integral nesta versão."}
+                            val maxPixels=if(request.privateCopy)PandoraMediaBudget.imagePixels(mediaMemory.memoryClass,mediaMemory.isLowRamDevice).toLong() else 16_000_000L
+                            require(info.size.width.toLong()*info.size.height<=maxPixels){"Imagem grande demais para exportação integral nesta versão."}
                             decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
                         }
                     }
@@ -777,7 +798,7 @@ class PandoraMediaActivity:ComponentActivity(){
             if(bounds.outWidth>0&&bounds.outHeight>0)details.add("Resolução original" to (bounds.outWidth.toString()+" × "+bounds.outHeight))
             runCatching{
                 val exif=android.media.ExifInterface(f.absolutePath)
-                val tags=listOf("Make" to "Fabricante","Model" to "Câmera","DateTimeOriginal" to "Data da captura","Orientation" to "Orientação","ExposureTime" to "Exposição","FNumber" to "Abertura","PhotographicSensitivity" to "ISO","FocalLength" to "Distância focal","Software" to "Software","WhiteBalance" to "Balanço de branco","Flash" to "Flash")
+                val tags=listOf("Make" to "Fabricante","Model" to "Câmera","DateTimeOriginal" to "Data da captura","Orientation" to "Orientação","ExposureTime" to "Exposição","FNumber" to "Abertura","PhotographicSensitivity" to "ISO","FocalLength" to "Distância focal","Software" to "Software","WhiteBalance" to "Balanço de branco","Flash" to "Flash","LensMake" to "Fabricante da lente","LensModel" to "Lente","DateTimeDigitized" to "Digitalização","ExposureBiasValue" to "Compensação de exposição","ExposureProgram" to "Programa de exposição","MeteringMode" to "Medição","FocalLengthIn35mmFilm" to "Distância focal equivalente","ColorSpace" to "Espaço de cor","Artist" to "Autor","Copyright" to "Direitos autorais","GPSLatitude" to "Latitude (EXIF)","GPSLatitudeRef" to "Hemisfério latitude","GPSLongitude" to "Longitude (EXIF)","GPSLongitudeRef" to "Hemisfério longitude","GPSAltitude" to "Altitude (EXIF)")
                 for((tag,label)in tags)exif.getAttribute(tag)?.takeIf{it.isNotBlank()}?.let{details.add(label to it)}
             }
             runOnUiThread{
@@ -1461,12 +1482,24 @@ class PandoraMediaActivity:ComponentActivity(){
                 trashSelected(listOf(paths[index]))
             }.show()
     }
+    private val infoFields=listOf("format" to "Formato","size" to "Tamanho","resolution" to "Resolução","duration" to "Duração","modified" to "Modificação","path" to "Caminho")
+    private fun infoKeys()=playbackPrefs.getStringSet("detailFields",infoFields.map{it.first}.toSet()).orEmpty().toSet()
+    private fun chooseInfoFields(){
+        val current=infoKeys()
+        val picked=BooleanArray(infoFields.size){infoFields[it].first in current}
+        AlertDialog.Builder(this).setTitle("Detalhes do visualizador")
+            .setMultiChoiceItems(infoFields.map{it.second}.toTypedArray(),picked){_,i,checked->picked[i]=checked}
+            .setNegativeButton("Cancelar",null).setNeutralButton("Restaurar"){_,_->playbackPrefs.edit().remove("detailFields").apply()}
+            .setPositiveButton("Salvar"){_,_->playbackPrefs.edit().putStringSet("detailFields",infoFields.filterIndexed{i,_->picked[i]}.map{it.first}.toSet()).apply()}.show()
+    }
     private fun showInfo(){
         val f=file?:return
-        val size=if(isVideo)player?.videoSize?.let{it.width.toString()+" × "+it.height}else image.drawable?.let{it.intrinsicWidth.toString()+" × "+it.intrinsicHeight+" (prévia)"}
+        val fields=infoKeys()
+        val size=if(isVideo)player?.videoSize?.let{it.width.toString()+" × "+it.height}else image.originalSizeLabel()
         val duration=player?.duration?.takeIf{it>=0}?.let{(it/60000).toString()+" min "+(it/1000%60)+" s"}
-        val text=listOfNotNull(f.name,"Formato: "+f.extension.uppercase(),"Tamanho: "+android.text.format.Formatter.formatFileSize(this,f.length()),size?.let{"Resolução: "+it},duration?.let{"Duração: "+it},"Modificado: "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(f.lastModified())),f.absolutePath)
-        AlertDialog.Builder(this).setTitle("Propriedades").setMessage(text.joinToString("\n\n")).setPositiveButton("OK",null).show()
+        val values=linkedMapOf("format" to "Formato: "+f.extension.uppercase(),"size" to "Tamanho: "+android.text.format.Formatter.formatFileSize(this,f.length()),"resolution" to size?.let{"Resolução: "+it},"duration" to duration?.let{"Duração: "+it},"modified" to "Modificado: "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(f.lastModified())),"path" to f.absolutePath)
+        val text=listOf(f.name)+values.filterKeys{it in fields}.values.filterNotNull()
+        AlertDialog.Builder(this).setTitle("Propriedades").setMessage(text.joinToString("\n\n")).setNeutralButton("Personalizar"){_,_->chooseInfoFields()}.setPositiveButton("OK",null).show()
     }
     private fun external(share:Boolean){
         val f=file?:return
@@ -1580,6 +1613,8 @@ class PandoraMediaActivity:ComponentActivity(){
             item(improvements,"Espelhar horizontalmente",R.drawable.mv_image){image.mirror(true)}
             item(improvements,"Espelhar verticalmente",R.drawable.mv_image){image.mirror(false)}
             item(panel,"Metadados EXIF",R.drawable.mv_info){showExif()}
+            if(file?.extension?.lowercase() in setOf("jpg","jpeg","jpe"))item(panel,"Criar cópia sem EXIF",R.drawable.mv_copy){showExifRemoval()}
+            item(panel,"Personalizar detalhes",R.drawable.mv_info){chooseInfoFields()}
             item(panel,"Salvar como…",R.drawable.mv_copy){showExport()}
             if(gif()!=null){
                 val animated=group(panel,"Animação GIF")
@@ -1587,6 +1622,11 @@ class PandoraMediaActivity:ComponentActivity(){
                 item(animated,"Extrair quadro atual",R.drawable.mv_image){exportGifFrames(false)}
                 item(animated,"Exportar todos os quadros (ZIP)",R.drawable.mv_copy){exportGifFrames(true)}
             }
+            val imageGestures=group(improvements,"Gestos da imagem")
+            check(imageGestures,"Zoom com um dedo",imageOneFingerZoom){imageOneFingerZoom=it;image.oneFingerEnabled=it;playbackPrefs.edit().putBoolean("imageOneFingerZoom",it).apply()}
+            check(imageGestures,"Rotação com dois dedos",imageRotationGesture){imageRotationGesture=it;image.rotationEnabled=it;playbackPrefs.edit().putBoolean("imageRotationGesture",it).apply()}
+            check(imageGestures,"Brilho na lateral esquerda",imageBrightnessGesture){imageBrightnessGesture=it;playbackPrefs.edit().putBoolean("imageBrightnessGesture",it).apply()}
+            check(imageGestures,"Deslizar para baixo para fechar",imageDismissGesture){imageDismissGesture=it;playbackPrefs.edit().putBoolean("imageDismissGesture",it).apply()}
             val zoom=group(improvements,"Zoom")
             item(zoom,"Zoom 1:1 (pixels da imagem)",R.drawable.mv_image){image.zoomOneToOne()}
             item(zoom,"Ajustar à tela",R.drawable.mv_image){image.resetZoom()}
@@ -1685,6 +1725,7 @@ class PandoraMediaActivity:ComponentActivity(){
     }
     private fun cancelMediaGesture(){
         swipe=false;horizontalSeek=false;verticalGesture=false;gestureConsumed=false
+        if(imageDismissDrag&&::image.isInitialized){imageDismissDrag=false;image.translationY=0f;image.alpha=1f}
         if(::feedback.isInitialized){ui.removeCallbacks(clearFeedback);feedback.visibility=View.GONE}
         if(pageDragging)resetPageDrag()
     }
@@ -1708,10 +1749,27 @@ class PandoraMediaActivity:ComponentActivity(){
                         ((!isVideo&&image.visibility==View.VISIBLE&&!image.zoomed)||(isVideo&&video.visibility==View.VISIBLE&&videoZoom<=1.01f))
                 }
                 MotionEvent.ACTION_MOVE->{
-                    if(gestureConsumed&&!horizontalSeek&&!verticalGesture&&!pageDragging)return true
-                    if(e.pointerCount!=1)return super.dispatchTouchEvent(e)
+                    if(gestureConsumed&&!horizontalSeek&&!verticalGesture&&!pageDragging&&!imageDismissDrag)return true
+                    if(e.pointerCount!=1||(!isVideo&&image.oneFingerInProgress))return super.dispatchTouchEvent(e)
                     val x=e.rawX-startX;val y=e.rawY-startY
                     val threshold=max(dp(12).toFloat(),android.view.ViewConfiguration.get(this).scaledTouchSlop.toFloat())
+                    if(!isVideo&&imageDismissDrag){
+                        image.translationY=y.coerceAtLeast(0f)
+                        image.alpha=(1f-y.coerceAtLeast(0f)/stage.height.coerceAtLeast(1)*.75f).coerceIn(.25f,1f)
+                        return true
+                    }
+                    if(!isVideo&&swipe&&!gestureConsumed&&!pageDragging&&!verticalGesture&&abs(y)>threshold&&abs(y)>abs(x)*1.5f){
+                        val edge=startRelativeX<stage.width*.22f
+                        if(edge&&imageBrightnessGesture){
+                            val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle()
+                            gestureConsumed=true;beginVertical(startRelativeX);verticalBrightness=true
+                        }else if(!edge&&y>0&&imageDismissGesture){
+                            val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle()
+                            gestureConsumed=true;imageDismissDrag=true
+                            image.translationY=y
+                            return true
+                        }
+                    }
                     if(isVideo&&swipe&&!gestureConsumed&&!pageDragging&&!verticalGesture&&!horizontalSeek&&sideGesturesEnabled&&
                         PandoraVideoGestures.vertical(x,y,threshold,startRelativeX,stage.width.toFloat())){
                         val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL
@@ -1755,6 +1813,12 @@ class PandoraMediaActivity:ComponentActivity(){
                     cancelMediaGesture();scheduleHide();if(consumed)return true
                 }
                 MotionEvent.ACTION_UP->{
+                    if(!isVideo&&imageDismissDrag){
+                        val close=e.rawY-startY>max(dp(90).toFloat(),stage.height*.20f)
+                        cancelMediaGesture()
+                        if(close)finish()
+                        return true
+                    }
                     if(horizontalSeek){val target=horizontalTarget;cancelMediaGesture();seekTo(target);scheduleHide();return true}
                     if(verticalGesture){cancelMediaGesture();scheduleHide();return true}
                     if(pageDragging){
@@ -1924,6 +1988,7 @@ internal class MediaZoomView(context:android.content.Context):ImageView(context)
         val pixelScale=min(w.toFloat()/d.intrinsicWidth.coerceAtLeast(1),h.toFloat()/d.intrinsicHeight.coerceAtLeast(1))
         return (pixelScale/fitScale()).coerceIn(.001f,128f)
     }
+    fun originalSizeLabel():String?=sourceSize?.let{it.width.toString()+" × "+it.height}?:drawable?.let{it.intrinsicWidth.toString()+" × "+it.intrinsicHeight+" (prévia)"}
     fun zoomOneToOne(){
         if(drawable==null||width<=0||height<=0)return
         oneToOne=true;zoom=oneToOneFactor();dx=0f;dy=0f;applyMatrix()
@@ -1936,6 +2001,17 @@ internal class MediaZoomView(context:android.content.Context):ImageView(context)
     }
     val zoomed:Boolean get()=abs(zoom-1f)>.01f
     var onTap:(()->Unit)?=null
+    var oneFingerEnabled=true
+    var rotationEnabled=false
+    var oneFingerInProgress=false
+        private set
+    private var doubleX=0f
+    private var doubleY=0f
+    private var doubleBase=1f
+    private var doubleMoved=false
+    private var rotationStart:Float?=null
+    private var rotationDelta=0f
+    private fun pointerAngle(e:MotionEvent)=atan2(e.getY(1)-e.getY(0),e.getX(1)-e.getX(0))*180f/PI.toFloat()
     private val scaling=ScaleGestureDetector(context,object:ScaleGestureDetector.SimpleOnScaleGestureListener(){
         override fun onScale(d:ScaleGestureDetector):Boolean{
             val old=zoom;oneToOne=false;zoom=(zoom*d.scaleFactor).coerceIn(min(1f,oneToOneFactor()),max(maxZoom(),oneToOneFactor()))
@@ -1948,18 +2024,66 @@ internal class MediaZoomView(context:android.content.Context):ImageView(context)
     private val gestures=GestureDetector(context,object:GestureDetector.SimpleOnGestureListener(){
         override fun onDown(e:MotionEvent)=true
         override fun onSingleTapConfirmed(e:MotionEvent):Boolean{performClick();return true}
-        override fun onDoubleTap(e:MotionEvent):Boolean{if(zoomed)resetZoom()else{zoom=2.5f;applyMatrix()};return true}
+        override fun onDoubleTap(e:MotionEvent):Boolean{
+            if(!oneFingerEnabled){if(zoomed)resetZoom()else{zoom=2.5f;applyMatrix()};return true}
+            oneFingerInProgress=true;doubleX=e.x;doubleY=e.y;doubleBase=zoom;doubleMoved=false
+            return true
+        }
+        override fun onDoubleTapEvent(e:MotionEvent):Boolean{
+            if(!oneFingerInProgress)return true
+            when(e.actionMasked){
+                MotionEvent.ACTION_DOWN->{doubleX=e.x;doubleY=e.y;doubleBase=zoom}
+                MotionEvent.ACTION_MOVE->{
+                    val delta=e.y-doubleY
+                    if(abs(delta)>ViewConfiguration.get(context).scaledTouchSlop||doubleMoved){
+                        doubleMoved=true;oneToOne=false
+                        val old=zoom
+                        zoom=(doubleBase*exp(-delta/height.coerceAtLeast(1)*3f)).coerceIn(1f,max(maxZoom(),oneToOneFactor()))
+                        val ratio=zoom/old
+                        dx=(dx-(doubleX-width/2f))*ratio+(doubleX-width/2f)
+                        dy=(dy-(doubleY-height/2f))*ratio+(doubleY-height/2f)
+                        applyMatrix()
+                    }
+                }
+                MotionEvent.ACTION_UP->{
+                    if(!doubleMoved){if(zoomed)resetZoom()else{zoom=2.5f;applyMatrix()}}
+                    oneFingerInProgress=false
+                }
+                MotionEvent.ACTION_CANCEL->oneFingerInProgress=false
+            }
+            return true
+        }
         override fun onScroll(e1:MotionEvent?,e2:MotionEvent,distanceX:Float,distanceY:Float):Boolean{
-            if(zoomed&&!scaling.isInProgress){dx-=distanceX;dy-=distanceY;applyMatrix()};return true
+            if(zoomed&&!oneFingerInProgress&&!scaling.isInProgress){dx-=distanceX;dy-=distanceY;applyMatrix()};return true
         }
     })
-    init{scaleType=ScaleType.MATRIX;isClickable=true;contentDescription="Imagem; toque duplo ou pinça para ampliar"}
+    init{scaleType=ScaleType.MATRIX;isClickable=true;scaling.isQuickScaleEnabled=false;contentDescription="Imagem; toque duplo ou pinça para ampliar"}
     override fun performClick():Boolean{super.performClick();onTap?.invoke();return true}
     fun resetZoom(){oneToOne=false;zoom=1f;dx=0f;dy=0f;applyMatrix()}
     fun reset(){angle=0f;flipX=1f;flipY=1f;resetZoom()}
     fun rotateImage(degrees:Float=90f){angle=(angle+degrees+360f)%360f;resetZoom()}
     override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){super.onSizeChanged(w,h,oldw,oldh);if(oneToOne)zoom=oneToOneFactor();applyMatrix()}
-    override fun onTouchEvent(e:MotionEvent):Boolean{scaling.onTouchEvent(e);gestures.onTouchEvent(e);return true}
+    override fun onTouchEvent(e:MotionEvent):Boolean{
+        when(e.actionMasked){
+            MotionEvent.ACTION_POINTER_DOWN->{
+                oneFingerInProgress=false
+                val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL;gestures.onTouchEvent(cancel);cancel.recycle()
+                if(rotationEnabled&&e.pointerCount==2){rotationStart=pointerAngle(e);rotationDelta=0f}else rotationStart=null
+            }
+            MotionEvent.ACTION_MOVE->if(e.pointerCount==2&&rotationStart!=null){
+                rotationDelta=(pointerAngle(e)-rotationStart!!+540f)%360f-180f
+            }
+            MotionEvent.ACTION_POINTER_UP->{
+                val delta=rotationDelta
+                if(rotationStart!=null&&abs(delta)>=55f)rotateImage(if(delta>0)90f else -90f)
+                rotationStart=null;rotationDelta=0f
+            }
+            MotionEvent.ACTION_CANCEL->{rotationStart=null;rotationDelta=0f;oneFingerInProgress=false}
+        }
+        if(!oneFingerInProgress)scaling.onTouchEvent(e)
+        if(e.pointerCount==1)gestures.onTouchEvent(e)
+        return true
+    }
     private fun applyMatrix(){
         val d=drawable?:return
         val w=d.intrinsicWidth.toFloat();val h=d.intrinsicHeight.toFloat()
