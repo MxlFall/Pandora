@@ -517,8 +517,16 @@ function galleryFilterDialog(){
 }
 
 /* Apresentação de um álbum — fila independente dos filtros da grade. */
-const slideDefaults={interval:5,animation:'none',images:true,videos:true,gifs:true,shuffle:false,reverse:false,loop:false};
-let gallerySlideState=null,gallerySlideTimer=null,gallerySlideURL=null;
+const slideDefaults={interval:5,animation:'none',images:true,videos:true,gifs:true,shuffle:false,reverse:false,loop:false,videoToEnd:true,muted:false};
+try{
+ const saved=JSON.parse(localStorage.getItem('pandora.gallery.slide.v2')||'null');
+ if(saved&&typeof saved==='object'){
+  if(Number.isInteger(saved.interval)&&saved.interval>=1&&saved.interval<=3600)slideDefaults.interval=saved.interval;
+  if(['none','slide','fade'].includes(saved.animation))slideDefaults.animation=saved.animation;
+  for(const k of ['images','videos','gifs','shuffle','reverse','loop','videoToEnd','muted'])if(typeof saved[k]==='boolean')slideDefaults[k]=saved[k];
+ }
+}catch(_){} 
+let gallerySlideState=null,gallerySlideTimer=null,gallerySlideURL=null,gallerySlideWatchdog=null;
 // Keep only two decoded pictures. A small thumbnail is displayed instantly
 // while the next original is decoded completely offscreen.
 const gallerySlideDecoded=new Map();
@@ -553,7 +561,7 @@ function slidePreloadNext(c){
 function gallerySlideDialog(){
  const t=current();if(t.kind!=='gallery'||(!t.path.length&&!selectionMode))return;
  const s=slideDefaults;
- const checks=[['images','Incluir imagens'],['videos','Incluir vídeos'],['gifs','Incluir GIFs'],['shuffle','Ordem aleatória'],['reverse','Ordem inversa'],['loop','Apresentação em ciclo']];
+ const checks=[['images','Incluir imagens'],['videos','Incluir vídeos'],['gifs','Incluir GIFs'],['shuffle','Ordem aleatória'],['reverse','Ordem inversa'],['loop','Apresentação em ciclo'],['videoToEnd','Reproduzir vídeos até o fim'],['muted','Silenciar vídeos']];
  modal('Reproduzir slider','<div class="gallery-slide-form"><label for="slideInterval">Intervalo</label><div class="slide-interval"><input type="number" id="slideInterval" min="1" max="3600" step="1" value="'+s.interval+'"><span>segundos</span></div><label>Animação</label><div class="slide-animations">'+[['none','Nenhum'],['slide','Deslizar'],['fade','Esmaecer']].map(([v,n])=>'<label><input type="radio" name="slideAnimation" value="'+v+'" '+(s.animation===v?'checked':'')+'><span>'+n+'</span></label>').join('')+'</div><div class="slide-checks">'+checks.map(([k,n])=>'<label><input type="checkbox" id="slide-'+k+'" '+(s[k]?'checked':'')+'><span>'+n+'</span></label>').join('')+'</div><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-start-gallery-slide>OK</button></div></div>')
 }
 function buildGallerySlideQueue(t,s,random=Math.random){
@@ -572,14 +580,16 @@ function startGallerySlide(){
  const interval=Number($('slideInterval').value);
  if(!Number.isInteger(interval)||interval<1||interval>3600){toast('Informe um intervalo de 1 a 3600 segundos.');return}
  const s={interval,animation:$('modalBody').querySelector('input[name="slideAnimation"]:checked')?.value||'none'};
- for(const k of ['images','videos','gifs','shuffle','reverse','loop'])s[k]=$('slide-'+k).checked;
+ for(const k of ['images','videos','gifs','shuffle','reverse','loop','videoToEnd','muted'])s[k]=$('slide-'+k).checked;
  const queue=buildGallerySlideQueue(t,s);
  if(!queue.length){toast('Nenhuma mídia disponível para a apresentação.');return}
+ Object.assign(slideDefaults,s);try{localStorage.setItem('pandora.gallery.slide.v2',JSON.stringify(s))}catch(_){}
  closeModal();clearSearch();if(selectionMode)exitSelection();else render();
  gallerySlideState={...s,queue,index:0,paused:false,ended:false};
  $('gallerySlideshow').classList.remove('hidden');$('gallerySlideshow').classList.remove('show-controls');renderGallerySlide()
 }
 function clearGallerySlideMedia(){
+ clearTimeout(gallerySlideWatchdog);gallerySlideWatchdog=null;
  clearTimeout(gallerySlideTimer);gallerySlideTimer=null;
  const video=$('gallerySlideStage').querySelector('video');if(video){video.pause();video.removeAttribute('src');video.load()}
  if(gallerySlideURL){URL.revokeObjectURL(gallerySlideURL);gallerySlideURL=null}
@@ -591,7 +601,10 @@ function stopGallerySlide(){
 }
 function scheduleGallerySlide(){
  clearTimeout(gallerySlideTimer);gallerySlideTimer=null;
- const c=gallerySlideState;if(c&&!c.paused&&!c.ended)gallerySlideTimer=setTimeout(()=>stepGallerySlide(1,true),c.interval*1000)
+ const c=gallerySlideState;if(!c||c.paused||c.ended)return;
+ const video=$('gallerySlideStage').querySelector('video');
+ if(video&&c.videoToEnd&&!video.ended)return;
+ gallerySlideTimer=setTimeout(()=>stepGallerySlide(1,true),c.interval*1000)
 }
 function updateGallerySlideControls(){
  const c=gallerySlideState;if(!c)return;
@@ -610,17 +623,20 @@ function renderGallerySlide(){
  const nativeVideo=f.type==='video'&&typeof window.PandoraVideoSource==='function'
   ?window.PandoraVideoSource(f):'';
  const active=()=>gallerySlideState===c&&c.queue[c.index]===f&&entry.isConnected;
- const fallback=()=>{if(!active())return;entry.replaceChildren();
+ const fallback=()=>{if(!active())return;clearTimeout(gallerySlideWatchdog);gallerySlideWatchdog=null;const v=entry.querySelector('video');if(v){v.pause();v.removeAttribute('src');v.load()}entry.replaceChildren();
   entry.innerHTML='<div class="slide-fallback">'+icon(f.type==='video'?'video':'image')+
    '<span>'+esc(f.name)+'</span></div>';scheduleGallerySlide()};
  if(f.type==='video'&&(file||nativeVideo)){
   const video=document.createElement('video');video.playsInline=true;
-  video.controls=true;video.preload='metadata';
+  video.controls=true;video.preload='metadata';video.muted=!!c.muted;
   gallerySlideURL=file?URL.createObjectURL(file):null;
   video.src=gallerySlideURL||nativeVideo;
   video.addEventListener('error',fallback,{once:true});
+  video.addEventListener('playing',()=>{if(active()){clearTimeout(gallerySlideWatchdog);gallerySlideWatchdog=null;if(!c.videoToEnd)scheduleGallerySlide()}});
+  video.addEventListener('ended',()=>{if(active()&&!c.paused&&c.videoToEnd)stepGallerySlide(1,true)});
   entry.appendChild(video);
-  if(!c.paused)video.play().catch(()=>{});
+  gallerySlideWatchdog=setTimeout(()=>{if(active()&&!c.paused&&video.readyState<2)fallback()},15000);
+  if(!c.paused)video.play().catch(()=>{if(active())fallback()});
  }else if(f.type==='image'){
   // A low-cost picture appears first. The original will replace it only
   // AFTER decode(), preventing the progressive top-to-bottom JPEG painting.
@@ -634,8 +650,10 @@ function renderGallerySlide(){
   const {img,ready}=slideDecodedImage(f);
   ready.then(()=>{
    if(!active())return;
+   clearTimeout(gallerySlideWatchdog);gallerySlideWatchdog=null;
    entry.replaceChildren(img);scheduleGallerySlide();slidePreloadNext(c);
   }).catch(fallback);
+  gallerySlideWatchdog=setTimeout(()=>{if(active())fallback()},15000);
  }else {
   entry.innerHTML='<div class="slide-fallback">'+icon(f.type==='video'?'video':'image')+
    '<span>'+esc(f.name)+'</span></div>';
@@ -655,7 +673,7 @@ function stepGallerySlide(delta,automatic=false){
 function toggleGallerySlide(){
  const c=gallerySlideState;if(!c)return;
  if(c.ended){c.index=0;c.ended=false;c.paused=false;renderGallerySlide();return}
- c.paused=!c.paused;const v=$('gallerySlideStage').querySelector('video');if(v){if(c.paused)v.pause();else v.play().catch(()=>{})}
+ c.paused=!c.paused;const v=$('gallerySlideStage').querySelector('video');if(v){if(c.paused)v.pause();else if(c.videoToEnd&&v.ended){stepGallerySlide(1,true);return}else v.play().catch(()=>{})}
  updateGallerySlideControls();scheduleGallerySlide()
 }
 
