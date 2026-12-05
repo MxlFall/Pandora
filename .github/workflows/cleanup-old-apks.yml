@@ -1,0 +1,65 @@
+name: Limpar APKs antigos
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cleanup-old-apks.yml']
+  workflow_run:
+    workflows: ['Pandora Signed Release']
+    types: [completed]
+    branches: [main]
+permissions:
+  actions: write
+  contents: read
+concurrency:
+  group: cleanup-old-apks
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Preserve five recent signed APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_NAME: 'Pandora-signed-release'
+          DEBUG_NAME: 'Pandora-debug-apk'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          repo = os.environ["REPO"]
+          release = os.environ["RELEASE_NAME"]
+          debug = os.environ["DEBUG_NAME"]
+          def gh(*args):
+              return subprocess.check_output(["gh", "api", *args], text=True)
+          pages = json.loads(gh("--paginate", "--slurp", f"repos/{repo}/actions/artifacts?per_page=100"))
+          artifacts = [a for p in pages for a in p["artifacts"]]
+          releases = sorted((a for a in artifacts if a["name"] == release and not a["expired"]), key=lambda a:(a["created_at"], a["id"]), reverse=True)
+          # No deletion unless five distinct signed build commits can be protected.
+          keep = []
+          seen = set()
+          for a in releases:
+              sha = (a.get("workflow_run") or {}).get("head_sha")
+              if not sha:
+                  raise RuntimeError("Missing build commit; refusing cleanup")
+              if sha not in seen:
+                  keep.append(a)
+                  seen.add(sha)
+              if len(keep) == 5:
+                  break
+          if len(keep) < 5:
+              print("Fewer than five signed builds; no cleanup.")
+              raise SystemExit(0)
+          cutoff = keep[-1]["created_at"]
+          protected = {a["id"] for a in keep}
+          for a in keep:
+              print("KEEP", a["id"], a["name"], a["created_at"])
+          targets = [a for a in artifacts if not a["expired"] and a["id"] not in protected and a["created_at"] < cutoff and (a["name"] == release or (debug and a["name"] == debug))]
+          print("Deleting", len(targets), "older APK artifacts;", sum(a["size_in_bytes"] for a in targets), "bytes")
+          for a in targets:
+              gh("--method", "DELETE", f"repos/{repo}/actions/artifacts/{a['id']}")
+              print("DELETED", a["id"], a["name"])
+          PY
