@@ -144,8 +144,19 @@ class PandoraMediaActivity:ComponentActivity(){
         if(!locked&&!pip)setChrome(true)
         Toast.makeText(this,"Temporizador concluído.",Toast.LENGTH_SHORT).show()
     }
+    private var subtitlePicking=false
+    private var subtitlePickerPath:String?=null
     private val subtitlePicker=registerForActivityResult(ActivityResultContracts.OpenDocument()){uri->
-        if(uri!=null&&player!=null&&isVideo)attachSubtitle(uri)
+        val target=subtitlePickerPath;subtitlePickerPath=null;subtitlePicking=false
+        if(uri!=null&&player!=null&&isVideo&&target==paths.getOrNull(index))attachSubtitle(uri)
+    }
+    private fun pickExternalSubtitle(){
+        if(player==null)return
+        subtitlePickerPath=paths.getOrNull(index);subtitlePicking=true
+        try{subtitlePicker.launch(arrayOf("*/*"))}catch(_:Exception){
+            subtitlePickerPath=null;subtitlePicking=false
+            Toast.makeText(this,"Não foi possível abrir o seletor de arquivos.",Toast.LENGTH_SHORT).show()
+        }
     }
     private var verticalGesture=false
     private var verticalBrightness=false
@@ -332,7 +343,7 @@ class PandoraMediaActivity:ComponentActivity(){
         subtitleBottom=playbackPrefs.getFloat("subtitleBottom",.08f).coerceIn(.04f,.25f)
         backgroundVideo=false // Explicit opt-in for this viewer session.
         videoThumbs=playbackPrefs.getBoolean("videoThumbs",false)
-        videoFit=playbackPrefs.getInt("videoFit",androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT)
+        videoFit=playbackPrefs.getInt("videoFit",androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT).takeIf{it in 0..4}?:0
         pixelZoom=playbackPrefs.getBoolean("pixelZoom",false)
         imageBrightnessGesture=playbackPrefs.getBoolean("imageBrightnessGesture",true)
         imageDismissGesture=playbackPrefs.getBoolean("imageDismissGesture",true)
@@ -695,7 +706,10 @@ class PandoraMediaActivity:ComponentActivity(){
                         }
                         setChrome(true)
                     }
-                    if(state==Player.STATE_READY){setStatus("");scheduleHide()}
+                    if(state==Player.STATE_READY){
+                        if(p.duration>0&&p.currentPosition>=p.duration&&p.isCurrentMediaItemSeekable)p.seekTo(0)
+                        setStatus("");scheduleHide()
+                    }
                     updateTransport()
                 }
                 override fun onRenderedFirstFrame(){if(player===p){loadingPreview.visibility=View.GONE;loadingPreview.setImageDrawable(null)}}
@@ -707,12 +721,12 @@ class PandoraMediaActivity:ComponentActivity(){
             }
             videoListener=listener;p.addListener(listener)
             if(resumed==null){
-                val resume=if(rememberPosition)playbackPrefs.getLong(positionKey(f),0L)else 0L
+                val resume=if(rememberPosition)PandoraVideoPosition.read(playbackPrefs,f)else 0L
                 p.setMediaItem(videoItem(f),resume.coerceAtLeast(0L))
                 p.setPlaybackSpeed(videoSpeed)
                 p.prepare();p.playWhenReady=autoStart||advancePlayback
             }else{videoSpeed=p.playbackParameters.speed;subtitleUri=p.currentMediaItem?.localConfiguration?.subtitleConfigurations?.firstOrNull()?.uri;subtitleOriginal=subtitleUri;subtitlePath=paths[index];subtitleOffset=0L;if(p.playbackState==Player.STATE_IDLE)p.prepare();if(p.playbackState==Player.STATE_READY)setStatus("")}
-            p.repeatMode=if(repeatVideo&&!autoNext&&!queuePlayback)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            p.repeatMode=if(repeatVideo&&!autoNext)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             advancePlayback=false;updateTransport()
             if(backgroundVideo&&!inTrash())PandoraPlaybackService.arm(this,p,"video",paths.toList(),index)
         }catch(e:Exception){loadingPreview.visibility=View.GONE;releasePlayer();setStatus(e.message?:"Reprodução indisponível.",true)}
@@ -920,13 +934,86 @@ class PandoraMediaActivity:ComponentActivity(){
         ))
         return builder.build()
     }
+    private fun showExternalSubtitles(){
+        val f=file?:return
+        val token=generation
+        val p=player?:return
+        executor.execute{
+            val candidates=if(inTrash())emptyList()else runCatching{
+                val folder=f.parentFile?:error("Pasta indisponível.")
+                val matches=mutableListOf<File>()
+                java.nio.file.Files.newDirectoryStream(folder.toPath()).use{children->
+                    var inspected=0
+                    for(entry in children){
+                        if(++inspected>10000||token!=generation||Thread.currentThread().isInterrupted)break
+                        if(java.nio.file.Files.isSymbolicLink(entry))continue
+                        val child=entry.toFile()
+                        val stem=child.nameWithoutExtension
+                        if(child.extension.lowercase() in setOf("srt","vtt","ssa","ass","ttml","dfxp")&&
+                            (stem.equals(f.nameWithoutExtension,true)||stem.startsWith(f.nameWithoutExtension+".",true))&&
+                            child.isFile&&child.canRead()&&child.length() in 1L..4194304L&&child.canonicalFile.parentFile==folder.canonicalFile){
+                            matches.add(child)
+                            if(matches.size>=40)break
+                        }
+                    }
+                }
+                matches.sortedWith(compareBy<File>{!it.nameWithoutExtension.equals(f.nameWithoutExtension,true)}.thenBy{it.name.lowercase()})
+            }.getOrDefault(emptyList())
+            runOnUiThread{
+                if(dead||generation!=token||player!==p)return@runOnUiThread
+                val labels=mutableListOf("Escolher arquivo…","Remover legenda externa")
+                labels.addAll(candidates.map{it.name})
+                choose("Legendas externas",labels){i->
+                    if(player!==p||generation!=token)return@choose
+                    when(i){
+                        0->pickExternalSubtitle()
+                        1->removeExternalSubtitle()
+                        else->attachSubtitle(Uri.fromFile(candidates[i-2]))
+                    }
+                }
+            }
+        }
+    }
     private fun attachSubtitle(uri:Uri){
         val p=player?:return
         val f=file?:return
-        if(subtitleMime(uri)==null){Toast.makeText(this,"Escolha uma legenda SRT, VTT, SSA, ASS ou TTML.",Toast.LENGTH_LONG).show();return}
-        val position=p.currentPosition;val playing=p.playWhenReady||resumeVideo
-        subtitleUri=uri;subtitleOriginal=uri;subtitleOffset=0L;subtitlePath=paths[index]
-        p.trackSelectionParameters=p.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false).build()
+        val token=generation
+        val playing=p.playWhenReady||resumeVideo
+        executor.execute{
+            val result=runCatching{
+                val mime=subtitleMime(uri)?:error("Escolha uma legenda SRT, VTT, SSA, ASS ou TTML.")
+                val ext=when(mime){MimeTypes.APPLICATION_SUBRIP->"srt";MimeTypes.TEXT_VTT->"vtt";MimeTypes.TEXT_SSA->"ass";else->"ttml"}
+                val dir=File(cacheDir,"video-subtitles");require(dir.isDirectory||dir.mkdirs()){"Cache indisponível."}
+                val out=File.createTempFile("external-", "."+ext,dir)
+                try{
+                    val input=contentResolver.openInputStream(uri)?:error("Legenda inacessível.")
+                    input.use{src->out.outputStream().use{dst->
+                        val buffer=ByteArray(8192);var total=0L
+                        while(true){if(Thread.currentThread().isInterrupted)error("Leitura interrompida.");val n=src.read(buffer);if(n<0)break;total+=n;require(total<=4194304L){"Legenda maior que 4 MiB."};dst.write(buffer,0,n)}
+                        require(total>0){"Legenda vazia."}
+                    }}
+                    out
+                }catch(e:Exception){out.delete();throw e}
+            }
+            runOnUiThread{
+                val cached=result.getOrNull()
+                if(dead||token!=generation||player!==p){cached?.delete();return@runOnUiThread}
+                result.onSuccess{out->
+                    val position=p.currentPosition
+                    subtitleUri=Uri.fromFile(out);subtitleOriginal=subtitleUri;subtitleOffset=0L;subtitlePath=paths[index]
+                    p.trackSelectionParameters=p.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false).build()
+                    p.setMediaItem(videoItem(f),position);p.prepare();p.playWhenReady=p.playWhenReady||playing
+                    Toast.makeText(this,"Legenda externa adicionada.",Toast.LENGTH_SHORT).show()
+                }.onFailure{Toast.makeText(this,it.message?:"Não foi possível ler a legenda.",Toast.LENGTH_LONG).show()}
+            }
+        }
+    }
+    private fun removeExternalSubtitle(){
+        val p=player?:return;val f=file?:return
+        if(subtitleUri==null){Toast.makeText(this,"Nenhuma legenda externa adicionada.",Toast.LENGTH_SHORT).show();return}
+        val position=p.currentPosition;val playing=p.playWhenReady
+        subtitleUri=null;subtitleOriginal=null;subtitleOffset=0L;subtitlePath=null
+        p.trackSelectionParameters=p.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT).build()
         p.setMediaItem(videoItem(f),position);p.prepare();p.playWhenReady=playing
     }
     private fun showSubtitleSync(){
@@ -1194,13 +1281,9 @@ class PandoraMediaActivity:ComponentActivity(){
         val width=boxW.toInt();val height=boxH.toInt()
         if(lp.width!=width||lp.height!=height||lp.gravity!=Gravity.CENTER){lp.width=width;lp.height=height;lp.gravity=Gravity.CENTER;video.layoutParams=lp}
         video.rotation=videoAngle
-        var rw=boxW;var rh=boxH
-        if(size!=null&&size.width>0&&size.height>0&&videoFit==androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT){
-            val aspect=size.width*size.pixelWidthHeightRatio/size.height
-            if(aspect.isFinite()&&aspect>0){
-                if(boxW/boxH>aspect)rw=boxH*aspect else rh=boxW/aspect
-            }
-        }
+        val aspect=if(size!=null&&size.width>0&&size.height>0)size.width*size.pixelWidthHeightRatio/size.height else Float.NaN
+        val bounds=PandoraVideoGestures.contentSize(boxW,boxH,aspect,videoFit)
+        var rw=bounds.first;var rh=bounds.second
         if(turned){val tmp=rw;rw=rh;rh=tmp}
         val mx=max(0f,(rw*videoZoom-w)/2f);val my=max(0f,(rh*videoZoom-h)/2f)
         videoX=videoX.coerceIn(-mx,mx);videoY=videoY.coerceIn(-my,my)
@@ -1208,10 +1291,12 @@ class PandoraMediaActivity:ComponentActivity(){
         video.translationX=videoX;video.translationY=videoY
     }
     private fun showVideoFit(){
-        val names=arrayOf("Ajustar à tela","Preencher (cortar bordas)","Esticar")
+        val names=arrayOf("Ajustar à tela","Preencher (cortar bordas)","Esticar","Ajustar à largura","Ajustar à altura")
         val modes=intArrayOf(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,
             androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
-            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL)
+            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL,
+            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH,
+            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT)
         choose("Enquadramento do vídeo",names.toList(),modes.indexOfFirst{it==videoFit}){i->
             videoFit=modes[i];playbackPrefs.edit().putInt("videoFit",videoFit).apply();video.resizeMode=videoFit;resetVideoZoom()
         }
@@ -1269,20 +1354,19 @@ class PandoraMediaActivity:ComponentActivity(){
         else if(p.playWhenReady)p.pause()else p.play()
         updateTransport();scheduleHide()
     }
-    private fun positionKey(f:File)="pos."+UUID.nameUUIDFromBytes((f.absolutePath+":"+f.lastModified()+":"+f.length()).toByteArray()).toString()
     private fun savePosition(){
         val p=player?:return
         val f=file?:return
         if(!rememberPosition||p.duration<=0)return
-        val key=positionKey(f)
         val position=p.currentPosition
         playingPath?.takeUnless{session.bridge.isTrashPath(it)||session.bridge.isArchivePath(it)}?.let{if(position>=1000||p.playbackState==Player.STATE_ENDED)PandoraVideoHistory.record(this,it,position,p.duration,p.playbackState==Player.STATE_ENDED)}
-        val edit=playbackPrefs.edit()
-        if(p.playbackState==Player.STATE_ENDED||position<3000||p.duration-position<2000)edit.remove(key)
-        else edit.putLong(key,position)
-        val keys=playbackPrefs.all.keys.filter{it.startsWith("pos.")&&it!=key}
-        if(keys.size>199)keys.take(keys.size-199).forEach{edit.remove(it)}
-        edit.apply()
+        PandoraVideoPosition.save(playbackPrefs,f,position,p.duration,p.playbackState==Player.STATE_ENDED)
+    }
+    private fun restartVideo(){
+        val p=player?:return
+        if(!p.isCurrentMediaItemSeekable||p.duration<=0){showSeekUnavailable();return}
+        file?.let{PandoraVideoPosition.clear(playbackPrefs,it)}
+        seekTo(0)
     }
     private fun updateVideoControls(){
         if(!::thumbScroll.isInitialized)return
@@ -1522,7 +1606,7 @@ class PandoraMediaActivity:ComponentActivity(){
         playbackPrefs.edit().putBoolean("autoNext",autoNext).putBoolean("repeatVideo",repeatVideo)
             .putBoolean("autoStart",autoStart).putBoolean("remember",rememberPosition)
             .putBoolean("autoRotateVideo",autoRotateVideo).putBoolean("videoDeepZoom",videoDeepZoom).apply()
-        player?.repeatMode=if(repeatVideo&&!autoNext&&!queuePlayback)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        player?.repeatMode=if(repeatVideo&&!autoNext)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
     private fun showMenu(){
         if(busy||file==null)return
@@ -1600,7 +1684,8 @@ class PandoraMediaActivity:ComponentActivity(){
             check(improvements,"Mostrar miniaturas",videoThumbs){videoThumbs=it;playbackPrefs.edit().putBoolean("videoThumbs",it).apply();updateVideoControls()}
             check(improvements,"Reproduzir em segundo plano",backgroundVideo){setBackgroundVideo(it)}
             item(controls,"Legendas internas"){showTracks(C.TRACK_TYPE_TEXT)}
-            item(controls,"Adicionar legenda externa"){subtitlePicker.launch(arrayOf("*/*"))}
+            item(controls,"Legendas externas ›"){showExternalSubtitles()}
+            item(controls,"Recomeçar vídeo",R.drawable.mv_play){restartVideo()}
             item(controls,"Aparência das legendas"){showSubtitleStyle()}
             item(controls,"Sincronizar legenda SRT"){showSubtitleSync()}
             item(controls,"Faixas de áudio"){showTracks(C.TRACK_TYPE_AUDIO)}
@@ -1743,7 +1828,7 @@ class PandoraMediaActivity:ComponentActivity(){
                     val loc=IntArray(2);stage.getLocationOnScreen(loc)
                     startRelativeX=startX-loc[0]
                     val relY=(startY-loc[1])/stage.height.coerceAtLeast(1)
-                    pageZone=relY<.20f||relY>.80f
+                    pageZone=PandoraVideoGestures.pageZone(relY)
                     if(contains(header,startX,startY)||contains(controls,startX,startY))ui.removeCallbacks(autoHide)
                     swipe=!contains(header,startX,startY)&&!contains(controls,startX,startY)&&!contains(status,startX,startY)&&
                         ((!isVideo&&image.visibility==View.VISIBLE&&!image.zoomed)||(isVideo&&video.visibility==View.VISIBLE&&videoZoom<=1.01f))
@@ -1777,7 +1862,7 @@ class PandoraMediaActivity:ComponentActivity(){
                         gestureConsumed=true;beginVertical(startRelativeX)
                     }
                     if(verticalGesture){adjustVertical(y);return true}
-                    if(isVideo&&swipe&&!pageDragging&&!pageZone&&videoGesturesEnabled&&(horizontalSeek||!gestureConsumed&&PandoraVideoGestures.horizontal(x,y,threshold))){
+                    if(isVideo&&swipe&&!pageDragging&&(!pageZone||!pageGesturesEnabled)&&videoGesturesEnabled&&(horizontalSeek||!gestureConsumed&&PandoraVideoGestures.horizontal(x,y,threshold))){
                         val p=player
                         if(p!=null&&p.duration>0&&p.isCurrentMediaItemSeekable){
                             if(!horizontalSeek){
@@ -1838,13 +1923,15 @@ class PandoraMediaActivity:ComponentActivity(){
         super.onConfigurationChanged(newConfig)
         if(::stage.isInitialized){
             cancelMediaGesture()
-            stage.post { if(!dead){resetPageDrag();applyVideoZoom();stage.requestApplyInsets();renderThumbnails()} }
+            // Configuration changes do not recreate the player or reset position.
+            val token=generation
+            stage.post { if(!dead&&token==generation){resetPageDrag();applyVideoZoom();stage.requestApplyInsets();renderThumbnails()} }
         }
     }
     override fun onStop(){
         savePosition()
         if(!isInPictureInPictureMode){
-            if(isVideo&&handoffVideo()){if(!isFinishing)finish()}
+            if(isVideo&&!subtitlePicking&&handoffVideo()){if(!isFinishing)finish()}
             else{resumeVideo=player?.playWhenReady==true;player?.pause();if(::image.isInitialized)(image.drawable as? Animatable)?.stop()}
         }
         super.onStop()
