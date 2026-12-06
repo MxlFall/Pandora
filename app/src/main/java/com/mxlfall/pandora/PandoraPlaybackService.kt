@@ -239,11 +239,9 @@ class PandoraPlaybackService:Service(){
         val uri=p.currentMediaItem?.localConfiguration?.uri?:return
         if(uri.scheme!="file")return
         val file=java.io.File(uri.path?:return)
-        val key="pos."+UUID.nameUUIDFromBytes((file.absolutePath+":"+file.lastModified()+":"+file.length()).toByteArray()).toString()
-        val pos=p.currentPosition;val edit=prefs.edit()
+        val pos=p.currentPosition
         current.paths.getOrNull(current.index)?.let{PandoraVideoHistory.record(this,it,pos,p.duration,p.playbackState==Player.STATE_ENDED)}
-        if(p.playbackState==Player.STATE_ENDED||pos<3000||p.duration-pos<2000)edit.remove(key)else edit.putLong(key,pos)
-        edit.apply()
+        PandoraVideoPosition.save(prefs,file,pos,p.duration,p.playbackState==Player.STATE_ENDED)
     }
     private fun detach(){
         handler.removeCallbacks(positionTick)
