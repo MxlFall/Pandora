@@ -5,12 +5,7 @@ on:
   push:
     branches: [main, feat/native-media-v014]
     paths:
-      - 'app/**'
-      - 'web-preview/hatchable/**'
-      - 'build.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'gradle/**'
-      - 'gradle.properties'
+      - 'app/build.gradle.kts'
       - '.github/workflows/android-release.yml'
 
 concurrency:
@@ -18,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   assemble-release:
@@ -127,9 +122,36 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | sed -n '1,5p'
       - name: Upload signed APK
+        id: artifact
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: Pandora-signed-release
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Private release fallback for signed APK
+        if: steps.artifact.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(gh repo view "$GITHUB_REPOSITORY" --json isPrivate --jq .isPrivate)" == true ]] || { echo "::error::Fallback only allowed for private repositories"; exit 1; }
+          version="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)"
+          code="$(sed -n 's/^[[:space:]]*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts)"
+          [[ "$version" =~ ^[0-9A-Za-z.-]+$ && "$code" =~ ^[0-9]+$ ]]
+          dir="$(mktemp -d)"
+          asset="Pandora-v${version}-build${code}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$dir/$asset"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$dir/$asset"
+          sum="$(sha256sum "$dir/$asset" | cut -d' ' -f1)"
+          size="$(stat -c%s "$dir/$asset")"
+          tag="apk-retention-run-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          body="$(jq -cn --arg marker managed-apk-retention-v1 --arg sha "$GITHUB_SHA" --arg created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg asset "$asset" --arg sha256 "$sum" --argjson size "$size" '{marker:$marker,sha:$sha,created:$created,asset:$asset,sha256:$sha256,size:$size}')"
+          gh release create "$tag" "$dir/$asset" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --latest=false --title "Pandora v$version (build $code) — APK assinado" --notes "$body"
+          mkdir "$dir/verify"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$dir/verify"
+          [[ "$(sha256sum "$dir/verify/$asset" | cut -d' ' -f1)" == "$sum" ]]
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+          echo "APK assinado privado: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
