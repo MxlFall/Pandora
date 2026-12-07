@@ -139,7 +139,7 @@ jobs:
                               size=archive.stat().st_size, sha256=checksum, source_artifact=a["id"])
                   existing = [r for page in pages(f"repos/{repo}/releases?per_page=100") for r in page if r["tag_name"] == tag]
                   if not existing:
-                      gh("release", "create", tag, str(archive), "--repo", repo, "--target", row["sha"], "--draft", "--prerelease", "--latest=false", "--title", f"APK preservado — {a['name']} ({row['sha'][:8]})", "--notes", json.dumps(body))
+                      gh("release", "create", tag, str(archive), "--repo", repo, "--target", api(f"repos/{repo}")["default_branch"], "--draft", "--prerelease", "--latest=false", "--title", f"APK preservado — {a['name']} ({row['sha'][:8]})", "--notes", json.dumps(body))
                   elif len(existing) != 1 or json.loads(existing[0].get("body") or "{}") != body:
                       raise RuntimeError("Existing release differs; preserving source")
                   verification = root / "verify"
