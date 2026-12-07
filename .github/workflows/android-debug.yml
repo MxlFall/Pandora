@@ -1,16 +1,6 @@
 name: Android Debug APK
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'app/**'
-      - 'web-preview/hatchable/**'
-      - 'build.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'gradle/**'
-      - 'gradle.properties'
-      - '.github/workflows/android-debug.yml'
   workflow_dispatch:
 
 concurrency:
@@ -54,3 +44,4 @@ jobs:
           name: Pandora-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 1
