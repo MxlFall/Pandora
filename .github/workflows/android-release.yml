@@ -146,7 +146,7 @@ jobs:
           size="$(stat -c%s "$dir/$asset")"
           tag="apk-retention-run-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           body="$(jq -cn --arg marker managed-apk-retention-v1 --arg sha "$GITHUB_SHA" --arg created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg asset "$asset" --arg sha256 "$sum" --argjson size "$size" '{marker:$marker,sha:$sha,created:$created,asset:$asset,sha256:$sha256,size:$size}')"
-          gh release create "$tag" "$dir/$asset" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --latest=false --title "Pandora v$version (build $code) — APK assinado" --notes "$body"
+          gh release create "$tag" "$dir/$asset" --repo "$GITHUB_REPOSITORY" --target main --draft --prerelease --latest=false --title "Pandora v$version (build $code) — APK assinado" --notes "$body"
           mkdir "$dir/verify"
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$dir/verify"
           [[ "$(sha256sum "$dir/verify/$asset" | cut -d' ' -f1)" == "$sum" ]]
