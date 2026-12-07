@@ -24,7 +24,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          APK_PATTERN: '^Pandora-signed-release
+          APK_PATTERN: '^Pandora-signed-release$'
           DEBUG_NAME: "Pandora-debug-apk"
           MIGRATE: 'yes'
         shell: bash
@@ -115,135 +115,15 @@ jobs:
           # Move retained APK archives out of Actions without losing any bytes.
           # Re-download and SHA-256-check the private release asset before
           # deleting the source artifact. Do not touch ordinary Releases.
+          active_by_id = {a["id"]: a for a in artifacts}
           for row in keep:
-              if row["kind"] != "artifact":
-                  continue
-              a = row["artifact"]
-              tag = f"apk-retention-artifact-{a['id']}"
-              asset = f"{a['name']}-{a['id']}.zip"
-              with tempfile.TemporaryDirectory() as tmp:
-                  root = pathlib.Path(tmp)
-                  archive = root / asset
-                  with archive.open("wb") as out:
-                      subprocess.run(["gh", "api", f"repos/{repo}/actions/artifacts/{a['id']}/zip"], stdout=out, check=True)
-                  with zipfile.ZipFile(archive) as z:
-                      if not any(n.lower().endswith(".apk") for n in z.namelist()) or z.testzip() is not None:
-                          raise RuntimeError("APK archive is missing or corrupt; preserving source")
-                  checksum = digest(archive)
-                  body = dict(marker=marker, sha=row["sha"], created=row["created"], asset=asset,
-                              size=archive.stat().st_size, sha256=checksum, source_artifact=a["id"])
-                  existing = [r for page in pages(f"repos/{repo}/releases?per_page=100") for r in page if r["tag_name"] == tag]
-                  if not existing:
-                      gh("release", "create", tag, str(archive), "--repo", repo, "--target", row["sha"], "--draft", "--prerelease", "--latest=false", "--title", f"APK preservado — {a['name']} ({row['sha'][:8]})", "--notes", json.dumps(body))
-                  elif len(existing) != 1 or json.loads(existing[0].get("body") or "{}") != body:
-                      raise RuntimeError("Existing release differs; preserving source")
-                  verification = root / "verify"
-                  verification.mkdir()
-                  gh("release", "download", tag, "--repo", repo, "--pattern", asset, "--dir", str(verification))
-                  if digest(verification / asset) != checksum:
-                      raise RuntimeError("Release verification failed; preserving source")
-                  gh("release", "edit", tag, "--repo", repo, "--draft=false", "--latest=false")
-                  published = api(f"repos/{repo}/releases/tags/{tag}")
-                  if published["draft"] or json.loads(published.get("body") or "{}") != body or len(published["assets"]) != 1 or published["assets"][0]["size"] != body["size"]:
-                      raise RuntimeError("Published release verification failed; preserving source")
-                  delete_artifact(a)
-                  print("MIGRATED", tag, "sha256", checksum)
-          PY
-
-          DEBUG_NAME: "Pandora-debug-apk"
-          MIGRATE: 'yes'
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import hashlib, json, os, pathlib, re, subprocess, tempfile, zipfile
-          repo = os.environ["REPO"]
-          pattern = re.compile(os.environ["APK_PATTERN"])
-          migrate = os.environ["MIGRATE"] == "yes"
-          debug_name = os.environ["DEBUG_NAME"]
-          marker = "managed-apk-retention-v1"
-          def gh(*args):
-              return subprocess.check_output(["gh", *args], text=True)
-          def api(endpoint):
-              return json.loads(gh("api", endpoint))
-          def pages(endpoint):
-              return json.loads(gh("api", "--paginate", "--slurp", endpoint))
-          def digest(file):
-              h = hashlib.sha256()
-              with open(file, "rb") as stream:
-                  for block in iter(lambda: stream.read(1024*1024), b""):
-                      h.update(block)
-              return h.hexdigest()
-          def delete_artifact(a):
-              gh("api", "--method", "DELETE", f"repos/{repo}/actions/artifacts/{a['id']}")
-              print("DELETED ACTIONS ARTIFACT", a["id"], a["name"])
-          # This workflow never checks out or executes code from a triggering branch.
-          if not api(f"repos/{repo}").get("private"):
-              raise RuntimeError("Only private repositories are allowed")
-          raw = [a for page in pages(f"repos/{repo}/actions/artifacts?per_page=100") for a in page["artifacts"]]
-          artifacts = [a for a in raw if not a["expired"] and pattern.fullmatch(a["name"])]
-          rows = []
-          for a in artifacts:
-              sha = (a.get("workflow_run") or {}).get("head_sha")
-              if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
-                  raise RuntimeError("Missing commit: refusing cleanup")
-              rows.append(dict(kind="artifact", sha=sha, created=a["created_at"], id=a["id"], artifact=a))
-          if migrate:
-              for page in pages(f"repos/{repo}/releases?per_page=100"):
-                  for rel in page:
-                      if rel["draft"] or not re.fullmatch(r"apk-retention-(?:artifact-[0-9]+|run-[0-9]+-[0-9]+)", rel["tag_name"]):
-                          continue
-                      try:
-                          data = json.loads(rel.get("body") or "")
-                      except ValueError:
-                          continue
-                      if data.get("marker") != marker:
-                          continue
-                      if not re.fullmatch(r"[0-9a-f]{40}", data.get("sha", "")) or not re.fullmatch(r"[0-9a-f]{64}", data.get("sha256", "")):
-                          raise RuntimeError("Invalid managed release metadata")
-                      assets = rel["assets"]
-                      if len(assets) != 1 or assets[0]["state"] != "uploaded" or assets[0]["name"] != data.get("asset") or assets[0]["size"] != data.get("size"):
-                          raise RuntimeError("Managed release asset unavailable; refusing cleanup")
-                      rows.append(dict(kind="release", sha=data["sha"], created=data["created"], id=rel["id"], release=rel))
-          # Preserve at least five distinct source commits. No deletion of an
-          # older build if fewer than five distinct commits are available.
-          rows.sort(key=lambda row: (row["created"], row["kind"] == "release", row["id"]), reverse=True)
-          keep = []
-          seen = set()
-          for row in rows:
-              if row["sha"] not in seen:
-                  keep.append(row)
-                  seen.add(row["sha"])
-              if len(keep) == 5:
-                  break
-          for row in keep:
-              print("KEEP", row["kind"], row["id"], row["sha"])
-          if len(keep) == 5:
-              cutoff = keep[-1]["created"]
-              protected = {(r["kind"], r["id"]) for r in keep}
-              for row in rows:
-                  if (row["kind"], row["id"]) in protected or row["created"] >= cutoff:
+              if row["kind"] == "artifact":
+                  a = row["artifact"]
+              else:
+                  data = json.loads(row["release"]["body"])
+                  a = active_by_id.get(data.get("source_artifact"))
+                  if a is None:
                       continue
-                  if row["kind"] == "artifact":
-                      delete_artifact(row["artifact"])
-                  else:
-                      # Only our own marked release copies, never ordinary releases or tags.
-                      gh("api", "--method", "DELETE", f"repos/{repo}/releases/{row['id']}")
-                      print("DELETED MANAGED OLD RELEASE", row["release"]["tag_name"])
-              if debug_name:
-                  for a in raw:
-                      if not a["expired"] and a["name"] == debug_name and a["created_at"] < cutoff:
-                          delete_artifact(a)
-          else:
-              print("Fewer than five distinct signed builds; no age-based deletion.")
-          if not migrate:
-              raise SystemExit(0)
-          # Move retained APK archives out of Actions without losing any bytes.
-          # Re-download and SHA-256-check the private release asset before
-          # deleting the source artifact. Do not touch ordinary Releases.
-          for row in keep:
-              if row["kind"] != "artifact":
-                  continue
-              a = row["artifact"]
               tag = f"apk-retention-artifact-{a['id']}"
               asset = f"{a['name']}-{a['id']}.zip"
               with tempfile.TemporaryDirectory() as tmp:
