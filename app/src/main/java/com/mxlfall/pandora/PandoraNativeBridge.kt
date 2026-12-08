@@ -540,7 +540,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             return
         }
-        val heavy=command in setOf("moduleAppBackup","transfer","trash","archiveCreate","archiveExtract","archiveExtractSelection","archiveEdit","archiveVerify","eraseBatch","moduleConvert","moduleExtract","restore","erase","restoreBatch","trashEraseBatch")
+        val heavy=command in setOf("moduleImageEdit","moduleAppBackup","transfer","trash","archiveCreate","archiveExtract","archiveExtractSelection","archiveEdit","archiveVerify","eraseBatch","moduleConvert","moduleExtract","restore","erase","restoreBatch","trashEraseBatch")
         if(heavy){
             val request=try{JSONObject(requestJson)}catch(e:Exception){
                 activity.runOnUiThread{responder?.invoke(id,failureJson(e))};return
@@ -1074,6 +1074,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             "moduleAppBackup"->listOf(moduleFolder("Backup de Aplicativos").canonicalPath)
             "packageInstall"->listOf(resolve(request.getJSONArray("path")).canonicalPath)
+            "moduleImageEdit"->conversionInputs(request).map{it.canonicalPath}+moduleFolder("Imagens Editadas").canonicalPath
             "moduleConvert"->conversionInputs(request).map{it.canonicalPath}+moduleFolder("Cópia de Conversão").canonicalPath
             "moduleExtract"->{
                 val source=resolve(request.getJSONArray("path"))
@@ -1108,7 +1109,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val count=selected(request).size
                 pathLocks.withAccess(paths.take(count),paths.drop(count)){executeAction(command,request)}
             }
-            command=="moduleConvert" -> pathLocks.withAccess(paths.dropLast(1),paths.takeLast(1)){executeAction(command,request)}
+            command in setOf("moduleConvert","moduleImageEdit") -> pathLocks.withAccess(paths.dropLast(1),paths.takeLast(1)){executeAction(command,request)}
             command in setOf("archiveVerify","folderCounts","packageInstall") -> pathLocks.withReadPaths(paths){executeAction(command,request)}
             command=="archiveEdit" -> if(request.optString("operation") in setOf("moveZip","moveLocal"))pathLocks.withPaths(paths){executeAction(command,request)}else pathLocks.withAccess(paths.drop(1),paths.take(1)){executeAction(command,request)}
             command=="archiveExtractSelection" -> if(request.optBoolean("move",false))pathLocks.withPaths(paths){executeAction(command,request)}else pathLocks.withAccess(paths.take(1),paths.drop(1)){executeAction(command,request)}
@@ -1167,6 +1168,31 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     result.put(JSONObject().put("path",path).put("metadata",metadata?:JSONObject.NULL))
                 }
                 JSONObject().put("ok",true).put("items",result).toString()
+            }
+            "moduleImageEdit"->{
+                val inputs=conversionInputs(request)
+                val mode=request.getString("mode");val limit=request.optInt("limit",1920)
+                val ext=request.optString("ext","png");val quality=request.optInt("quality",90)
+                require(mode in PandoraImageEdit.modes&&ext in setOf("png","jpg")&&limit in 128..4096&&quality in 1..100){"Configuração inválida."}
+                require(mode=="resize"||inputs.size==1){"Edição individual necessária."}
+                val folder=prepareModuleFolder("Imagens Editadas")
+                val cap=PandoraMediaBudget.imagePixels(memoryInfo.memoryClass,memoryInfo.isLowRamDevice).toLong()/2
+                val outputs=mutableListOf<String>();val errors=mutableListOf<String>()
+                PandoraOperation.total(inputs.size)
+                for(source in inputs){
+                    if(PandoraOperation.current.get()?.cancelled==true||Thread.currentThread().isInterrupted)break
+                    try{
+                        outputs.add(PandoraImageEdit.apply(source,folder,mode,limit,ext,quality,cap).name)
+                    }catch(e:OperationCancelled){break}
+                    catch(e:Exception){errors.add(source.name+": "+PandoraStorageErrors.describe(e))}
+                    catch(_:OutOfMemoryError){errors.add(source.name+": Memória insuficiente.");break}
+                    finally{PandoraOperation.next()}
+                }
+                if(outputs.size<inputs.size&&errors.isEmpty())errors.add("Operação incompleta; cópias concluídas mantidas.")
+                if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; cópias concluídas mantidas.")
+                JSONObject().put("ok",errors.isEmpty()&&outputs.size==inputs.size).put("completed",outputs.size)
+                    .put("outputs",JSONArray(outputs)).put("errors",JSONArray(errors))
+                    .put("message",outputs.size.toString()+"/"+inputs.size+" salvo(s) · Documents/Pandora/Imagens Editadas"+if(errors.isEmpty())""else " · "+errors.size+" falha(s)").toString()
             }
             "moduleConvert"->{
                 val inputs=conversionInputs(request)
