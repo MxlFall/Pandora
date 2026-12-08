@@ -179,7 +179,7 @@
     try{callback(asJson(raw))}finally{android.acknowledgeOperation(id)}
   };
   let progressJob=null;
-  const progressActions={moduleAppBackup:'Salvando backup',transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',archiveExtractSelection:'Extraindo seleção',archiveEdit:'Atualizando ZIP',archiveVerify:'Verificando integridade',eraseBatch:'Apagando definitivamente',moduleConvert:'Convertendo',moduleExtract:'Descompactando',restore:'Restaurando',erase:'Apagando definitivamente',restoreBatch:'Restaurando',trashEraseBatch:'Apagando definitivamente'};
+  const progressActions={moduleImageEdit:'Editando imagens',moduleAppBackup:'Salvando backup',transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',archiveExtractSelection:'Extraindo seleção',archiveEdit:'Atualizando ZIP',archiveVerify:'Verificando integridade',eraseBatch:'Apagando definitivamente',moduleConvert:'Convertendo',moduleExtract:'Descompactando',restore:'Restaurando',erase:'Apagando definitivamente',restoreBatch:'Restaurando',trashEraseBatch:'Apagando definitivamente'};
   const operationOverlay=document.createElement('div');
   operationOverlay.id='nativeOperationOverlay';operationOverlay.hidden=true;
   operationOverlay.innerHTML='<section class="native-operation" role="dialog" aria-label="Progresso da operação"><h3></h3><div class="op-route"></div><div class="op-name"></div><div class="op-item-text"></div><progress class="op-item"></progress><div class="op-total-text"></div><progress class="op-total"></progress><div class="op-conflict" hidden></div><div class="op-buttons"><button data-op="switch">Outra tarefa</button><button data-op="cancel">Cancelar</button><button data-op="hide">Ocultar</button></div></section>';
@@ -241,7 +241,7 @@
     if(!progressJobs.size){clearInterval(progressTimer);progressTimer=null;operationOverlay.hidden=true;opBadge.hidden=true;op('.op-conflict').hidden=true}
     else pollOperation();
   }
-  const mutationCommands=new Set(['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','archiveEdit','restore','erase','eraseBatch','restoreBatch','trashEraseBatch','moduleConvert','moduleExtract','moduleAppBackup']);
+  const mutationCommands=new Set(['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','archiveEdit','restore','erase','eraseBatch','restoreBatch','trashEraseBatch','moduleConvert','moduleExtract','moduleAppBackup','moduleImageEdit']);
   let operationErrors=[];
   const errorBadge=document.createElement('button');errorBadge.className='operation-error-badge';errorBadge.hidden=true;document.body.append(errorBadge);
   function refreshErrorBadge(){errorBadge.hidden=!operationErrors.length;errorBadge.innerHTML=iconLabel('info',operationErrors.length+' falha(s) · Detalhes')}
@@ -1688,8 +1688,20 @@
     operation(request.action);
   };
 
+  window.PandoraBatchResize=function(picked){
+    if(!picked.length||picked.length>100){toast('Selecione de 1 a 100 imagens.');return}
+    if(!picked.every(f=>f.type==='image'&&isNativeFolder(f.path)&&/\.(jpg|jpeg|jpe|png|bmp|webp)$/i.test(f.name))){toast('Selecione imagens estáticas compatíveis.');return}
+    const paths=picked.map(f=>[...f.path,f.name]);
+    modal('Redimensionar imagens','<p class="note">'+paths.length+' arquivo(s). Preserva proporção e não amplia imagens menores. Salva cópias em Documents/Pandora/Imagens Editadas, sem modificar originais ou copiar metadados.</p><label for="resizeLimit">Maior lado (pixels)</label><select id="resizeLimit">'+[480,720,1080,1920,2560,4096].map(n=>'<option value="'+n+'" '+(n===1920?'selected':'')+'>'+n+'</option>').join('')+'</select><label for="resizeFormat">Formato da saída</label><select id="resizeFormat"><option value="png">PNG sem perdas</option><option value="jpg">JPEG</option></select><label for="resizeQuality">Qualidade JPEG (1 a 100)</label><input id="resizeQuality" type="number" min="1" max="100" value="90"><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-resize-start>Salvar cópias</button></div>');
+    $('modalBody').querySelector('[data-resize-start]').onclick=()=>{
+      const quality=Number($('resizeQuality').value);
+      if(!Number.isInteger(quality)||quality<1||quality>100){toast('Qualidade inválida.');return}
+      if(perform('moduleImageEdit',{paths,mode:'resize',limit:Number($('resizeLimit').value),ext:$('resizeFormat').value,quality},r=>{toast(r.message);render()})){closeModal();exitSelection()}
+    };
+  };
   const baseGalleryAction=gallerySelectionAction;
   gallerySelectionAction=function(action){
+    if(action==='resize'){window.PandoraBatchResize(gallerySelected(current()));return}
     if(!['copy','cut','rename','delete','share'].includes(action))return baseGalleryAction(action);
     const picked=gallerySelected(current());
     if(!picked.length)return;
