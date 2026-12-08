@@ -1,0 +1,15 @@
+package com.mxlfall.pandora
+import org.junit.Assert.*
+import org.junit.Test
+class PandoraImageEditTest {
+    @Test fun aspectPreservingResize(){
+        assertEquals(1920 to 1080,PandoraImageEdit.fit(3840,2160,1920))
+        assertEquals(1080 to 1920,PandoraImageEdit.fit(2160,3840,1920))
+        assertEquals(100 to 50,PandoraImageEdit.fit(100,50,128))
+        assertEquals(1 to 4096,PandoraImageEdit.fit(1,Int.MAX_VALUE,4096))
+    }
+    @Test fun centeredCropDimensions(){
+        assertEquals(800 to 800,PandoraImageEdit.cropSize(1200,800,1.0))
+        assertEquals(1600 to 900,PandoraImageEdit.cropSize(1600,1200,16.0/9))
+    }
+}
