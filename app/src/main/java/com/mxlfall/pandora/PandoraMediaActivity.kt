@@ -284,6 +284,7 @@ class PandoraMediaActivity:ComponentActivity(){
     private var isVideo=false
     private var chrome=true
     private var busy=false
+    private var panoramaDialog:android.app.Dialog?=null
     @Volatile private var dead=false
     private var needsKey=false
     private var pip=false
@@ -732,6 +733,107 @@ class PandoraMediaActivity:ComponentActivity(){
         }catch(e:Exception){loadingPreview.visibility=View.GONE;releasePlayer();setStatus(e.message?:"Reprodução indisponível.",true)}
     }
     private fun themeImageColor()=palette.surface
+    private fun showImageEditor(){
+        val f=file?:return
+        if(busy||isVideo||inTrash())return
+        if(f.extension.lowercase() !in PandoraImageEdit.supported){
+            Toast.makeText(this,"Editor disponível para JPEG, PNG, BMP e WebP estáticos.",Toast.LENGTH_LONG).show();return
+        }
+        val actions=listOf("rotateRight","rotateLeft","rotate180","mirrorX","mirrorY","square","wide","gray","resize")
+        choose("Editar imagem",listOf("Girar à direita","Girar à esquerda","Girar 180°","Espelhar horizontalmente","Espelhar verticalmente","Recorte central 1:1","Recorte central 16:9","Tons de cinza","Redimensionar")){
+            val mode=actions[it]
+            if(mode=="resize"){
+                val limits=listOf(480,720,1080,1920,2560,4096)
+                choose("Maior lado (sem ampliar)",limits.map{"$it px"}){i->chooseImageEditFormat(mode,limits[i])}
+            }else chooseImageEditFormat(mode,4096)
+        }
+    }
+    private fun chooseImageEditFormat(mode:String,limit:Int){
+        choose("Salvar cópia",listOf("PNG · sem perdas","JPEG · qualidade 90%")){
+            val ext=if(it==0)"png" else "jpg"
+            val path=paths.getOrNull(index)?:return@choose
+            AlertDialog.Builder(this).setTitle("Salvar imagem editada?")
+                .setMessage("A cópia será salva em Documents/Pandora/Imagens Editadas. O original não será alterado. Metadados originais não são copiados.")
+                .setNegativeButton("Cancelar",null).setPositiveButton("Salvar"){_,_->
+                    if(busy)return@setPositiveButton
+                    busy=true;updateNav();setStatus("Editando…")
+                    val token=generation
+                    executor.execute{
+                        val answer=try{
+                            val request=org.json.JSONObject().put("paths",JSONArray().put(JSONArray(path))).put("mode",mode).put("limit",limit).put("ext",ext).put("quality",90)
+                            org.json.JSONObject(session.bridge.action("moduleImageEdit",request.toString()))
+                        }catch(e:Exception){org.json.JSONObject().put("ok",false).put("message",e.message)}
+                        catch(_:OutOfMemoryError){org.json.JSONObject().put("ok",false).put("message","Memória insuficiente.")}
+                        runOnUiThread{
+                            if(dead||token!=generation)return@runOnUiThread
+                            busy=false;updateNav();setStatus("")
+                            Toast.makeText(this,answer.optString("message","Edição concluída."),Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.show()
+        }
+    }
+    private fun panoramaShell(content:View):android.app.Dialog{
+        val dialog=android.app.Dialog(this,android.R.style.Theme_Material_NoActionBar_Fullscreen)
+        val root=FrameLayout(this).apply{setBackgroundColor(Color.BLACK)}
+        root.addView(content,FrameLayout.LayoutParams(-1,-1))
+        val close=Button(this).apply{text="Fechar 360°";setOnClickListener{dialog.dismiss()}}
+        root.addView(close,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.RIGHT).apply{topMargin=dp(8);rightMargin=dp(8)})
+        dialog.setContentView(root);dialog.setCancelable(true)
+        return dialog
+    }
+    private fun showPanorama(){
+        val f=file?:return
+        if(busy||panoramaDialog!=null)return
+        if(isVideo){
+            val p=player?:return
+            val size=p.videoSize
+            if(size.height<=0||size.width.toFloat()/size.height !in 1.85f..2.15f){
+                Toast.makeText(this,"Modo 360° para vídeos equiretangulares 2:1.",Toast.LENGTH_LONG).show();return
+            }
+            AlertDialog.Builder(this).setTitle("Vídeo panorâmico 360°")
+                .setMessage("Use somente vídeos equiretangulares 2:1. Arraste para mudar a direção. O modo normal será restaurado ao fechar.")
+                .setNegativeButton("Cancelar",null).setPositiveButton("Abrir"){_,_->
+                    if(player!==p||dead)return@setPositiveButton
+                    val sphere=layoutInflater.inflate(R.layout.pandora_panorama_video,null,false) as PlayerView
+                    val dialog=panoramaShell(sphere)
+                    panoramaDialog=dialog
+                    dialog.setOnDismissListener{
+                        sphere.onPause()
+                        if(player===p)PlayerView.switchTargetView(p,sphere,video)else sphere.player=null
+                        panoramaDialog=null
+                    }
+                    dialog.show()
+                    PlayerView.switchTargetView(p,video,sphere)
+                    sphere.onResume()
+                }.show()
+            return
+        }
+        if(f.extension.lowercase() !in PandoraImageEdit.supported){
+            Toast.makeText(this,"Imagem panorâmica estática compatível necessária.",Toast.LENGTH_LONG).show();return
+        }
+        val token=generation
+        busy=true;updateNav();setStatus("Preparando panorama…")
+        executor.execute{
+            val result=try{
+                Result.success(ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)){decoder,info,_->
+                    require(!info.isAnimated&&info.size.height>0&&info.size.width.toFloat()/info.size.height in 1.85f..2.15f){"Use uma imagem equiretangular 2:1."}
+                    val (w,h)=PandoraImageEdit.fit(info.size.width,info.size.height,2048)
+                    decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE;decoder.setTargetSize(w,h)
+                })
+            }catch(e:Exception){Result.failure<Bitmap>(e)}catch(_:OutOfMemoryError){Result.failure<Bitmap>(IllegalStateException("Memória insuficiente para panorama."))}
+            runOnUiThread{
+                if(dead||token!=generation){result.getOrNull()?.recycle();return@runOnUiThread}
+                busy=false;updateNav();setStatus("")
+                result.onSuccess{bitmap->
+                    val view=PandoraPanoramaView(this,bitmap)
+                    val dialog=panoramaShell(view);panoramaDialog=dialog
+                    dialog.setOnDismissListener{view.onPause();bitmap.recycle();panoramaDialog=null}
+                    dialog.show();view.onResume()
+                }.onFailure{Toast.makeText(this,it.message?:"Panorama indisponível.",Toast.LENGTH_LONG).show()}
+            }
+        }
+    }
     private fun showExport(){
         val f=file?:return
         if(isVideo||busy)return
@@ -1678,6 +1780,7 @@ class PandoraMediaActivity:ComponentActivity(){
             val controls=group(improvements,"Controles de reprodução")
             item(controls,"Velocidade e qualidade",R.drawable.mv_playback_settings){showPlaybackOptions()}
             item(controls,"Redimensionar vídeo",R.drawable.mv_fullscreen){showVideoFit()}
+            item(controls,"Visualizar em 360°",R.drawable.mv_fullscreen){showPanorama()}
             item(controls,"Janela pequena",R.drawable.mv_window){enterPip()}
             item(controls,"Capturar quadro",R.drawable.mv_image){captureFrame()}
             item(controls,"Lista de mídias",R.drawable.mv_list){showQueue()}
@@ -1700,6 +1803,8 @@ class PandoraMediaActivity:ComponentActivity(){
             item(panel,"Metadados EXIF",R.drawable.mv_info){showExif()}
             if(file?.extension?.lowercase() in setOf("jpg","jpeg","jpe"))item(panel,"Criar cópia sem EXIF",R.drawable.mv_copy){showExifRemoval()}
             item(panel,"Personalizar detalhes",R.drawable.mv_info){chooseInfoFields()}
+            if(!inTrash())item(panel,"Editar imagem",R.drawable.mv_edit){showImageEditor()}
+            item(panel,"Visualizar em 360°",R.drawable.mv_fullscreen){showPanorama()}
             item(panel,"Salvar como…",R.drawable.mv_copy){showExport()}
             if(gif()!=null){
                 val animated=group(panel,"Animação GIF")
@@ -1929,7 +2034,7 @@ class PandoraMediaActivity:ComponentActivity(){
         }
     }
     override fun onStop(){
-        savePosition()
+        panoramaDialog?.dismiss();savePosition()
         if(!isInPictureInPictureMode){
             if(isVideo&&!subtitlePicking&&handoffVideo()){if(!isFinishing)finish()}
             else{resumeVideo=player?.playWhenReady==true;player?.pause();if(::image.isInitialized)(image.drawable as? Animatable)?.stop()}
@@ -1950,6 +2055,7 @@ class PandoraMediaActivity:ComponentActivity(){
         }
     }
     override fun onDestroy(){
+        panoramaDialog?.dismiss()
         activeTrashOperation?.cancel();trashProgressDialog?.dismiss();trashProgressDialog=null;dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow();clearPrepared();prepareWorker.shutdownNow();previewWorker.shutdownNow();previewPending.clear();previewCache.evictAll()
         if(::video.isInitialized)releasePlayer()
         if(::image.isInitialized){clearImage();image.closeRegions()}
