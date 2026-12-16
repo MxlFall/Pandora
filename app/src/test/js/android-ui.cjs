@@ -2,14 +2,14 @@
 const { chromium } = require('playwright');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-async function run() {
+async function run(width,height) {
   const browser = await chromium.launch({executablePath:process.env.CHROMIUM || '/usr/bin/chromium'});
   try {
-    const page = await browser.newPage({viewport:{width:360,height:760}});
+    const page = await browser.newPage({viewport:{width,height}});
     page.setDefaultTimeout(4000);
     const errors = [];
     async function capture(name){
-      await page.waitForTimeout(400);if(process.env.CAPTURES)await page.screenshot({path:process.env.CAPTURES+'/'+name+'.png'});
+      await page.waitForTimeout(400);if(width===360&&process.env.CAPTURES)await page.screenshot({path:process.env.CAPTURES+'/'+name+'.png'});
     }
     page.on('pageerror',error=>{errors.push(error.message);console.error(error)});
     await page.route('**/*', route=>{
@@ -127,6 +127,11 @@ async function run() {
     await page.locator('[data-op="hide"]').click();
     await ask();
     await page.locator('#moveToTrash').uncheck();
+    // The minimized operation must never sit above the confirmation in landscape.
+    assert.ok(await page.locator('[data-confirm-delete]').evaluate(button=>{
+      const r=button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+    }));
     assert.match(await page.locator('[data-confirm-delete]').innerText(),/definitivamente/);
     await page.locator('[data-confirm-delete]').click();
     const jobs=await page.evaluate(()=>requests.filter(r=>r.command==='trash'));
@@ -151,7 +156,7 @@ async function run() {
     assert.deepEqual(await setHidden([root,'Books'],'Origens.cb7',false),[[root,'Books']]);
     assert.deepEqual(await setHidden([root],'Books',false),[]);
     assert.deepEqual(errors,[]);
-    console.log('Interface Android OK');
+    console.log('Interface Android OK',width,height);
   } finally { await browser.close(); }
 }
-run().catch(error=>{console.error(error);process.exitCode=1});
+(async()=>{for (const [width,height] of [[360,760],[320,600],[760,360]])await run(width,height)})().catch(error=>{console.error(error);process.exitCode=1});

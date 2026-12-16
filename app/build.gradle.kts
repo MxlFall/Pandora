@@ -100,8 +100,8 @@ val verifyWebViewSyntax by tasks.registering {
         scripts.forEach { file ->
             file.useLines { lines ->
                 lines.forEachIndexed { index, line ->
-                    require(!line.contains("?.") && !line.contains("??")) {
-                        "${file.name}:${index + 1} uses an operator unavailable on WebView 74"
+                    require(!line.contains("?.") && !line.contains("??") && !line.contains(".at(") && !line.contains(".replaceAll(")) {
+                        "${file.name}:${index + 1} uses syntax or a method unavailable on WebView 74"
                     }
                 }
             }
