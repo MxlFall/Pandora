@@ -5,7 +5,22 @@ set -euo pipefail
 [[ "$API" == 29 || "$API" == 35 ]]
 image="system-images;android-$API;google_apis;x86_64"
 sdkmanager 'platform-tools' 'emulator' "$image" >/dev/null
-echo no | avdmanager create avd -n pandora -k "$image" -d pixel_2
+export ANDROID_USER_HOME="$HOME/.android"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+echo no | avdmanager create avd --force -n pandora -k "$image" -d pixel_2 -p "$ANDROID_AVD_HOME/pandora.avd"
+avdmanager list avd
+# New command line tools may write .ini under the XDG config folder instead.
+if [[ ! -s "$ANDROID_AVD_HOME/pandora.ini" ]]; then
+    ini=$(find "$HOME" "$RUNNER_TEMP" -name pandora.ini -type f -print -quit 2>/dev/null || true)
+    if [[ -s "$ini" ]]; then
+        cp "$ini" "$ANDROID_AVD_HOME/pandora.ini"
+    else
+        test -s "$ANDROID_AVD_HOME/pandora.avd/config.ini"
+        printf 'avd.ini.encoding=UTF-8\npath=%s/pandora.avd\ntarget=android-%s\n' "$ANDROID_AVD_HOME" "$API" > "$ANDROID_AVD_HOME/pandora.ini"
+    fi
+fi
+"$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx pandora
 test -e /dev/kvm
 sudo chown "$(id -un)" /dev/kvm
 export ANDROID_SERIAL=emulator-5554
@@ -15,8 +30,14 @@ trap 'kill "$emu" 2>/dev/null || true' EXIT
 old="$RUNNER_TEMP/previous.apk"
 curl --fail --location --retry 3 --silent --show-error https://github.com/MxlFall/Pandora/releases/download/apk-retention-run-48094207685-1/Pandora-v0.38-build84.apk -o "$old"
 echo "2f18dd1463f80c66b7b095b8ac33d86114b2e5975c68cd6f2fa76faa047d500d  $old" | sha256sum -c -
-timeout 240 adb wait-for-device || { tail -30 "$RUNNER_TEMP/emulator.log"; exit 1; }
-timeout 240 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 3; done'
+adb start-server
+for i in {1..90}; do
+    if ! kill -0 "$emu" 2>/dev/null; then tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; fi
+    if [[ "$(adb get-state 2>/dev/null || true)" == device ]]; then break; fi
+    sleep 2
+done
+adb get-state
+timeout 160 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 3; done'
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 package=com.mxlfall.pandora
@@ -37,7 +58,11 @@ adb install -r -g "$RUNNER_TEMP/signed/app-release.apk"
 version 85
 echo "Instalação sobre o build 84 aprovada na API $API" >> "$GITHUB_STEP_SUMMARY"
 launch
-adb shell pidof "$package"
+adb shell pidof "$package" || { adb logcat -d -b crash -t 30; exit 1; }
+adb shell settings put secure show_ime_with_hard_keyboard 0
+adb shell wm dismiss-keyguard
+adb shell dumpsys activity activities | grep -i 'ResumedActivity' | head -3 || true
+adb logcat -d -s chromium:W | tail -10
 adb shell dumpsys webviewupdate | grep -i 'Current WebView' || true
 adb shell uiautomator dump /sdcard/pandora.xml
 adb exec-out cat /sdcard/pandora.xml > "$RUNNER_TEMP/home.xml"
@@ -56,7 +81,9 @@ time.sleep(3)
 def screen():
     subprocess.run(["adb","shell","uiautomator","dump","/sdcard/pandora.xml"],check=True)
     tree=ET.fromstring(subprocess.check_output(["adb","exec-out","cat","/sdcard/pandora.xml"]))
-    return " ".join(map(label,tree.iter("node")))
+    result=" ".join(map(label,tree.iter("node")))
+    print("Screen",result[:420])
+    return result
 assert "Playlists" in screen()
 subprocess.run(["adb","shell","input","keyevent","KEYCODE_BACK"],check=True)
 time.sleep(2)
