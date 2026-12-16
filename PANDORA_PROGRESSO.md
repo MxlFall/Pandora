@@ -1,6 +1,8 @@
 # Pandora · reconstrução 0.39
 
-Branch `reconstrucao/pandora-0.39`, criada a partir de `feat/native-media-v014` em 2535c20477f8555aafb71d89ea44688a63830013. A main c2f2b57 contém 0.14.0 (17). PRs 1 e 2 e tags de retenção conferidos. O corpo da [release anterior](https://github.com/MxlFall/Pandora/releases/tag/apk-retention-run-48094207685-1) identifica a origem do APK 0.38 (84), mesmo com a tag apontando para main. SHA-256 do APK conferido. apksigner validou o certificado dd8b245f3840c7ad6ad9b1c11048c35ec5703ac6275940822854f7e9364a569d. aapt confirmou com.mxlfall.pandora, mínimo 29, alvo 35. Manter assinatura e incrementar para 85.
+**Entrega assinada para avaliação** · [APK no artefato do GitHub](https://github.com/MxlFall/Pandora/actions/runs/49707157074/artifacts/16958008290) · [Verificação e testes](#registro-de-validação-da-039) · Código 5e0d8e6. Baixar o ZIP, extrair app-release.apk e instalar sobre a 0.38. Os registros iniciais descrevem a evolução do trabalho.
+
+Branch `reconstrucao/pandora-0.39`, criada a partir de `feat/native-media-v014` em 2535c20477f8555aafb71d89ea44688a63830013. A main c2f2b57 contém 0.14.0 (17). PRs 1 e 2 e tags de retenção conferidos. O corpo da [release anterior](https://github.com/MxlFall/Pandora/releases/tag/apk-retention-run-48094207685-1) identifica a origem do APK 0.38 (84), mesmo com a tag apontando para main. SHA-256 do APK conferido. apksigner validou o certificado dd8b245f3840c7ad6ad9b1c11048c35ec5703ac6275940822854f7e9364a569d. aapt confirmou com.mxlfall.pandora, mínimo 29, alvo 35. A 0.39 usa o mesmo certificado e o código 85.
 
 ## Vistoria e referências
 
@@ -52,3 +54,47 @@ O commit cba4033 compilou e assinou o build 85. Na execução inicial, o emulado
 A sintaxe de encadeamento opcional e coalescência nula dos scripts era incompatível com o WebView original da API 29. Convertidas as expressões nos fontes, incluída alternativa para replaceChildren e adicionados estilos compatíveis para altura, posicionamento e tamanhos. A compilação verifica os dois operadores antes de empacotar. Sintaxe ES2019 conferida com Acorn e capturas em Chromium idênticas antes e depois. Os testes locais passaram inclusive para limpar a ocultação, respeitar a regra da pasta superior e abrir o mesmo CB7 pelas duas rotas. Próximo passo é repetir compilação, assinatura e teste de atualização com a correção, ainda na mesma versão.
 
 Em f937a71 os scripts passaram na validação ES2019. A ampliação do roteiro para paisagem 760 × 360 revelou que o indicador de operação minimizada interceptava o toque em Excluir definitivamente. A camada do indicador agora fica abaixo da confirmação. Repetido o roteiro completo a 360 × 760, 320 × 600 e 760 × 360, com sucesso nos três tamanhos. O build com essa correção substitui a execução anterior de CI pelo controle de concorrência da branch.
+
+## Registro de validação da 0.39
+
+Código Android em [5e0d8e6](https://github.com/MxlFall/Pandora/commit/5e0d8e639ec286578abf187001359e9e609ab94d). Executado [Pandora Signed Release](https://github.com/MxlFall/Pandora/actions/runs/49707157074). Testes e compilação de distribuição passaram no job [assemble-release](https://github.com/MxlFall/Pandora/actions/runs/49707157074/job/153118618216). Saída de avaliação da branch, sem alteração de main, da base 0.38 ou das releases existentes.
+
+- [Artefato Pandora-signed-release](https://github.com/MxlFall/Pandora/actions/runs/49707157074/artifacts/16958008290). O GitHub requer login e informa expiração em 31/12/2026 às 03h10 UTC. Dentro do ZIP, `app-release.apk` tem 63.881.767 bytes.
+- SHA-256 do APK `e13ebe78a51ab869f95b991ad798cf280ba14edf705e1b9fcd81267887951d3d`. SHA-256 do ZIP `06a54e7912d408c0586ce3cdc0ae07c0a01b5552af15d5a640138d8bc0ece019`.
+- Validação independente do download com apksigner, aapt, zipalign e leitura do ZIP. Um signatário APK v2 com o mesmo certificado SHA-256 da 0.38, `dd8b245f3840c7ad6ad9b1c11048c35ec5703ac6275940822854f7e9364a569d`. Pacote `com.mxlfall.pandora`, versão 0.39 (85), mínimo 29, alvo 35. Conferidos 7 arquivos locais idênticos aos da branch e catálogo com 20 grupos no APK. Arquiteturas arm64-v8a, armeabi-v7a, x86 e x86_64.
+
+### Evidências de teste
+
+| Fluxo | Resultado e limite do teste |
+| --- | --- |
+| JVM | 90 testes em 32 classes, sem falhas, erros ou testes ignorados. Incluem caminhos SAF, conflito de acesso simultâneo, operações em diretórios temporários, limites de memória, regras de conversão, seleção de páginas PDF e sincronização de legendas. |
+| Exclusão | Casos de arquivos e pastas, restauração, cancelamento, recusa de provedor simulada, falha parcial e impossibilidade de mover para a lixeira. No Chromium, a confirmação omite nomes, restaura o padrão e exige confirmação específica ao desmarcar. |
+| Configurações, navegação e operações | Verificadas pela interface em Chromium com ponte de teste. Mesma preferência de direção pela Biblioteca e configurações gerais, retorno a Documentos, 8 colunas em uma linha, remoção de seleção de ocultação com e sem regra ancestral, duas tarefas com uma minimizada. |
+| Biblioteca | Abertura do mesmo CB7 pelas duas rotas envia os mesmos dados ao visualizador. Testados contêineres CB7/CBT, ordenação e limites. Na JVM com android-all 10, entradas DOCX e EPUB de duas páginas e FB2 de uma página foram lidas, incluindo a ordem de capítulos do EPUB. O kXML isolado do Maven não implementa uma opção de parser do Android e foi substituído no teste pela biblioteca correspondente à API 29. |
+| Música | Ações normal, aleatória e faixa individual testadas com a mesma fila. Criados dois MP3 com FFmpeg e tags v2.3 e v2.4. Após incluir capa PNG e alterar título e artista com o código Kotlin, ffprobe leu os novos campos e o álbum preservado. O SHA-256 do áudio decodificado não mudou em ambos os arquivos. |
+| Compactação | Ida e volta dos formatos do gravador, ZIP com senha, leitura e preparação 7Z, TAR e GZIP, colisões, extração verificada e limite de cache. Persistem os limites de escrita e leitura do motor, inclusive variações RAR. |
+
+As capturas abaixo são do teste automatizado em Chromium, com ponte simulada a 360 × 760. Os dados de armazenamento e mídia são fictícios. As telas nativas de reprodução e leitura precisam de teste separado.
+
+| [Início](docs/evidencias/0.39/home.png) | [Navegação](docs/evidencias/0.39/drawer.png) | [Biblioteca](docs/evidencias/0.39/library.png) |
+| --- | --- | --- |
+| ![Início](docs/evidencias/0.39/home.png) | ![Menu](docs/evidencias/0.39/drawer.png) | ![Livros](docs/evidencias/0.39/library.png) |
+| [Música](docs/evidencias/0.39/music.png) | [Editor](docs/evidencias/0.39/tags.png) | [Exclusão](docs/evidencias/0.39/delete.png) |
+| ![Música](docs/evidencias/0.39/music.png) | ![Tags](docs/evidencias/0.39/tags.png) | ![Lixeira](docs/evidencias/0.39/delete.png) |
+
+[Visualização com oito opções de colunas](docs/evidencias/0.39/columns.png)
+
+Validação complementar dos contêineres na JVM com heap de 80 MiB. Gerado CBR RAR4 sem compressão e extraídas as três páginas via junrar 8.1.2. Gerado CBZ de 42.768.808 bytes com 1.000 entradas em ordem inversa. Verificada a ordenação natural do Pandora e conferidos os bytes da primeira página, de uma intermediária e da última. Foram reutilizados PNGs de teste. Isso não mede decodificação de imagens nem fluidez da troca de páginas no aparelho.
+
+### Atualização e navegação em emulador
+
+A primeira execução do [Android 10](https://github.com/MxlFall/Pandora/actions/runs/49707157074/job/153120410962) instalou a 0.38 (84) e aceitou a atualização para a 0.39 (85) sem desinstalar. A Activity abriu, mas o UI Automator retornou rótulos vazios no WebView 74. O teste falhou ao procurar o analisador e a galeria. No [Android 15](https://github.com/MxlFall/Pandora/actions/runs/49707157074/job/153120410804) passaram instalação, atualização, abertura do painel, entrada em Música e Voltar.
+
+A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/49707157074/job/153232699816) reproduziu a ausência de rótulos após a instalação e inicialização bem-sucedidas. A execução geral fica com falha nesse teste. O arquivo assinado foi gerado e validado, mas a navegação no Android 10 permanece sem aprovação. Capturar a tela do emulador e confrontar com a árvore de acessibilidade em WebView 74 e atualizado para distinguir problema de renderização e leitura incompleta pelo UI Automator.
+
+### Continuidade em aparelho
+
+- Verificar a tela inicial com o WebView do aparelho e testar permissões, escrita via SAF no cartão SD, restauração, movimentação de pastas, nomes em conflito e cancelamento com dados descartáveis. O teste de atualização em emulador não comprova migração de todas as preferências de uma instalação antiga.
+- Testar música com tela bloqueada, minirreprodutor, botão de fechar, equalização e mudança de saída por Bluetooth, além de vídeo em PIP, legendas, edição, gestos e rotação. Conferir a mesma mídia por Arquivos e pelo módulo correspondente.
+- Confirmar a fluidez e a memória no Moto E7 com PDFs, arquivos de quadrinhos grandes, RAR de diferentes versões, SD e operações simultâneas. Verificar os conversores com arquivos reais, os resultados de edição e a atualização do catálogo entre os módulos. Não houve validação física de todos os fluxos.
+- A paridade visual e funcional continua parcial. Conferir eventuais referências adicionais e substituir a marca vetorial adaptada quando os PNGs originais estiverem disponíveis. A publicação estável continua fora desta entrega.
