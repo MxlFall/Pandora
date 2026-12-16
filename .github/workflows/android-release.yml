@@ -3,17 +3,16 @@ name: Pandora Signed Release
 on:
   workflow_dispatch:
   push:
-    branches: [main, feat/native-media-v014]
+    branches: [main, feat/native-media-v014, reconstrucao/pandora-0.39]
     paths:
       - 'app/build.gradle.kts'
-      - '.github/workflows/android-release.yml'
 
 concurrency:
   group: pandora-release-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   assemble-release:
@@ -22,6 +21,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -31,127 +32,61 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-      - name: Validate shared Pandora JavaScript
+      - name: Validate Android UI and catalogue
         run: |
-          node --check web-preview/hatchable/app.js
-          node --check web-preview/hatchable/formats.js
-          node --check web-preview/hatchable/image-viewer.js
-          node --check app/src/main/assets/pandora/android-adapter.js
-          node web-preview/hatchable/tests/visual-regression.cjs
+          for script in app/src/main/assets/pandora/*.js; do node --check "$script"; done
+          node app/src/test/js/visual-regression.cjs
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Load signing keystore securely
+      - name: Run unit tests
+        run: gradle :app:testDebugUnitTest --no-daemon
+      - name: Build signed APK
         env:
           KEYSTORE_B64: ${{ secrets.PANDORA_KEYSTORE_BASE64 }}
-        run: |
-          set -euo pipefail
-          if [[ -z "$KEYSTORE_B64" ]]; then
-            echo "::error::PANDORA_KEYSTORE_BASE64 is missing."
-            exit 1
-          fi
-          KEY_FILE="$RUNNER_TEMP/pandora-signing.jks"
-          printf "%s" "$KEYSTORE_B64" | tr -d "[:space:]" | base64 --decode > "$KEY_FILE"
-          chmod 600 "$KEY_FILE"
-          echo "PANDORA_KEYSTORE_FILE=$KEY_FILE" >> "$GITHUB_ENV"
-      - name: Build and test signed release
-        env:
           PANDORA_KEY_ALIAS: ${{ secrets.PANDORA_KEY_ALIAS }}
           PANDORA_KEY_PASSWORD: ${{ secrets.PANDORA_KEY_PASSWORD }}
           PANDORA_STORE_PASSWORD: ${{ secrets.PANDORA_STORE_PASSWORD }}
         run: |
-          python3 - <<'PY'
-          import os
-          import subprocess
-          import sys
-          import tempfile
-          import unicodedata
-
-          secrets = ("PANDORA_KEY_ALIAS", "PANDORA_KEY_PASSWORD", "PANDORA_STORE_PASSWORD")
-          for name in secrets:
-              original = os.environ.get(name, "")
-              normalized = unicodedata.normalize("NFKC", original.strip())
-              cleaned = "".join(ch for ch in normalized if ord(ch) < 128 and ch.isprintable())
-              if not cleaned:
-                  print("::error::Missing or invalid secret: " + name)
-                  sys.exit(1)
-              if cleaned != original:
-                  print("::warning::Removed unsupported pasted characters from " + name)
-              os.environ[name] = cleaned
-
-          key_file = os.environ["PANDORA_KEYSTORE_FILE"]
-          store_check = subprocess.run(
-              ["keytool", "-list", "-keystore", key_file,
-               "-storepass:env", "PANDORA_STORE_PASSWORD",
-               "-alias", os.environ["PANDORA_KEY_ALIAS"]],
-              capture_output=True, env=os.environ
-          )
-          if store_check.returncode != 0:
-              print("::error::Keystore cannot be opened with PANDORA_STORE_PASSWORD or PANDORA_KEY_ALIAS.")
-              sys.exit(1)
-
-          with tempfile.TemporaryDirectory() as folder:
-              check_env = os.environ.copy()
-              check_env["PANDORA_VERIFY_PASS"] = "pandora-temp-verify-ascii-2026"
-              key_check = subprocess.run(
-                  ["keytool", "-importkeystore",
-                   "-srckeystore", key_file,
-                   "-srcstorepass:env", "PANDORA_STORE_PASSWORD",
-                   "-srcalias", check_env["PANDORA_KEY_ALIAS"],
-                   "-srckeypass:env", "PANDORA_KEY_PASSWORD",
-                   "-destkeystore", os.path.join(folder, "check.p12"),
-                   "-deststoretype", "PKCS12",
-                   "-deststorepass:env", "PANDORA_VERIFY_PASS",
-                   "-destkeypass:env", "PANDORA_VERIFY_PASS",
-                   "-noprompt"],
-                  capture_output=True, env=check_env
-              )
-              if key_check.returncode != 0:
-                  print("::error::Signing key could not be recovered. Recheck PANDORA_KEY_PASSWORD.")
-                  sys.exit(1)
-
-          print("Signing credentials validated without exposing their values.")
-          subprocess.run(
-              ["gradle", ":app:testDebugUnitTest", ":app:assembleRelease", "--no-daemon", "--stacktrace"],
-              env=os.environ, check=True
-          )
-          PY
-      - name: Verify APK signature
+          set -euo pipefail
+          umask 077
+          export PANDORA_KEYSTORE_FILE="$RUNNER_TEMP/pandora-signing.jks"
+          trap 'rm -f -- "$PANDORA_KEYSTORE_FILE"' EXIT
+          printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "$PANDORA_KEYSTORE_FILE"
+          unset KEYSTORE_B64
+          test -s "$PANDORA_KEYSTORE_FILE"
+          # Keep the input normalization used for the signed 0.38 release.
+          python3 - <<'PYTHON'
+          import os, subprocess, unicodedata
+          for name in ("PANDORA_KEY_ALIAS", "PANDORA_KEY_PASSWORD", "PANDORA_STORE_PASSWORD"):
+              value = unicodedata.normalize("NFKC", os.environ[name].strip())
+              os.environ[name] = "".join(c for c in value if c.isascii() and c.isprintable())
+              if not os.environ[name]:
+                  raise SystemExit("Missing signing input: " + name)
+          subprocess.run(["gradle", ":app:assembleRelease", "--no-daemon"], check=True)
+          PYTHON
+      - name: Check identity and update compatibility
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | sed -n '1,5p'
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/verification.txt"
+          digest=$(awk '/^Signer #1 certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/verification.txt")
+          test "$digest" = dd8b245f3840c7ad6ad9b1c11048c35ec5703ac6275940822854f7e9364a569d
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.mxlfall.pandora'" "$RUNNER_TEMP/badging.txt"
+          grep -Fx "sdkVersion:'29'" "$RUNNER_TEMP/badging.txt"
+          grep -Fx "targetSdkVersion:'35'" "$RUNNER_TEMP/badging.txt"
+          if [[ "$GITHUB_REF_NAME" == reconstrucao/pandora-0.39 ]]; then
+            grep -F "versionCode='85' versionName='0.39'" "$RUNNER_TEMP/badging.txt"
+          fi
+          echo "Certificate SHA-256 $digest" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload signed APK
-        id: artifact
-        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: Pandora-signed-release
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
-          retention-days: 30
-      - name: Private release fallback for signed APK
-        if: steps.artifact.outcome == 'failure'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$(gh repo view "$GITHUB_REPOSITORY" --json isPrivate --jq .isPrivate)" == true ]] || { echo "::error::Fallback only allowed for private repositories"; exit 1; }
-          version="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)"
-          code="$(sed -n 's/^[[:space:]]*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts)"
-          [[ "$version" =~ ^[0-9A-Za-z.-]+$ && "$code" =~ ^[0-9]+$ ]]
-          dir="$(mktemp -d)"
-          asset="Pandora-v${version}-build${code}.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$dir/$asset"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$dir/$asset"
-          sum="$(sha256sum "$dir/$asset" | cut -d' ' -f1)"
-          size="$(stat -c%s "$dir/$asset")"
-          tag="apk-retention-run-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          body="$(jq -cn --arg marker managed-apk-retention-v1 --arg sha "$GITHUB_SHA" --arg created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg asset "$asset" --arg sha256 "$sum" --argjson size "$size" '{marker:$marker,sha:$sha,created:$created,asset:$asset,sha256:$sha256,size:$size}')"
-          gh release create "$tag" "$dir/$asset" --repo "$GITHUB_REPOSITORY" --target main --draft --prerelease --latest=false --title "Pandora v$version (build $code) — APK assinado" --notes "$body"
-          mkdir "$dir/verify"
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$dir/verify"
-          [[ "$(sha256sum "$dir/verify/$asset" | cut -d' ' -f1)" == "$sum" ]]
-          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
-          echo "APK assinado privado: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
+          retention-days: 15

@@ -26,12 +26,10 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-      - name: Validate shared Pandora JavaScript
+      - name: Validate Android UI and catalogue
         run: |
-          node --check web-preview/hatchable/app.js
-          node --check web-preview/hatchable/formats.js
-          node --check web-preview/hatchable/image-viewer.js
-          node --check app/src/main/assets/pandora/android-adapter.js
+          for script in app/src/main/assets/pandora/*.js; do node --check "$script"; done
+          node app/src/test/js/visual-regression.cjs
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
