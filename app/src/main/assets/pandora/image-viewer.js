@@ -26,7 +26,7 @@ function ivPreloadNeighbors(){
  for(const i of [s.index-1,s.index+1]){
   if(i>=0&&i<s.queue.length){
     const future=ivReady(s.queue[i]);
-    future?.promise.catch(()=>{});
+    (future == null ? void 0 : future.promise.catch(() => {}));
   }
  }
 }
@@ -34,7 +34,7 @@ let ivGesture=null,ivTap=null,ivTapTimer=null;
 const ivClamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 function ivFile(f){return f.file||galleryLocalFiles.get(galleryFileKey(f))}
 function ivSrc(f){if(f.file&&!f.path.length){if(!f.url){const mime=Object.prototype.hasOwnProperty.call(localMime,PandoraFormats.extension(f.name))?localMime[PandoraFormats.extension(f.name)]:f.file.type;f.url=URL.createObjectURL(mime&&mime!==f.file.type?new Blob([f.file],{type:mime}):f.file)}return f.url}return galleryPreview(f)}
-function ivCurrent(){return imageViewerState?.queue[imageViewerState.index]}
+function ivCurrent(){return (imageViewerState == null ? void 0 : imageViewerState.queue[imageViewerState.index])}
 function ivImageQueue(name,path){
  const t=current(),key=pathKey([...path,name]);let entries=[];
  if(t.kind==='gallery'){
@@ -60,8 +60,8 @@ function ivClose(){
  for(const f of imageViewerState.queue)if(f.url)URL.revokeObjectURL(f.url);
  clearTimeout(ivTapTimer);ivTap=null;ivPointers.clear();ivGesture=null;
  imageViewerState=null;$('imageViewerImage').removeAttribute('src');$('imageViewer').classList.add('hidden');$('ivMenu').classList.add('hidden');$('ivDialog').classList.add('hidden');$('ivToast').classList.add('hidden');
- if(screen.orientation?.unlock)try{screen.orientation.unlock()}catch(e){}
- if(document.fullscreenElement===$('imageViewer'))document.exitFullscreen?.().catch(()=>{});
+ if(((()=>{var _screen$orientation; return (_screen$orientation = screen.orientation) == null ? void 0 : _screen$orientation.unlock})()))try{screen.orientation.unlock()}catch(e){}
+ if(document.fullscreenElement===$('imageViewer'))(document.exitFullscreen == null ? void 0 : document.exitFullscreen().catch(() => {}));
 }
 function ivSetControls(show){
  const s=imageViewerState;if(!s)return;s.controls=show;
@@ -152,18 +152,18 @@ async function ivShare(){
 async function ivOrientation(v){
  const s=imageViewerState;if(!s)return;s.orientation=v;ivReset(s.baseAngle||0);$('ivMenu').classList.add('hidden');
  try{
-  if(v==='default'){screen.orientation?.unlock?.();if(document.fullscreenElement===$('imageViewer'))await document.exitFullscreen();return}
-  if(!screen.orientation?.lock)throw Error('unsupported');
+  if(v==='default'){((()=>{var _screen$orientation; return (_screen$orientation = screen.orientation) == null || _screen$orientation.unlock == null ? void 0 : _screen$orientation.unlock()})());if(document.fullscreenElement===$('imageViewer'))await document.exitFullscreen();return}
+  if(!((()=>{var _screen$orientation; return (_screen$orientation = screen.orientation) == null ? void 0 : _screen$orientation.lock})()))throw Error('unsupported');
   if(!document.fullscreenElement&&$('imageViewer').requestFullscreen)await $('imageViewer').requestFullscreen();
   await screen.orientation.lock(v)
- }catch(e){if(imageViewerState===s){s.orientation='default';ivToast('O navegador não permite forçar esta orientação.')}if(document.fullscreenElement===$('imageViewer'))document.exitFullscreen?.().catch(()=>{})}
+ }catch(e){if(imageViewerState===s){s.orientation='default';ivToast('O navegador não permite forçar esta orientação.')}if(document.fullscreenElement===$('imageViewer'))(document.exitFullscreen == null ? void 0 : document.exitFullscreen().catch(() => {}))}
 }
 function ivHandleAction(action){
  const f=ivCurrent();if(!f)return;
  if(action==='right')ivRotate(90);else if(action==='left')ivRotate(-90);else if(action==='180')ivRotate(180);
  else if(action==='rename')ivRenameDialog();else if(action==='confirmrename')ivRename();
  else if(action==='closedialog')$('ivDialog').classList.add('hidden');
- else if(action==='copyname'){if(navigator.clipboard?.writeText)navigator.clipboard.writeText(f.name).then(()=>ivToast('Nome copiado.')).catch(()=>ivToast('Não foi possível copiar.'));else ivToast('Área de transferência indisponível.')}
+ else if(action==='copyname'){if(((()=>{var _navigator$clipboard; return (_navigator$clipboard = navigator.clipboard) == null ? void 0 : _navigator$clipboard.writeText})()))navigator.clipboard.writeText(f.name).then(()=>ivToast('Nome copiado.')).catch(()=>ivToast('Não foi possível copiar.'));else ivToast('Área de transferência indisponível.')}
  else if(action==='share')ivShare();else if(action==='print'){$('ivMenu').classList.add('hidden');if(ivSrc(f))window.print();else ivToast('Imagem indisponível para impressão.')}
  else if(action==='open')ivMenu('open');else if(action==='define')ivMenu('wallpaper');
  else if(action==='external'){$('ivMenu').classList.add('hidden');ivToast('A abertura em outros aplicativos requer acesso do sistema.')}
@@ -176,7 +176,7 @@ function ivCenter(){const r=$('imageViewerStage').getBoundingClientRect();return
 function ivPair(){const [a,b]=[...ivPointers.values()];return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(b.x-a.x,b.y-a.y)),angle:Math.atan2(b.y-a.y,b.x-a.x)}}
 function ivPinchStart(){const s=imageViewerState,p=ivPair(),center=ivCenter();ivGesture={kind:'pinch',p,scale:s.scale,angle:s.angle,x:s.x,y:s.y,cx:center.x,cy:center.y,moved:true}}
 function ivPointerDown(e){
- if(!imageViewerState||e.button>0)return;const stage=$('imageViewerStage');stage.setPointerCapture?.(e.pointerId);
+ if(!imageViewerState||e.button>0)return;const stage=$('imageViewerStage');(stage.setPointerCapture == null ? void 0 : stage.setPointerCapture(e.pointerId));
  ivPointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
  if(ivPointers.size===2){clearTimeout(ivTapTimer);ivTap=null;ivPinchStart();return}
  if(ivPointers.size===1){const s=imageViewerState;ivGesture={kind:'pan',x:e.clientX,y:e.clientY,ox:s.x,oy:s.y,time:performance.now(),moved:false}}

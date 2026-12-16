@@ -94,24 +94,4 @@ jobs:
   check-upgrade:
     if: github.ref_name == 'reconstrucao/pandora-0.39'
     needs: assemble-release
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        api: [29, 35]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: Pandora-signed-release
-          path: ${{ runner.temp }}/signed
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools'
-      - name: Update installed APK and open Music
-        env:
-          API: ${{ matrix.api }}
-        run: bash .github/scripts/test-upgrade.sh
+    uses: ./.github/workflows/android-upgrade.yml

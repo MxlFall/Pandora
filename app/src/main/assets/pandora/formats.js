@@ -1301,9 +1301,9 @@ const PandoraFormats=(()=>{
   let primary=matches[0];
   if(ext==='ts'&&hint==='doc')primary=matches.find(x=>x.viewer==='text')||primary;
   if(ext==='bin')primary=matches.find(x=>x.viewer==='hex')||primary;
-  const type=hint==='folder'?'folder':primary?.type||'file';
-  const viewer=primary?.viewer==='text'||directText.has(ext)?'text':primary?.viewer||'hex';
-  return {ext,type,description:primary?.description||(ext?'Arquivo '+ext.toUpperCase():'Arquivo sem extensão'),categories:matches.map(x=>x.category),viewer,installable:installable.has(ext),recognized:!!primary}
+  const type=hint==='folder'?'folder':(primary == null ? void 0 : primary.type)||'file';
+  const viewer=(primary == null ? void 0 : primary.viewer)==='text'||directText.has(ext)?'text':(primary == null ? void 0 : primary.viewer)||'hex';
+  return {ext,type,description:(primary == null ? void 0 : primary.description)||(ext?'Arquivo '+ext.toUpperCase():'Arquivo sem extensão'),categories:matches.map(x=>x.category),viewer,installable:installable.has(ext),recognized:!!primary}
  }
  return {categories,identify,extension,count:index.size};
 })();

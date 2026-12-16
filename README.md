@@ -1,33 +1,22 @@
 # Pandora
 
-Pandora é um aplicativo Android nativo para gerenciamento universal de arquivos, com foco em privacidade, desempenho e funcionamento offline.
+Gerenciador de arquivos para Android 10 ou superior. O explorador, a galeria, os leitores, a reprodução de mídia, as operações de arquivos e o conversor fazem parte de uma única instalação. O conteúdo local funciona offline.
 
-## Princípios
-- **Um único aplicativo completo:** sem versão Lite.
-- **Offline first:** os recursos locais não dependem de servidores.
-- **Arquitetura modular:** leitores e conversores serão adicionados gradualmente, sem manter todos ativos.
-- **Arquivos preservados:** conversões criarão cópias por padrão.
-- **Android 10+** (API 29).
+Consulte [o acompanhamento da reconstrução](PANDORA_PROGRESSO.md) para conferir a versão, a origem dos arquivos, as limitações de cada módulo, os testes e os dados do APK. Os planos históricos em [docs](docs) servem como referência.
 
-## Estado atual
-**Fase 01 — Fundação Android.** Esta versão contém a estrutura de um aplicativo instalável e a interface inicial; os recursos avançados ainda **não** estão implementados.
+## Desenvolvimento
 
-### Desenvolvimento
-- Kotlin + Jetpack Compose
-- Gradle com Android Gradle Plugin 8.7.3 e Kotlin 2.0.21
-- Java 17
-- `compileSdk = 35`, `minSdk = 29`, `targetSdk = 35`
-- GitHub Actions: geração de APK debug para testes
+O ponto de entrada é `PandoraWebActivity`. A interface local está em `app/src/main/assets/pandora`. O projeto usa Kotlin, Android WebView, Media3 e componentes Compose. O catálogo `formats.json` é gerado a partir de `formats.js` no build do Android. A pasta histórica `web-preview` não participa dessa compilação.
 
-### Como obter o APK
-Abra **Actions → Android Debug APK**. Após uma execução bem-sucedida, abra o run e baixe o artefato **Pandora-debug-apk**. O artefato é um ZIP que contém o APK debug.
+Use Java 17, Gradle 8.9, plataforma Android 35 e Build Tools 35.0.0. Execute na raiz do projeto em um ambiente com o SDK configurado.
 
-> A primeira compilação deve ser validada pelo GitHub Actions. Não distribua uma versão debug como lançamento oficial.
+```sh
+gradle :app:testDebugUnitTest :app:assembleDebug
+node app/src/test/js/visual-regression.cjs
+```
 
-## Próximos passos
-1. Verificar a compilação e instalar o APK em um dispositivo de teste.
-2. Implementar navegação e acesso seguro ao armazenamento.
-3. Adicionar explorador e operações de arquivo.
-4. Integrar galeria, biblioteca, música, conversor e ferramentas em etapas.
+O roteiro adicional `node app/src/test/js/android-ui.cjs` requer Playwright e Chromium. Use `CHROMIUM` para informar o caminho do executável e `CAPTURES` para escolher um diretório existente para as capturas. Os dados e a ponte nativa desse teste são simulados.
 
-Veja [docs/ARQUITETURA.md](docs/ARQUITETURA.md) e [docs/ROADMAP.md](docs/ROADMAP.md).
+## Instalação
+
+Para atualizar a versão assinada, use o APK do artefato **Pandora-signed-release** disponível na execução indicada no documento de acompanhamento. Extraia o ZIP do GitHub antes de instalar. A chave original permanece nos secrets do repositório. A compilação debug usa outra assinatura e não serve para atualizar uma instalação de distribuição. Preserve a instalação anterior e os dados se o Android indicar incompatibilidade.

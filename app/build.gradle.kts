@@ -91,4 +91,21 @@ val generatePandoraCatalog by tasks.registering {
         target.resolve("formats.json").writeText(catalogue)
     }
 }
-tasks.named("preBuild") { dependsOn(generatePandoraCatalog) }
+// The stock WebView on our API 29 emulator cannot parse these operators.
+// Catch the regression before packaging a shell with an empty home screen.
+val verifyWebViewSyntax by tasks.registering {
+    val scripts = fileTree("src/main/assets/pandora") { include("*.js") }
+    inputs.files(scripts)
+    doLast {
+        scripts.forEach { file ->
+            file.useLines { lines ->
+                lines.forEachIndexed { index, line ->
+                    require(!line.contains("?.") && !line.contains("??")) {
+                        "${file.name}:${index + 1} uses an operator unavailable on WebView 74"
+                    }
+                }
+            }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(generatePandoraCatalog, verifyWebViewSyntax) }

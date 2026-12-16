@@ -78,6 +78,14 @@ async function run() {
     await page.locator('[data-shortcut="Biblioteca"]').click();
     await page.locator('.book-caption').first().waitFor();
     await capture('library');
+    await page.locator('[data-module-open]').filter({hasText:'Origens'}).first().click();
+    const libraryOpen=await page.evaluate(()=>requests.at(-1));
+    assert.equal(libraryOpen.command,'documentViewer');
+    assert.equal(libraryOpen.payload.mode,'cbz');
+    await page.evaluate(()=>PandoraNativeResult(requests.at(-1).id,JSON.stringify({ok:true})));
+    await page.evaluate(()=>openInternalFile('Origens.cb7','doc',['Armazenamento interno','Books']));
+    assert.deepEqual(await page.evaluate(()=>requests.at(-1).payload),libraryOpen.payload);
+    await page.evaluate(()=>PandoraNativeResult(requests.at(-1).id,JSON.stringify({ok:true})));
     await page.evaluate(()=>PandoraResumeReading());
     await page.getByText('Pág. 12 / 20').first().waitFor();
     await page.locator('.book-options').first().click();
@@ -127,6 +135,21 @@ async function run() {
     assert.equal(jobs[1].payload.confirmPermanent,true);
     await page.evaluate(id=>PandoraNativeResult(id,JSON.stringify({ok:true})),jobs[1].id);
     assert.equal(await page.locator(".op-badge").isVisible(),true);
+    await page.evaluate(id=>PandoraNativeResult(id,JSON.stringify({ok:true})),jobs[0].id);
+    const root='Armazenamento interno';
+    const setHidden=async(folder,name,value)=>{
+      await page.evaluate(([folder,name])=>{
+        makeTab(folder.at(-1),folder);
+        current().selected.add(name);
+        command('modulehide');
+      },[folder,name]);
+      await page.locator('[data-module-hide-choice][value="book"]').setChecked(value);
+      await page.evaluate(()=>command('modulehide:apply'));
+      return page.evaluate(()=>JSON.parse(localStorage.getItem('pandora.module-hidden.v1')).book);
+    };
+    assert.deepEqual(await setHidden([root],'Books',true),[[root,'Books']]);
+    assert.deepEqual(await setHidden([root,'Books'],'Origens.cb7',false),[[root,'Books']]);
+    assert.deepEqual(await setHidden([root],'Books',false),[]);
     assert.deepEqual(errors,[]);
     console.log('Interface Android OK');
   } finally { await browser.close(); }

@@ -1,17 +1,12 @@
-name: Verify upgrade to Pandora 0.39
+name: Check Pandora update on Android
 on:
-  push:
-    branches: [reconstrucao/pandora-0.39]
-    paths:
-      - '.github/scripts/test-upgrade.sh'
-      - '.github/workflows/android-upgrade.yml'
+  workflow_call:
 permissions:
-  actions: read
   contents: read
 jobs:
   check-upgrade:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -24,10 +19,6 @@ jobs:
         with:
           name: Pandora-signed-release
           path: ${{ runner.temp }}/signed
-          github-token: ${{ github.token }}
-          run-id: 49704491866
-      - name: Match the signed APK from the release build
-        run: echo "909ac0be5e7ed9b99d1128b7e4241b00c44e0a2456b18a902c0bd387ae1f1681  $RUNNER_TEMP/signed/app-release.apk" | sha256sum -c -
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
