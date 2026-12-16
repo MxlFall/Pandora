@@ -77,6 +77,8 @@ internal object PandoraModuleIndex {
                 .put("height",value(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT).toIntOrNull()?.coerceAtLeast(0)?:0)
                 .put("title",value(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE))
                 .put("artist",value(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST))
+                .put("track",value(android.media.MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER))
+                .put("albumArtist",value(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST))
                 .put("album",value(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM))
                 .put("genre",value(android.media.MediaMetadataRetriever.METADATA_KEY_GENRE))
                 .put("year",value(android.media.MediaMetadataRetriever.METADATA_KEY_YEAR).toIntOrNull()?.takeIf{it>0}?:0)
@@ -119,13 +121,16 @@ internal object PandoraModuleIndex {
                 val row=JSONObject().put("path",full).put("kind",kind).put("type",type)
                     .put("name",file.name).put("ext",if(kind=="convert"||kind=="archive"&&actualExt=="zip")actualExt else ext)
                     .put("size",file.length()).put("modified",file.lastModified())
+                if(kind=="audio" && ext in setOf("mp3","m4a","flac","ogg","opus"))row.put("thumb",thumbnail(file,file.lastModified(),file.length()))
                 if(kind=="audio")row.put("title",tag.title).put("artist",tag.artist).put("album",tag.album).put("genre",tag.genre)
                     .put("music",tag.music||parts.firstOrNull().equals("Music",true)).put("duration",tag.duration).put("year",tag.year)
                 if(kind=="video")row.put("duration",tag.duration).put("videoClass",videoClass(tag.duration)).put("width",tag.width).put("height",tag.height)
                     .put("thumb",thumbnail(file,file.lastModified(),file.length()))
                 if(kind=="book"){
                     row.put("bookClass",when{ext=="pdf"->"pdf";ext=="docx"->"docx";ext=="txt"->"text";models.any{it.viewer=="comic"}->"comic";else->"ebook"})
-                    if(ext in setOf("pdf","cbz"))row.put("thumb",thumbnail(file,file.lastModified(),file.length()))
+                    val progress=PandoraReading.state(context,PandoraReading.key(file))
+                    progress.keys().forEach{key->row.put(key,progress.get(key))}
+                    if(ext in setOf("pdf","cbz","cbr","cb7","cbt"))row.put("thumb",thumbnail(file,file.lastModified(),file.length()))
                 }
                 if(kind=="app"&&ext in setOf("apk","xapk"))row.put("thumb",thumbnail(file,file.lastModified(),file.length()))
                 publish(row);counts[kind]=count+1;total++

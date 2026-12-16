@@ -23,8 +23,8 @@ android {
         applicationId = "com.mxlfall.pandora"
         minSdk = 29
         targetSdk = 35
-        versionCode = 84
-        versionName = "0.38"
+        versionCode = 85
+        versionName = "0.39"
     }
 
     buildTypes {
@@ -61,6 +61,7 @@ dependencies {
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     implementation("pl.droidsonroids.gif:android-gif-drawable:1.2.29")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 }

@@ -474,7 +474,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
 
     private val flagDefaults=mapOf("imageOneFingerZoom" to true,"imageDismissGesture" to true,
-        "musicShuffle" to false,"musicBackground" to false,"videoGesturesEnabled" to true,
+        "musicEqualizer" to false,"musicShuffle" to false,"musicBackground" to true,"videoGesturesEnabled" to true,
         "remember" to true,"rtl_cbz" to false)
     private fun flagStore(key:String)=activity.getSharedPreferences(
         if(key=="rtl_cbz")"pandora.reading" else "pandora.playback.v2",0)
@@ -496,6 +496,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: ""
     }.getOrDefault("")
 
+    @JavascriptInterface fun readingStatus():String=PandoraReading.last(activity)
     @JavascriptInterface fun videoHistory():String=PandoraVideoHistory.json(activity)
     @JavascriptInterface fun clearVideoHistory(){PandoraVideoHistory.clear(activity)}
     @JavascriptInterface fun backgroundVideoStatus():String=PandoraPlaybackService.videoSnapshot()
@@ -555,12 +556,13 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             return
         }
-        val heavy=command in setOf("moduleImageEdit","moduleAppBackup","transfer","trash","archiveCreate","archiveExtract","archiveExtractSelection","archiveEdit","archiveVerify","eraseBatch","moduleConvert","moduleExtract","restore","erase","restoreBatch","trashEraseBatch")
+        val heavy=command in setOf("musicTags","moduleImageEdit","moduleAppBackup","transfer","trash","archiveCreate","archiveExtract","archiveExtractSelection","archiveEdit","archiveVerify","eraseBatch","moduleConvert","moduleExtract","restore","erase","restoreBatch","trashEraseBatch")
         if(heavy){
             val request=try{JSONObject(requestJson)}catch(e:Exception){
                 activity.runOnUiThread{responder?.invoke(id,failureJson(e))};return
             }
             if(command=="archiveCreate")request.remove("password")
+            if(command=="musicTags"){request.remove("cover");request.remove("fields")}
             val task=PandoraFileTasks.register(id,command,request)
             if(task==null){
                 activity.runOnUiThread{responder?.invoke(id,failureJson(IllegalStateException("Limite de 3 operações em andamento.")))};return
@@ -755,7 +757,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         JSONObject().put("ok", true).put("roots", list).toString()
     } catch (t: Exception) { failureJson(t) }
 
-    private fun supportsThumbnail(file:File):Boolean=file.isFile&&file.extension.lowercase().let{it in imageExtensions||it in videoExtensions||it in setOf("apk","xapk","pdf","cbz")}
+    private fun supportsThumbnail(file:File):Boolean=file.isFile&&file.extension.lowercase().let{it in imageExtensions||it in videoExtensions||it in setOf("apk","xapk","pdf","cbz","cbr","cb7","cbt","mp3","m4a","flac","ogg","opus")}
     @JavascriptInterface
     fun listDirectory(pathJson: String): String = listDirectoryBounded(pathJson,3000)
     private fun listDirectoryBounded(pathJson:String,limit:Int):String=try{
@@ -954,7 +956,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 return WebResourceResponse(mime,null,ByteArrayInputStream(bytes))
             }
             val bitmap = when (file.extension.lowercase()) {
-                "pdf","cbz" -> PandoraBookCover.render(file)?:return null
+                "pdf","cbz","cbr","cb7","cbt" -> PandoraBookCover.render(file)?:return null
+                "mp3","m4a","flac","ogg","opus" -> ThumbnailUtils.createAudioThumbnail(file,Size(192,192),null)
                 in videoExtensions -> ThumbnailUtils.createVideoThumbnail(file, Size(192, 192), null)
                 in imageExtensions -> ThumbnailUtils.createImageThumbnail(file, Size(192, 192), null)
                 else -> return null
@@ -1102,6 +1105,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             "moduleAppBackup"->listOf(moduleFolder("Backup de Aplicativos").canonicalPath)
             "packageInstall"->listOf(resolve(request.getJSONArray("path")).canonicalPath)
+            "musicTags"->listOf(folder("path").canonicalPath,moduleFolder("Músicas Editadas").canonicalPath)
             "moduleImageEdit"->conversionInputs(request).map{it.canonicalPath}+moduleFolder("Imagens Editadas").canonicalPath
             "moduleConvert"->conversionInputs(request).map{it.canonicalPath}+moduleFolder("Cópia de Conversão").canonicalPath
             "moduleExtract"->{
@@ -1137,7 +1141,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val count=selected(request).size
                 pathLocks.withAccess(paths.take(count),paths.drop(count)){executeAction(command,request)}
             }
-            command in setOf("moduleConvert","moduleImageEdit") -> pathLocks.withAccess(paths.dropLast(1),paths.takeLast(1)){executeAction(command,request)}
+            command in setOf("moduleConvert","moduleImageEdit","musicTags") -> pathLocks.withAccess(paths.dropLast(1),paths.takeLast(1)){executeAction(command,request)}
             command in setOf("archiveVerify","folderCounts","packageInstall") -> pathLocks.withReadPaths(paths){executeAction(command,request)}
             command=="archiveEdit" -> if(request.optString("operation") in setOf("moveZip","moveLocal"))pathLocks.withPaths(paths){executeAction(command,request)}else pathLocks.withAccess(paths.drop(1),paths.take(1)){executeAction(command,request)}
             command=="archiveExtractSelection" -> if(request.optBoolean("move",false))pathLocks.withPaths(paths){executeAction(command,request)}else pathLocks.withAccess(paths.take(1),paths.drop(1)){executeAction(command,request)}
@@ -1175,6 +1179,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     private fun executeAction(command: String, request: JSONObject): String {
         return try {
         when (command) {
+            "selectionStats"->properties(request.getJSONArray("paths").toString())
             "moduleIndex"->{
                 val scanId=request.getString("scanId")
                 require(scanId.matches(Regex("[a-zA-Z0-9_-]{1,40}"))){"Identificador inválido."}
@@ -1196,6 +1201,30 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     result.put(JSONObject().put("path",path).put("metadata",metadata?:JSONObject.NULL))
                 }
                 JSONObject().put("ok",true).put("items",result).toString()
+            }
+            "musicTags"->{
+                val source=resolve(request.getJSONArray("path"))
+                require(source.extension.equals("mp3",true) && source.isFile && source.canRead()){"MP3 indisponível."}
+                require(source.lastModified()==request.getLong("modified") && source.length()==request.getLong("size")){"A faixa foi alterada. Atualize a lista."}
+                val fields=request.getJSONObject("fields")
+                val edits=fields.keys().asSequence().associateWith{fields.getString(it)}
+                val cover=if(request.has("cover")){
+                    val encoded=request.getString("cover")
+                    require(encoded.length<=2800000){"Capa muito grande."}
+                    android.util.Base64.decode(encoded,android.util.Base64.DEFAULT).also{bytes->
+                        if(bytes.isNotEmpty()){
+                            val options=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                            android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)
+                            require(options.outWidth in 1..4096 && options.outHeight in 1..4096){"Use uma imagem de até 4096 × 4096."}
+                        }
+                    }
+                }else null
+                PandoraOperation.total(1);PandoraOperation.item(source.name,source.length())
+                val target=PandoraMusicTags.copy(source,prepareModuleFolder("Músicas Editadas"),edits,cover)
+                PandoraOperation.next()
+                runCatching{android.media.MediaScannerConnection.scanFile(activity,arrayOf(target.path),null,null)}
+                JSONObject().put("ok",true).put("path",relativeStoragePath(target))
+                    .put("message","Cópia salva em Documents/Pandora/Músicas Editadas/"+target.name).toString()
             }
             "moduleImageEdit"->{
                 val inputs=conversionInputs(request)
@@ -1343,16 +1372,21 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     require(original.exists()) { "Arquivo original não encontrado." }
                     RenamePlan(original, target)
                 }
-                success(if(saf.useSaf(folder))saf.rename(folder,plan)else BatchRename.apply(plan))
+                val prior=plan.filter{it.source.isFile}.associate{it.source.name to PandoraReading.key(it.source)}
+                val message=if(saf.useSaf(folder))saf.rename(folder,plan)else BatchRename.apply(plan)
+                PandoraReading.relocate(activity,prior,plan.associate{it.source.name to it.target.name},folder)
+                success(message)
             }
             "transfer" -> {
                 val sources = selected(request)
                 val destination = resolve(request.getJSONArray("destination"))
                 val move = request.optBoolean("move", false)
+                val prior=if(move)sources.filter{it.isFile}.associate{it.name to PandoraReading.key(it)}else emptyMap()
                 val report = saf.transfer(sources,destination,move)
+                if(move)PandoraReading.relocate(activity,prior,report.destinations,destination)
                 JSONObject().put("ok", report.errors.isEmpty())
                     .put("completed", report.completed)
-                    .put("message", report.summary()).put("errors",JSONArray(report.errors)).put("retryNames",JSONArray(report.retryNames)).toString()
+                    .put("message", report.summary()).put("errors",JSONArray(report.errors)).put("retryNames",JSONArray(report.retryNames)).put("destinations",JSONObject(report.destinations)).toString()
             }
             "documentViewer" -> {
                 val requested = request.getJSONArray("path")
@@ -1372,7 +1406,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     if(file !in paths)paths.add(0,file)
                     paths.distinct()
                 }else listOf(file)
-                val token=PandoraDocumentSessions.put(PandoraDocumentSession(queue,queue.indexOf(file).coerceAtLeast(0),kind))
+                val token=PandoraDocumentSessions.put(PandoraDocumentSession(queue,queue.indexOf(file).coerceAtLeast(0),kind,shuffle=if(request.has("shuffle"))request.getBoolean("shuffle") else null))
                 activity.runOnUiThread{
                     if(!activity.isFinishing&&!activity.isDestroyed)
                         { (activity as? PandoraWebActivity)?.returningFromInternalViewer=true

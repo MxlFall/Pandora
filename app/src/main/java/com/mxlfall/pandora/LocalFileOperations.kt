@@ -10,7 +10,7 @@ import java.util.UUID
  * a origem. Pastas também podem ser movidas após verificação da cópia.
  */
 internal object LocalFileOperations {
-    internal data class Report(val completed: Int, val errors: List<String>,val retryNames:List<String> = emptyList()) {
+    internal data class Report(val completed: Int, val errors: List<String>,val retryNames:List<String> = emptyList(),val destinations:Map<String,String> = emptyMap()) {
         fun summary(): String =
             completed.toString() + " concluído(s)." +
                 if (errors.isEmpty()) "" else " Erros: " + errors.take(3).joinToString("; ")
@@ -20,6 +20,7 @@ internal object LocalFileOperations {
         require(destination.isDirectory && destination.canWrite()) { "Pasta de destino sem acesso." }
         var complete = 0
         val errors = mutableListOf<String>()
+        val destinations=mutableMapOf<String,String>()
         val retry= sources.map{it.name}.toMutableSet()
         PandoraOperation.total(sources.size)
         for (source in sources) {
@@ -49,13 +50,14 @@ internal object LocalFileOperations {
                         try{PandoraSourceStamp.requireUnchanged(source,original!!);PandoraTrashPaths.remove(source);complete++}
                         catch(e:Exception){errors.add(source.name+": cópia verificada; origem não removida por completo. "+PandoraStorageErrors.describe(e))}
                     }else complete++
+                    if(!move||!source.exists())destinations[source.name]=target.name
                 }
             } catch (e: Exception) {
                 errors.add(source.name + ": " + PandoraStorageErrors.describe(e))
             } finally { PandoraOperation.next() }
         }
         if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; itens já concluídos foram mantidos.")
-        return Report(complete, errors,retry.toList())
+        return Report(complete, errors,retry.toList(),destinations)
     }
 
     /** Fast path only for regular files on the same filesystem. Folder copies

@@ -888,3 +888,59 @@ body,button,input,select,textarea{font-family:Roboto,system-ui,sans-serif}
 .dashboard .home-storage .storage-tile{height:auto;align-self:stretch;font-style:normal}
 #appVersion{display:none}
 .top .title-row h1{color:var(--accent);letter-spacing:2px;font-size:20px}
+
+/* Consistent surfaces across files, library, music and tools. */
+#menu.nav-menu{left:6px;right:auto!important;width:min(84vw,320px);padding:0}
+.drawer{padding:14px 10px}
+.drawer strong{display:block;color:var(--accent);letter-spacing:.18em;padding:6px 10px 14px}
+.drawer details{border-bottom:1px solid var(--line)}
+.drawer summary{padding:13px 10px;font-weight:600;color:var(--ink)}
+.drawer button,#menu [data-options-for]{display:flex;align-items:center;gap:14px;min-height:44px;width:100%;text-align:start;font:calc(14px * var(--ui-scale)) Roboto,Arial,sans-serif;border:0;background:transparent;color:var(--ink);padding:6px 12px}
+.drawer button .p-icon,#menu [data-options-for] .p-icon,.module-thumb .p-icon,.module-group>.p-icon,.file-icon>.p-icon{color:var(--accent)}
+.drawer button:active,.module-row:active,.module-group:active,.file-grid .file-item:active{background:var(--card2)}
+#selectionBottom.selection-bottom{grid-template-columns:repeat(5,minmax(0,1fr))}
+#selectionBottom.selection-bottom button{flex-direction:column;font-size:calc(11px * var(--ui-scale));gap:5px;min-height:52px}
+#selectionBottom.selection-bottom button>.p-icon{width:21px;height:21px;flex-basis:21px;color:var(--accent)}
+#pasteBottom:not(.hidden){display:flex}
+#pasteBottom button{flex:1;min-width:0;font-size:12px}
+.module-page .module-filters button{min-height:44px;display:flex;align-items:center;gap:5px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);padding:7px 10px}
+.module-page .module-filters button[aria-pressed=true]{color:var(--accent);border-color:var(--accent);font-weight:600;background:transparent}
+.module-filters .p-icon{display:none}
+.module-page .module-row,.module-page .module-group{background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0}
+.module-page .module-row-label strong,.module-page .module-group strong{font:500 calc(14px * var(--ui-scale))/1.35 Roboto,Arial,sans-serif}
+.module-page .module-row-label small{font-size:calc(12px * var(--ui-scale));line-height:1.3;color:var(--muted)}
+.module-page .module-more,.module-page .book-options{min-width:36px;min-height:36px}
+.module-page .module-more{color:var(--muted)}
+.module-page .module-primary,.modal-card .action:not(.secondary){background:var(--accent);color:var(--on-accent);border:0}
+.music-actions,.collection-nav,.tag-cover{display:flex;align-items:center;gap:10px}
+.music-actions .module-primary{display:flex;align-items:center;justify-content:center;gap:6px;min-height:42px;margin:2px 0 10px;border-radius:22px}
+.music-actions .module-primary:first-child{background:var(--card2);color:var(--ink)}
+.reading-caption{font:calc(11px * var(--ui-scale)) Roboto,Arial,sans-serif;color:var(--accent)}
+.reading-bar{display:block;width:100%;height:4px;accent-color:var(--accent)}
+.module-row .reading-bar{display:none}
+.module-row .reading-caption{white-space:nowrap;margin-left:auto}
+.module-books .book-cover{border:0;border-radius:6px;background:linear-gradient(130deg,var(--card2),var(--card));color:var(--ink)}
+.module-books .book-cover>.p-icon{color:var(--accent)}
+.module-books .book-caption{font-size:calc(12px * var(--ui-scale));line-height:1.3}
+.music-tag-form,.collection-editor{display:grid;gap:10px}
+.music-tag-form>label,.tag-cover{font-size:13px;color:var(--muted)}
+.tag-cover img,.tag-cover>.p-icon{width:78px;height:78px;object-fit:cover;border-radius:8px}
+.tag-cover>div{min-width:0;flex:1}
+.tag-pick{position:relative;display:block;overflow:hidden;padding:10px;border:1px solid var(--line);color:var(--accent);border-radius:8px}
+.tag-pick input{position:absolute;inset:0;opacity:0}
+#modalBody .delete-check{display:flex;align-items:center;gap:10px;min-height:44px;overflow-wrap:anywhere}
+#modalBody .delete-check select{max-width:45%;margin-left:auto;padding:8px;border-radius:6px;background:var(--card2);color:var(--ink)}
+#modalBody input[type=checkbox],#menu input[type=checkbox]{accent-color:var(--accent);flex-shrink:0}
+#modalBody .delete-form .dialog-actions{flex-wrap:wrap}
+#modalBody .delete-form .action{white-space:normal;min-height:44px}
+#menu.visual-menu{width:min(94vw,430px)}
+#menu.visual-menu button span{min-width:0;white-space:normal;overflow-wrap:anywhere}
+#menu.visual-menu .delete-check{display:flex;gap:9px;align-items:center;min-height:44px;padding:5px 8px}
+.gallery-grid.gallery-grade{gap:3px}
+.gallery-grade .gallery-cover,.gallery-grade .gallery-tile{border:0;border-radius:3px}
+.gallery-grade .gallery-tile:not(.album-tile) .gallery-cover{background:var(--card)}
+#menu.popover.visual-menu{width:290px;max-width:95vw}
+#menu.visual-menu .choice-group[data-group=size] button{white-space:nowrap;gap:3px;padding-inline:2px}
+#modalBody .delete-check input[type=checkbox]{width:17px;height:17px;flex:0 0 17px;margin:0;padding:0}
+#modalBody .tag-cover .delete-check{white-space:normal;overflow-wrap:normal}
+#toast:empty{display:none}

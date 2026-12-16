@@ -23,9 +23,11 @@ internal data class TrashReport(val succeeded: Int, val failures: List<String>) 
 }
 
 /** A recoverable, app-owned trash bin. Records live in app-private storage. */
-internal class PandoraTrash(context: Context) {
-    private val root = File(context.getExternalFilesDir(null) ?: context.filesDir, "pandora-trash")
-    private val index = File(context.filesDir, "pandora-trash-index.json")
+internal class PandoraTrash(private val root:File,private val index:File) {
+    constructor(context:Context):this(
+        File(context.getExternalFilesDir(null) ?: context.filesDir,"pandora-trash"),
+        File(context.filesDir,"pandora-trash-index.json")
+    )
 
     companion object {private val indexLock=Any()}
     fun list(): List<TrashEntry> = synchronized(indexLock){
@@ -56,20 +58,27 @@ internal class PandoraTrash(context: Context) {
         val errors=mutableListOf<String>()
         var done=0
         val op=PandoraOperation.current.get()
-        val unique=files.distinctBy{it.canonicalPath}
+        val unique=files.distinctBy{it.absolutePath}
+        require(unique.isNotEmpty()){"Seleção vazia."}
         PandoraOperation.total(unique.size)
         for((index,file) in unique.withIndex()){
             if(op?.cancelled==true)break
             try{
                 PandoraOperation.item(file.name,file.length())
                 require(file.exists() && file.parentFile!=null && !Files.isSymbolicLink(file.toPath())){"Origem inválida."}
+                require(!PandoraPathPolicy.isInside(file.canonicalPath,root.canonicalPath) &&
+                    !PandoraPathPolicy.isInside(root.canonicalPath,file.canonicalPath)){"Origem reservada à lixeira."}
                 val viaSaf=if(provider(file))requireNotNull(deleteViaSaf) else null
                 if(permanent){
                     if(viaSaf!=null)check(viaSaf(file)){"O cartão SD recusou a exclusão."}
-                    else PandoraTrashPaths.remove(file)
+                    else {
+                        require(file.parentFile?.canWrite()==true){"Sem permissão de escrita."}
+                        PandoraTrashPaths.remove(file)
+                        check(!file.exists()){"Não foi possível apagar o item."}
+                    }
                     done++
                 }else{
-                    val result=moveToTrash(listOf(file),viaSaf)
+                    val result=moveToTrash(listOf(file),viaSaf,track=false)
                     done+=result.succeeded
                     errors.addAll(result.failures)
                 }
@@ -79,11 +88,11 @@ internal class PandoraTrash(context: Context) {
         if(op?.cancelled==true)errors.add("Cancelado. Os itens já processados foram mantidos no destino.")
         return TrashReport(done,errors)
     }
-    fun moveToTrash(files: List<File>,deleteViaSaf:((File)->Boolean)?=null): TrashReport {
+    fun moveToTrash(files: List<File>,deleteViaSaf:((File)->Boolean)?=null,track:Boolean=true): TrashReport {
         var done = 0
         val errors = mutableListOf<String>()
         require(root.exists() || root.mkdirs()) { "Não foi possível preparar a lixeira." }
-        PandoraOperation.total(files.distinctBy{it.absolutePath}.size)
+        if(track)PandoraOperation.total(files.distinctBy{it.absolutePath}.size)
         for (source in files.distinctBy { it.absolutePath }) {
             if(PandoraOperation.current.get()?.cancelled==true)break
             try {
@@ -133,9 +142,9 @@ internal class PandoraTrash(context: Context) {
                 }
             } catch (e: Exception) {
                 errors.add(source.name + ": " + PandoraStorageErrors.describe(e))
-            } finally { PandoraOperation.next() }
+            } finally { if(track)PandoraOperation.next() }
         }
-        if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; itens concluídos permanecem na lixeira.")
+        if(track&&PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; itens concluídos permanecem na lixeira.")
         return TrashReport(done, errors)
     }
 

@@ -85,7 +85,7 @@ class PandoraPlaybackService:Service(){
         fun stopExisting(context:Context){
             val old=slot?:return
             instance?.saveVideoPosition(old);slot=null;snapshot="{}";musicSnapshot="{}";instance?.detach()
-            if(old.owned)runCatching{old.player.release()}else runCatching{old.player.pause()}
+            if(old.owned)runCatching{PandoraAudioEffects.release(old.player);old.player.release()}else runCatching{old.player.pause()}
             context.stopService(Intent(context,PandoraPlaybackService::class.java))
         }
     }
@@ -138,7 +138,7 @@ class PandoraPlaybackService:Service(){
             refresh()
         }catch(e:Exception){
             current.ready=false
-            if(slot===current){slot=null;if(current.owned)runCatching{current.player.release()}}
+            if(slot===current){slot=null;if(current.owned)runCatching{PandoraAudioEffects.release(current.player);current.player.release()}}
             stopSelf(startId);return START_NOT_STICKY
         }
         return START_NOT_STICKY
@@ -163,7 +163,7 @@ class PandoraPlaybackService:Service(){
             "next"->{if(p.hasNextMediaItem())p.seekToNextMediaItem()else seekStep(current,1)}
             "rewind"->seekStep(current,-1)
             "forward"->seekStep(current,1)
-            "stop"->{p.pause();saveVideoPosition(current);slot=null;snapshot="{}";musicSnapshot="{}";detach();if(current.owned)p.release();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return}
+            "stop"->{p.pause();saveVideoPosition(current);slot=null;snapshot="{}";musicSnapshot="{}";detach();if(current.owned){PandoraAudioEffects.release(p);p.release()};stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return}
         }
         refresh()
     }
@@ -255,7 +255,7 @@ class PandoraPlaybackService:Service(){
         detach()
         if(old!=null&&slot===old){
             slot=null
-            if(old.owned)runCatching{old.player.release()}
+            if(old.owned)runCatching{PandoraAudioEffects.release(old.player);old.player.release()}
         }
         if(instance===this){instance=null;snapshot="{}";musicSnapshot="{}"}
         super.onDestroy()

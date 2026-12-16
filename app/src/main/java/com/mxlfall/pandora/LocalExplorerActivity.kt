@@ -419,13 +419,25 @@ class LocalExplorerActivity : ComponentActivity() {
 
         if (trashCandidates.isNotEmpty()) {
             val chosen = trashCandidates
+            var recoverable by remember(chosen){mutableStateOf(true)}
+            var summary by remember(chosen){mutableStateOf("Calculando tamanho…")}
+            LaunchedEffect(chosen){
+                val stats=withContext(Dispatchers.IO){FileStatistics.calculate(chosen)}
+                val bytes=android.text.format.Formatter.formatFileSize(this@LocalExplorerActivity,stats.bytes)
+                val qualifier=if(stats.truncated||stats.inaccessible>0)"≥ " else ""
+                summary="${stats.files} arquivo(s) · ${stats.folders+chosen.count{it.isDirectory}} pasta(s) · $qualifier$bytes"
+            }
             AlertDialog(
                 onDismissRequest = { trashCandidates = emptyList() },
-                title = { Text("Mover para a lixeira?") },
-                text = { Text(
-                    "Enviar " + chosen.size + " item(ns) para a Lixeira do Pandora? " +
-                        "Eles poderão ser restaurados pelo módulo Lixeira da página inicial."
-                ) },
+                title = { Text("Apagar") },
+                text = { Column {
+                    Text(summary)
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        Checkbox(checked=recoverable,onCheckedChange={recoverable=it})
+                        Text("Mover para a lixeira")
+                    }
+                    if(!recoverable)Text("A exclusão será permanente. Não será possível recuperar os itens.")
+                } },
                 confirmButton = {
                     TextButton(onClick = {
                         trashCandidates = emptyList()
@@ -433,9 +445,14 @@ class LocalExplorerActivity : ComponentActivity() {
                         scope.launch {
                             try {
                                 val report = withContext(Dispatchers.IO) {
-                                    trash.moveToTrash(chosen)
+                                    val saf=PandoraSafStorage(this@LocalExplorerActivity){
+                                        getExternalFilesDirs(null).drop(1).mapNotNull{it?.parentFile?.parentFile?.parentFile?.parentFile}
+                                    }
+                                    PandoraFileTasks.locks.withPaths(chosen.map{it.canonicalPath}){
+                                        trash.deleteSelection(chosen,!recoverable,saf::delete){saf.useSaf(requireNotNull(it.parentFile))}
+                                    }
                                 }
-                                notice = report.summary("movido(s) para a lixeira")
+                                notice = report.summary(if(recoverable)"movido(s) para a lixeira" else "excluído(s) definitivamente")
                                 refresh++
                                 selected = emptySet()
                                 selectionMode = false
@@ -443,7 +460,7 @@ class LocalExplorerActivity : ComponentActivity() {
                                 notice = e.message ?: "Falha ao mover para a lixeira."
                             } finally { busy = false }
                         }
-                    }) { Text("Mover para lixeira") }
+                    }) { Text(if(recoverable)"Mover para a lixeira" else "Excluir definitivamente") }
                 },
                 dismissButton = {
                     TextButton(onClick = { trashCandidates = emptyList() }) { Text("Cancelar") }

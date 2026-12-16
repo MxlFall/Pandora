@@ -220,6 +220,7 @@ internal class PandoraSafStorage(private val context:Context,private val removab
         if(!destinationSaf&&sourceSaf.values.none{it})return LocalFileOperations.transfer(sources,destination,move)
         val parent=if(destinationSaf)directory(destination)else null
         var complete=0;val errors=mutableListOf<String>()
+        val destinations=mutableMapOf<String,String>()
         val retry=sources.map{it.name}.toMutableSet()
         PandoraOperation.total(sources.size)
         for(source in sources){
@@ -228,12 +229,13 @@ internal class PandoraSafStorage(private val context:Context,private val removab
                 require(source.exists()&&source.canRead()&&!java.nio.file.Files.isSymbolicLink(source.toPath())){"Origem inacessível."}
                 require(source.parentFile?.canonicalPath!=destination.canonicalPath){"Origem e destino coincidem."}
                 require(!source.isDirectory||!PandoraSafPaths.covers(source,destination)){"Não é permitido copiar uma pasta para dentro dela mesma."}
+                var finalName=source.name
                 val original=if(move)PandoraSourceStamp.capture(source)else null
                 if(parent!=null){
                     if(source.isFile)PandoraStorageErrors.requireSpace(destination,source.length())
                     val name=targetName(source,parent)?:error("Nome existente; item ignorado.")
                     PandoraFileTasks.locks.withPaths(listOf(File(destination,name).canonicalPath)){
-                        copyUnique(source,parent,name)
+                        finalName=copyUnique(source,parent,name).name
                     }
                 }else{
                     val operation=PandoraOperation.current.get()
@@ -241,6 +243,7 @@ internal class PandoraSafStorage(private val context:Context,private val removab
                     val report=try{LocalFileOperations.transfer(listOf(source),destination,false)}
                     finally{if(operation!=null){operation.done=oldDone;operation.total=oldTotal}}
                     require(report.completed==1){report.errors.firstOrNull()?:"Falha ao copiar."}
+                    finalName=report.destinations[source.name]?:source.name
                 }
                 retry.remove(source.name)
                 if(move){
@@ -248,12 +251,13 @@ internal class PandoraSafStorage(private val context:Context,private val removab
                     val deleted=if(sourceSaf[source]==true)delete(source)else {PandoraTrashPaths.remove(source);true}
                     require(deleted){"Cópia verificada; origem não removida. Nenhuma cópia foi descartada."}
                 }
+                destinations[source.name]=finalName
                 complete++
             }catch(e:Exception){errors.add(source.name+": "+PandoraStorageErrors.describe(e))}
             finally{PandoraOperation.next()}
         }
         if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; itens concluídos foram mantidos.")
-        return LocalFileOperations.Report(complete,errors,retry.toList())
+        return LocalFileOperations.Report(complete,errors,retry.toList(),destinations)
     }
     /** Reuse the audited ZIP parser on private staging. No direct writes on SD.
      * Only items created by this invocation may be rolled back. */

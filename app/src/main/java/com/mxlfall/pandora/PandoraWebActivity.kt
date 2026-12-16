@@ -310,7 +310,7 @@ class PandoraWebActivity : ComponentActivity() {
                 val palette=PandoraPalettes.get(this@PandoraWebActivity)
                 setBackgroundColor(palette.background)
                 setImageResource(R.drawable.pandora_brand)
-                setColorFilter(palette.ink)
+                setColorFilter(palette.accent)
                 scaleType=android.widget.ImageView.ScaleType.CENTER_INSIDE
                 val pad=(48*resources.displayMetrics.density).toInt()
                 setPadding(pad,pad,pad,pad)
@@ -368,7 +368,7 @@ class PandoraWebActivity : ComponentActivity() {
         val controller=androidx.core.view.WindowInsetsControllerCompat(window,window.decorView)
         controller.isAppearanceLightStatusBars=light;controller.isAppearanceLightNavigationBars=light
         if(::webView.isInitialized)webView.setBackgroundColor(palette.background)
-        themedLaunchCover?.apply{setBackgroundColor(palette.background);setColorFilter(palette.ink)}
+        themedLaunchCover?.apply{setBackgroundColor(palette.background);setColorFilter(palette.accent)}
     }
     override fun onConfigurationChanged(newConfig:Configuration){
         super.onConfigurationChanged(newConfig);applyAppearance()
@@ -386,6 +386,7 @@ class PandoraWebActivity : ComponentActivity() {
                 mediaViewerChanged = false
                 val action = mediaViewerAction
                 mediaViewerAction = null
+                if(returningFromInternalViewer)webView.evaluateJavascript("window.PandoraResumeReading?.()",null)
                 val internalViewer=returningFromInternalViewer
                 returningFromInternalViewer=false
                 val refresh = if(internalViewer&&!changed) "null" else "typeof pandoraAndroidRefresh === 'function' && !videoViewerState ? pandoraAndroidRefresh(" + changed + ") : null"

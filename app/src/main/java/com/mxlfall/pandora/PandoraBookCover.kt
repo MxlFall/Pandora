@@ -14,6 +14,12 @@ internal object PandoraBookCover {
     fun render(file:File):Bitmap?=when(file.extension.lowercase()){
         "pdf"->pdf(file)
         "cbz"->comic(file)
+        "cbr","cb7","cbt"->{
+            PandoraArchiveFormats.allItems(file).asSequence()
+                .filter{!it.folder&&PandoraDocumentFormats.comicPage(it.path)}
+                .minByOrNull{PandoraDocumentFormats.naturalKey(it.path)}
+                ?.let{decode(PandoraArchiveFormats.bytes(file,it.path,8*1024*1024))}
+        }
         else->null
     }
     private fun pdf(file:File):Bitmap?{
@@ -44,11 +50,14 @@ internal object PandoraBookCover {
             while(true){val n=input.read(buffer);if(n<0)break;require(n<=8*1024*1024-out.size()){"Capa grande demais."};out.write(buffer,0,n)}
             out.toByteArray()
         }
+        decode(bytes)
+    }
+    private fun decode(bytes:ByteArray):Bitmap?{
         val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
         BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
-        if(bounds.outWidth<=0||bounds.outHeight<=0)return@use null
+        if(bounds.outWidth<=0||bounds.outHeight<=0)return null
         var sample=1
         while(max(bounds.outWidth,bounds.outHeight)/sample>400)sample*=2
-        BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})
+        return BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})
     }
 }

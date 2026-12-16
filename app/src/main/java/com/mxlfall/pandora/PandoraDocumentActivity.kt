@@ -34,7 +34,7 @@ import java.util.concurrent.Executors
 import java.util.zip.ZipFile
 import kotlin.math.*
 
-internal data class PandoraDocumentSession(val files:List<File>,val index:Int,val kind:String,val resumeMusic:Boolean=false)
+internal data class PandoraDocumentSession(val files:List<File>,val index:Int,val kind:String,val resumeMusic:Boolean=false,val shuffle:Boolean?=null)
 internal object PandoraDocumentSessions {
     private val sessions=ConcurrentHashMap<String,PandoraDocumentSession>()
     fun put(session:PandoraDocumentSession):String{sessions.clear();return UUID.randomUUID().toString().also{sessions[it]=session}}
@@ -61,12 +61,12 @@ class PandoraDocumentActivity:ComponentActivity(){
     private lateinit var audioPanel:LinearLayout
     private lateinit var audioSeek:SeekBar
     private lateinit var audioTime:TextView
-    private lateinit var play:Button
+    private lateinit var play:ImageButton
     private lateinit var audioName:TextView
     private lateinit var audioArtist:TextView
     private lateinit var artwork:ImageView
-    private lateinit var shuffle:Button
-    private lateinit var repeat:Button
+    private lateinit var shuffle:ImageButton
+    private lateinit var repeat:ImageButton
     private var player:ExoPlayer?=null
     private var audioListener:Player.Listener?=null
     private var backgroundMusic=false
@@ -82,10 +82,11 @@ class PandoraDocumentActivity:ComponentActivity(){
     private var comicNames:List<String>?=null
     private var bookPages:List<String>?=null
     private val bookKind get()=session.kind in setOf("docx","epub","fb2")
-    private val readingKey get()=UUID.nameUUIDFromBytes((file.absolutePath+":"+file.lastModified()+":"+file.length()).toByteArray(Charsets.UTF_8)).toString()
+    private val readingKey get()=PandoraReading.key(file)
     private fun saveReading(){
-        if(::session.isInitialized&&(bookKind&&bookPages!=null||visualPages&&displayedPage>=0)){
+        if(::session.isInitialized&&(bookKind&&bookPages!=null||session.kind=="text"&&currentText.isNotEmpty()||visualPages&&displayedPage>=0)){
             val edit=getSharedPreferences("pandora.reading",MODE_PRIVATE).edit().putLong(readingKey,if(visualPages)displayedPage else page)
+            edit.putLong("pages_"+readingKey,pages).putLong("readAt_"+readingKey,System.currentTimeMillis()).putString("last",readingKey)
             if(bookKind)edit.putFloat("font",textSize)
             edit.apply()
         }
@@ -152,14 +153,14 @@ class PandoraDocumentActivity:ComponentActivity(){
         val value=PandoraDocumentSessions.take(intent.getStringExtra("session").orEmpty())
         if(value==null){finish();return}
         session=value;index=value.index
-        backgroundMusic=playbackPrefs.getBoolean("musicBackground",false)
+        backgroundMusic=playbackPrefs.getBoolean("musicBackground",true)
         rightToLeft=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("rtl_"+session.kind,false)
         verticalPages=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("vertical_"+session.kind,false)
         if(bookKind){
             val prefs=getSharedPreferences("pandora.reading",MODE_PRIVATE)
             page=prefs.getLong(readingKey,0L).coerceAtLeast(0L);textSize=prefs.getFloat("font",16f).coerceIn(10f,30f)
         }
-        if(visualPages)page=getSharedPreferences("pandora.reading",MODE_PRIVATE).getLong(readingKey,0L).coerceAtLeast(0L)
+        if(visualPages||session.kind=="text")page=getSharedPreferences("pandora.reading",MODE_PRIVATE).getLong(readingKey,0L).coerceAtLeast(0L)
         root=row(true).apply{setBackgroundColor(surface)}
         val header=row().apply{setPadding(dp(5),dp(3),dp(5),dp(3));setBackgroundColor(card)}
         header.addView(button("‹","Voltar"){finish()},LinearLayout.LayoutParams(dp(44),dp(48)))
@@ -195,22 +196,42 @@ class PandoraDocumentActivity:ComponentActivity(){
             })}
         audioPanel.addView(audioSeek,LinearLayout.LayoutParams(-1,dp(42)))
         val transport=row()
-        transport.addWeighted(button("‹","Faixa anterior"){move(-1)})
-        play=button("Reproduzir"){val p=player?:return@button;if(p.playbackState==Player.STATE_ENDED||p.playbackState==Player.STATE_IDLE){if(p.playbackState==Player.STATE_IDLE)p.prepare()else p.seekTo(0);p.play()}else if(p.playWhenReady)p.pause()else p.play()}
-        transport.addWeighted(play,56);transport.addWeighted(button("›","Próxima faixa"){move(1)})
+        shuffle=transportButton(R.drawable.mv_shuffle,"Aleatório"){
+            player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled;playbackPrefs.edit().putBoolean("musicShuffle",it.shuffleModeEnabled).apply()}
+        }
+        repeat=transportButton(R.drawable.mv_repeat,"Repetir"){
+            player?.let{
+                it.repeatMode=when(it.repeatMode){
+                    Player.REPEAT_MODE_OFF->Player.REPEAT_MODE_ALL
+                    Player.REPEAT_MODE_ALL->Player.REPEAT_MODE_ONE
+                    else->Player.REPEAT_MODE_OFF
+                }
+                playbackPrefs.edit().putInt("musicRepeat",it.repeatMode).apply()
+                toast(repeat.contentDescription.toString())
+            }
+        }
+        play=transportButton(R.drawable.mv_play,"Reproduzir"){
+            val p=player?:return@transportButton
+            if(p.playbackState==Player.STATE_ENDED||p.playbackState==Player.STATE_IDLE){
+                if(p.playbackState==Player.STATE_IDLE)p.prepare()else p.seekTo(0)
+                p.play()
+            }else if(p.playWhenReady)p.pause()else p.play()
+        }.apply{
+            background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(accent)}
+            setColorFilter(surface)
+        }
+        transport.addWeighted(shuffle,52)
+        transport.addWeighted(transportButton(R.drawable.mv_previous,"Faixa anterior"){player?.seekToPrevious()},52)
+        transport.addView(play,LinearLayout.LayoutParams(dp(56),dp(56)))
+        transport.addWeighted(transportButton(R.drawable.mv_next,"Próxima faixa"){move(1)},52)
+        transport.addWeighted(repeat,52)
         audioPanel.addView(transport,LinearLayout.LayoutParams(-1,-2))
         val extras=row()
-        extras.addWeighted(button("−10 s"){player?.seekBack()})
-        shuffle=button("Aleatório"){player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled;playbackPrefs.edit().putBoolean("musicShuffle",it.shuffleModeEnabled).apply();audioModes()}}
-        extras.addWeighted(shuffle)
-        repeat=button("Repetir"){player?.let{it.repeatMode=when(it.repeatMode){Player.REPEAT_MODE_OFF->Player.REPEAT_MODE_ALL;Player.REPEAT_MODE_ALL->Player.REPEAT_MODE_ONE;else->Player.REPEAT_MODE_OFF};playbackPrefs.edit().putInt("musicRepeat",it.repeatMode).apply();audioModes()}}
-        extras.addWeighted(repeat)
-        extras.addWeighted(button("+10 s"){player?.seekForward()})
+        extras.addWeighted(transportButton(R.drawable.mv_list,"Fila de reprodução"){audioQueue()})
+        extras.addWeighted(transportButton(R.drawable.mv_rewind,"Voltar 10 segundos"){player?.seekBack()})
+        extras.addWeighted(transportButton(R.drawable.mv_forward,"Avançar 10 segundos"){player?.seekForward()})
+        extras.addWeighted(transportButton(R.drawable.mv_audio_background,"Segundo plano"){continueMusic()})
         audioPanel.addView(extras)
-        val audioActions=row()
-        audioActions.addWeighted(button("Fila de reprodução"){audioQueue()},40)
-        audioActions.addWeighted(button("Segundo plano"){continueMusic()}.apply{controlIcon(R.drawable.mv_audio_background)},40)
-        audioPanel.addView(audioActions)
         stage.addView(audioPanel,FrameLayout.LayoutParams(-1,-1))
         message=label("",14f).apply{gravity=Gravity.CENTER;setPadding(dp(16),dp(10),dp(16),dp(10));setBackgroundColor(card);visibility=View.GONE}
         stage.addView(message,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
@@ -227,8 +248,30 @@ class PandoraDocumentActivity:ComponentActivity(){
         }
         ViewCompat.requestApplyInsets(root)
         if(session.kind=="hex")wrap=false
-        if(session.kind=="audio")openAudio()else load()
-        ui.post(tick)
+        if(session.kind=="audio"){openAudio();ui.post(tick)}else load()
+        if(visualPages||bookKind||session.kind=="text"){
+            pageImage.onTap={readingChrome(!exitFullScreen.isEnabled)}
+            onBackPressedDispatcher.addCallback(this,exitFullScreen)
+        }
+    }
+    private val exitFullScreen=object:androidx.activity.OnBackPressedCallback(false){
+        override fun handleOnBackPressed(){readingChrome(false)}
+    }
+    private fun readingChrome(full:Boolean){
+        exitFullScreen.isEnabled=full
+        val visibility=if(full)View.GONE else View.VISIBLE
+        root.getChildAt(0).visibility=visibility
+        root.getChildAt(root.childCount-1).visibility=visibility
+        val bars=androidx.core.view.WindowCompat.getInsetsController(window,root)
+        bars.systemBarsBehavior=androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if(full)bars.hide(WindowInsetsCompat.Type.systemBars())else bars.show(WindowInsetsCompat.Type.systemBars())
+    }
+    private fun orientationMenu(){
+        val values=intArrayOf(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT,
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+        AlertDialog.Builder(this).setTitle("Orientação").setSingleChoiceItems(arrayOf("Sistema","Retrato","Paisagem"),
+            values.indexOf(requestedOrientation)){d,n->d.dismiss();requestedOrientation=values[n]}.show()
     }
     private fun status(value:String){message.text=value;message.visibility=if(value.isBlank())View.GONE else View.VISIBLE}
     private fun nav(){
@@ -521,10 +564,11 @@ class PandoraDocumentActivity:ComponentActivity(){
         return super.dispatchTouchEvent(event)
     }
     private fun bookmarks(){
+        if(pageLoading||(visualPages&&displayedPage<0)){toast("Aguarde a página.");return}
         val prefs=getSharedPreferences("pandora.reading",MODE_PRIVATE)
         val key="marks_"+readingKey
         val saved=prefs.getStringSet(key,emptySet()).orEmpty().mapNotNull{it.toLongOrNull()}.filter{it in 0 until pages}.sorted()
-        val at=displayedPage
+        val at=if(visualPages)displayedPage else page
         val options=listOf(if(at in saved)"Remover marcador atual" else "Marcar página ${at+1}")+saved.map{"Página ${it+1}"}
         AlertDialog.Builder(this).setTitle("Marcadores").setItems(options.toTypedArray()){_,which->
             if(which==0){
@@ -541,10 +585,91 @@ class PandoraDocumentActivity:ComponentActivity(){
                 dialog.dismiss()
             }.setNegativeButton("Cancelar",null).show()
     }
+    private fun transportButton(icon:Int, caption:String, action:()->Unit)=ImageButton(this).apply{
+        setImageResource(icon)
+        setColorFilter(ink)
+        setBackgroundColor(Color.TRANSPARENT)
+        contentDescription=caption
+        tooltipText=caption
+        setOnClickListener{action()}
+    }
+
+    private fun chooseOutput(){
+        val p=player?:return
+        val manager=getSystemService(android.media.AudioManager::class.java)
+        val devices=runCatching{manager.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).filter{
+            it.type in setOf(android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                android.media.AudioDeviceInfo.TYPE_USB_HEADSET,android.media.AudioDeviceInfo.TYPE_USB_DEVICE,
+                android.media.AudioDeviceInfo.TYPE_HDMI,android.media.AudioDeviceInfo.TYPE_BLE_HEADSET,
+                android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER,android.media.AudioDeviceInfo.TYPE_HEARING_AID)
+        }}.getOrDefault(emptyList())
+        val labels=listOf("Padrão do Android")+devices.map{
+            when(it.type){
+                android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER->"Alto-falante"
+                android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES->"Fone com fio"
+                else->it.productName.toString().ifBlank{"Saída ${it.id}"}
+            }
+        }
+        AlertDialog.Builder(this).setTitle("Saída de áudio preferida").setItems(labels.toTypedArray()){_,n->
+            runCatching{p.setPreferredAudioDevice(devices.getOrNull(n-1))}
+                .onSuccess{toast("Preferência enviada. O Android controla a saída disponível.")}
+                .onFailure{toast("Saída indisponível.")}
+        }.setNegativeButton("Cancelar",null).show()
+    }
+
+    private fun equalizer(){
+        val p=player?:return
+        val unavailable="Equalizador indisponível para esta saída de áudio."
+        val effect=PandoraAudioEffects.open(p,playbackPrefs,true)?:return toast(unavailable)
+        runCatching{
+            val panel=row(true).apply{setPadding(dp(20),0,dp(20),dp(8))}
+            val enabled=CheckBox(this).apply{text="Ativar equalizador";setTextColor(ink);isChecked=effect.enabled}
+            panel.addView(enabled)
+            val range=effect.bandLevelRange
+            val bands=(0 until effect.numberOfBands.toInt()).map{n->
+                val band=n.toShort()
+                val hz=effect.getCenterFreq(band)
+                val name=label("")
+                val bar=SeekBar(this)
+                fun update(level:Int){name.text="${hz/1000} Hz  ·  %+.1f dB".format(level/100f)}
+                bar.max=range[1]-range[0]
+                bar.progress=effect.getBandLevel(band)-range[0]
+                bar.contentDescription="${hz/1000} Hz"
+                update(bar.progress+range[0])
+                bar.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                    override fun onProgressChanged(b:SeekBar,v:Int,user:Boolean){update(v+range[0])}
+                    override fun onStartTrackingTouch(b:SeekBar){}
+                    override fun onStopTrackingTouch(b:SeekBar){}
+                })
+                panel.addView(name)
+                panel.addView(bar,LinearLayout.LayoutParams(-1,dp(44)))
+                hz to bar
+            }
+            AlertDialog.Builder(this).setTitle("Equalizador").setView(ScrollView(this).apply{addView(panel)})
+                .setNegativeButton("Cancelar",null).setPositiveButton("Aplicar"){_,_->
+                    runCatching{
+                        val edit=playbackPrefs.edit()
+                        bands.forEachIndexed{n,(hz,bar)->
+                            val level=bar.progress+range[0]
+                            effect.setBandLevel(n.toShort(),level.toShort())
+                            edit.putInt(PandoraAudioEffects.key(hz),level)
+                        }
+                        effect.enabled=enabled.isChecked
+                        check(effect.enabled==enabled.isChecked)
+                        edit.putBoolean("musicEqualizer",effect.enabled).apply()
+                    }.onFailure{PandoraAudioEffects.release(p);PandoraAudioEffects.open(p,playbackPrefs);toast(unavailable)}
+                }.show()
+        }.onFailure{toast(unavailable)}
+    }
+
     private fun audioModes(){
         val p=player?:return
-        shuffle.text=if(p.shuffleModeEnabled)"Aleatório ✓"else "Aleatório"
-        repeat.text=when(p.repeatMode){Player.REPEAT_MODE_ALL->"Repetir tudo";Player.REPEAT_MODE_ONE->"Repetir 1";else->"Repetir"}
+        shuffle.contentDescription=if(p.shuffleModeEnabled)"Desativar aleatório" else "Ativar aleatório"
+        shuffle.setColorFilter(if(p.shuffleModeEnabled)accent else ink)
+        repeat.contentDescription=when(p.repeatMode){Player.REPEAT_MODE_ALL->"Repetir tudo";Player.REPEAT_MODE_ONE->"Repetir uma faixa";else->"Repetição desativada"}
+        repeat.setColorFilter(if(p.repeatMode==Player.REPEAT_MODE_OFF)ink else accent)
+        repeat.setImageResource(if(p.repeatMode==Player.REPEAT_MODE_ONE)R.drawable.mv_repeat_one else R.drawable.mv_repeat)
         nav()
     }
     private fun audioQueue(){
@@ -578,6 +703,9 @@ class PandoraDocumentActivity:ComponentActivity(){
             p.setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(androidx.media3.common.C.USAGE_MEDIA).setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC).build(),true)
             p.setHandleAudioBecomingNoisy(true)
             val listener=object:Player.Listener{
+                override fun onAudioSessionIdChanged(audioSessionId:Int){
+                    if(player===p)PandoraAudioEffects.open(p,playbackPrefs)
+                }
                 override fun onPlayerError(error:PlaybackException){if(player===p)status("Áudio indisponível: "+error.errorCodeName)}
                 override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){
                     if(player!==p)return
@@ -591,11 +719,12 @@ class PandoraDocumentActivity:ComponentActivity(){
             audioListener=listener;p.addListener(listener)
             if(resumed==null){
                 p.setMediaItems(session.files.map{MediaItem.fromUri(Uri.fromFile(it))},index,0L)
-                p.shuffleModeEnabled=playbackPrefs.getBoolean("musicShuffle",false)
+                p.shuffleModeEnabled=session.shuffle?:playbackPrefs.getBoolean("musicShuffle",false)
                 p.repeatMode=playbackPrefs.getInt("musicRepeat",Player.REPEAT_MODE_OFF).coerceIn(0,2)
                 p.setPlaybackSpeed(playbackPrefs.getFloat("musicSpeed",1f).coerceIn(.5f,2f))
                 p.prepare();p.playWhenReady=true
             }else{index=p.currentMediaItemIndex.coerceIn(session.files.indices);title.text=file.name;audioMetadata(p.mediaMetadata)}
+            PandoraAudioEffects.open(p,playbackPrefs)
             audioModes()
             if(backgroundMusic&&backgroundAllowed())PandoraPlaybackService.arm(this,p,"music")
         }catch(e:Exception){status(e.message?:"Áudio indisponível.")}
@@ -634,7 +763,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                 audioSeek.isEnabled=duration>0&&p.isCurrentMediaItemSeekable
                 val playing=p.isPlaying
                 val caption=if(playing)"Pausar"else "Reproduzir"
-                if(play.text.toString()!=caption){play.text=caption;play.contentDescription=caption;play.controlIcon(if(playing)R.drawable.mv_pause else R.drawable.mv_play)}
+                if(play.contentDescription!=caption){play.contentDescription=caption;play.tooltipText=caption;play.setImageResource(if(playing)R.drawable.mv_pause else R.drawable.mv_play)}
             }
             ui.postDelayed(this,250)
         }
@@ -737,12 +866,19 @@ class PandoraDocumentActivity:ComponentActivity(){
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("Pandora",currentText));toast("Página copiada.")
             }
         }
-        if(visualPages){actions["Marcadores"]={bookmarks()};actions["Direção das páginas"]={pageDirection()};actions["Guardar imagem"]={savePageImage()};actions["Restaurar zoom"]={resetZoom()}}
+        if(visualPages||bookKind||session.kind=="text"){
+            actions["Tela cheia"]={readingChrome(true)}
+            actions["Orientação"]={orientationMenu()}
+        }
+        if(visualPages||bookKind||session.kind=="text")actions["Marcadores"]={bookmarks()}
+        if(visualPages){actions["Direção das páginas"]={pageDirection()};actions["Guardar imagem"]={savePageImage()};actions["Restaurar zoom"]={resetZoom()}}
         if(session.kind=="pdf"){
             actions["Extrair páginas"]={choosePdfPages(false)}
             actions["Cortar páginas"]={choosePdfPages(true)}
         }
         if(session.kind=="audio"){
+            actions["Saída de áudio"]={chooseOutput()}
+            actions["Equalizador"]={equalizer()}
             actions["Velocidade"]={
                 val speeds=listOf(.5f,.75f,1f,1.25f,1.5f,2f)
                 AlertDialog.Builder(this).setTitle("Velocidade").setItems(speeds.map{"$it×"}.toTypedArray()){_,i->player?.let{p->p.setPlaybackSpeed(speeds[i]);playbackPrefs.edit().putFloat("musicSpeed",speeds[i]).apply()}}.show()
@@ -780,5 +916,5 @@ class PandoraDocumentActivity:ComponentActivity(){
     }
     private fun toast(value:String)=Toast.makeText(this,value,Toast.LENGTH_SHORT).show()
     override fun onStop(){saveReading();if(::session.isInitialized&&session.kind=="audio"&&handoffMusic()){if(!isFinishing)finish()}else player?.pause();super.onStop()}
-    override fun onDestroy(){dead=true;++generation;ui.removeCallbacksAndMessages(null);worker.shutdownNow();player?.let{p->audioListener?.let{p.removeListener(it)};PandoraPlaybackService.disarm(this,p);p.release()};audioListener=null;player=null;if(::pageImage.isInitialized){pageImage.animate().cancel();pageImage.setImageDrawable(null);pageImage.closeRegions()};if(::neighborPage.isInitialized){neighborPage.animate().cancel();neighborPage.setImageDrawable(null)};adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear();bitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){dead=true;++generation;ui.removeCallbacksAndMessages(null);worker.shutdownNow();player?.let{p->audioListener?.let{p.removeListener(it)};PandoraPlaybackService.disarm(this,p);PandoraAudioEffects.release(p);p.release()};audioListener=null;player=null;if(::pageImage.isInitialized){pageImage.animate().cancel();pageImage.setImageDrawable(null);pageImage.closeRegions()};if(::neighborPage.isInitialized){neighborPage.animate().cancel();neighborPage.setImageDrawable(null)};adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear();bitmap?.recycle();super.onDestroy()}
 }

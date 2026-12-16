@@ -1833,8 +1833,6 @@ class PandoraMediaActivity:ComponentActivity(){
             check(zoom,"Habilitar Zoom de pixels",pixelZoom){pixelZoom=it;image.forcePixels=it;playbackPrefs.edit().putBoolean("pixelZoom",it).apply()}
             check(zoom,"Habilitar Zoom aprofundado",imageDeepZoom){imageDeepZoom=it;image.deepZoom=it;playbackPrefs.edit().putBoolean("imageDeepZoom",it).apply()}
         }
-        val future=group(panel,"Futuramente")
-        future.addView(label(if(isVideo)"Equalizador" else "Imprimir · Definir como papel de parede",12f).apply{setTextColor(fg);setPadding(dp(8),dp(8),dp(8),dp(8))})
         popup.showAsDropDown(menu,0,0,Gravity.END)
     }
     private fun showPlaybackOptions(){
