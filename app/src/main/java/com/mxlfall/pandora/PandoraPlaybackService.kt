@@ -194,6 +194,7 @@ class PandoraPlaybackService:Service(){
         val previous=p.hasPreviousMediaItem();val next=p.hasNextMediaItem()
         val subtitle=if(current.kind=="video")"Vídeo · áudio em segundo plano" else listOfNotNull(p.mediaMetadata.artist?.toString()?.takeIf{it.isNotBlank()},p.mediaMetadata.albumTitle?.toString()?.takeIf{it.isNotBlank()}).joinToString(" · ").ifBlank{"Música"}
         return Notification.Builder(this,CHANNEL)
+            .setColor(PandoraPalettes.get(this).accent)
             .setSmallIcon(R.drawable.pandora_notification).setContentTitle(title(p))
             .setContentText(subtitle).apply{if(current.kind=="music")artworkFor(p)?.let{setLargeIcon(it)}}.setShowWhen(false).setCategory(Notification.CATEGORY_TRANSPORT)
             .setContentIntent(openApp()).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE)

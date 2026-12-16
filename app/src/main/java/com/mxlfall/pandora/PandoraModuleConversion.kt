@@ -32,22 +32,22 @@ internal object PandoraModuleConversion {
         require(!target.exists()){"Nomes duplicados demais."}
         return target
     }
-    private fun writeBitmap(bitmap:Bitmap,target:File,ext:String){
+    private fun writeBitmap(bitmap:Bitmap,target:File,ext:String,quality:Int){
         target.outputStream().use{out->
-            require(bitmap.compress(if(ext=="jpg")Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG,95,out)){"Falha na conversão."}
+            require(bitmap.compress(if(ext=="jpg")Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG,quality,out)){"Falha na conversão."}
             out.fd.sync()
         }
         val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
         BitmapFactory.decodeFile(target.absolutePath,bounds)
         require(target.length()>0&&bounds.outWidth==bitmap.width&&bounds.outHeight==bitmap.height){"Imagem de saída inválida."}
     }
-    fun convert(source:File,folder:File,kind:String,maxPixels:Long=6_000_000L,rpg:(File)->ByteArray):File{
+    fun convert(source:File,folder:File,kind:String,maxPixels:Long=6_000_000L,quality:Int=95,rpg:(File)->ByteArray):File{
         require(source.isFile&&source.canRead()&&!Files.isSymbolicLink(source.toPath())&&source.extension.lowercase() in (conversions[kind]?:emptySet())){"Formato de origem incompatível."}
         require(folder.isDirectory&&folder.canWrite()){"Pasta de conversão indisponível."}
         val modified=source.lastModified();val length=source.length()
         val ext=extension(kind)
         PandoraOperation.item(source.name,length)
-        if(kind.startsWith("pdf-"))return convertPdf(source,folder,ext,maxPixels,modified,length)
+        if(kind.startsWith("pdf-"))return convertPdf(source,folder,ext,maxPixels,modified,length,quality)
         val target=available(folder,PandoraConflictNames.fit(source.nameWithoutExtension,"."+ext),false)
         val temp=File(folder,".pandora-convert-"+UUID.randomUUID()+".part")
         try{
@@ -69,7 +69,7 @@ internal object PandoraModuleConversion {
                         image=Bitmap.createBitmap(bitmap.width,bitmap.height,Bitmap.Config.ARGB_8888)
                         Canvas(image).apply{drawColor(Color.WHITE);drawBitmap(bitmap,0f,0f,null)}
                     }
-                    writeBitmap(image,temp,ext)
+                    writeBitmap(image,temp,ext,quality)
                 }finally{if(image!==bitmap)image.recycle();bitmap.recycle()}
             }
             PandoraOperation.check()
@@ -78,7 +78,7 @@ internal object PandoraModuleConversion {
             return target
         }finally{temp.delete()}
     }
-    private fun convertPdf(source:File,folder:File,ext:String,maxPixels:Long,modified:Long,length:Long):File{
+    private fun convertPdf(source:File,folder:File,ext:String,maxPixels:Long,modified:Long,length:Long,quality:Int):File{
         val target=available(folder,PandoraConflictNames.fit(source.nameWithoutExtension,"_paginas_"+ext),true)
         val stage=Files.createTempDirectory(folder.toPath(),".pandora-convert-pdf-").toFile()
         try{
@@ -97,7 +97,7 @@ internal object PandoraModuleConversion {
                             bitmap.eraseColor(Color.WHITE)
                             val matrix=Matrix().apply{setScale(w.toFloat()/page.width,h.toFloat()/page.height)}
                             page.render(bitmap,null,matrix,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            writeBitmap(bitmap,File(stage,"pagina_"+(i+1).toString().padStart(digits,'0')+"."+ext),ext)
+                            writeBitmap(bitmap,File(stage,"pagina_"+(i+1).toString().padStart(digits,'0')+"."+ext),ext,quality)
                         }finally{bitmap.recycle()}
                     }
                 }

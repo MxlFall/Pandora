@@ -87,6 +87,18 @@ const PandoraFormats=(()=>{
     "description": "Photoshop Large Document"
    },
    {
+    "ext": "rpgmvp",
+    "description": "RPG Maker MV — imagem PNG encapsulada"
+   },
+   {
+    "ext": "png_",
+    "description": "RPG Maker MZ — imagem PNG encapsulada"
+   },
+   {
+    "ext": "ipv",
+    "description": "ibisPaint — prévia PNG incorporada quando disponível"
+   },
+   {
     "ext": "xcf",
     "description": "GIMP"
    },

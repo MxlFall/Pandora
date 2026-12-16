@@ -35,6 +35,9 @@ class PandoraArchiveFormatsTest {
             out.putArchiveEntry(entry);out.write("seven".toByteArray());out.closeArchiveEntry()
         }
         assertEquals("seven",String(PandoraArchiveFormats.bytes(archive,"dir/sample.txt",128)))
+        val cb7=archive.copyTo(File(temp.root,"issue.cb7"))
+        assertEquals("cbz",PandoraDocumentFormats.kind(cb7.name))
+        assertEquals("seven",String(PandoraArchiveFormats.bytes(cb7,"dir/sample.txt",128)))
         val stage=temp.newFolder("seven-stage")
         assertEquals("seven",File(PandoraArchiveFormats.stage(archive,"",listOf("dir"),stage).single(),"sample.txt").readText())
         assertEquals(5L,PandoraArchiveFormats.verify(archive).bytes)
@@ -47,6 +50,9 @@ class PandoraArchiveFormatsTest {
             out.putArchiveEntry(entry);out.write(data);out.closeArchiveEntry()
         }
         assertEquals("hello",String(PandoraArchiveFormats.bytes(tar,"dir/hello.txt",128)))
+        val cbt=tar.copyTo(File(temp.root,"issue.cbt"))
+        assertEquals("cbz",PandoraDocumentFormats.kind(cbt.name))
+        assertEquals("hello",String(PandoraArchiveFormats.bytes(cbt,"dir/hello.txt",128)))
         val stage=temp.newFolder("stage")
         assertEquals("hello",File(PandoraArchiveFormats.stage(tar,"",listOf("dir"),stage).single(),"hello.txt").readText())
         val gz=temp.newFile("hello.txt.gz")

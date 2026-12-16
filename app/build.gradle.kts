@@ -66,42 +66,17 @@ dependencies {
 }
 
 
-/**
- * The visual source of truth in GitHub is web-preview/hatchable.
- * Every Android build repackages that exact HTML/CSS/JS snapshot locally,
- * retaining a small native-only adapter and Content Security Policy.
- */
-tasks.register("syncPandoraVisual") {
+// Generate only the native catalogue. Never overwrite checked-in Android assets.
+val catalogDir = layout.buildDirectory.dir("generated/pandoraCatalog")
+android.sourceSets.getByName("main").assets.srcDir(catalogDir)
+val generatePandoraCatalog by tasks.registering {
+    val source = file("src/main/assets/pandora/formats.js")
+    inputs.file(source)
+    outputs.dir(catalogDir)
     doLast {
-        val source = project.file("../web-preview/hatchable")
-        val target = project.file("src/main/assets/pandora")
-        require(source.isDirectory) { "Hatchable visual snapshot not found." }
-        require(target.isDirectory || target.mkdirs()) { "Cannot prepare Android visual assets." }
-        val shared = listOf(
-            "app.js", "formats.js", "image-viewer.js",
-            "style.css", "manifest.webmanifest"
-        )
-        for (name in shared) {
-            val original = source.resolve(name)
-            require(original.isFile) { "Missing visual source: $name" }
-            original.copyTo(target.resolve(name), overwrite = true)
-        }
-        val input = source.resolve("index.html")
-        require(input.isFile) { "Missing visual HTML." }
-        val securedHead = """<head><meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><meta charset="""
-        val html = input.readText()
-            .replace("<head><meta charset=", securedHead)
-            .replace("href=\"/style.css\"", "href=\"/pandora/style.css\"")
-            .replace("src=\"/formats.js\"", "src=\"/pandora/formats.js\"")
-            .replace("src=\"/app.js\"", "src=\"/pandora/app.js\"")
-            .replace("src=\"/image-viewer.js\"", "src=\"/pandora/image-viewer.js\"")
-            .replace("</body></html>",
-                "<script src=\"/pandora/android-adapter.js\" defer></script></body></html>")
-        require(html.contains("android-adapter.js")) { "Cannot install native UI adapter." }
-        target.resolve("index.html").writeText(html)
-        // One source of truth for 20 format families: extract the JSON literal
-        // from formats.js, also read by the Android native classifier.
-        val formatsSource = source.resolve("formats.js").readText()
+        val target = catalogDir.get().dir("pandora").asFile
+        target.mkdirs()
+        val formatsSource = source.readText()
         val marker = "const categories="
         val start = formatsSource.indexOf(marker)
         require(start >= 0) { "Pandora format catalogue marker not found." }
@@ -115,4 +90,4 @@ tasks.register("syncPandoraVisual") {
         target.resolve("formats.json").writeText(catalogue)
     }
 }
-tasks.named("preBuild") { dependsOn("syncPandoraVisual") }
+tasks.named("preBuild") { dependsOn(generatePandoraCatalog) }

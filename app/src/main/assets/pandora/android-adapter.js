@@ -220,16 +220,16 @@
   }
   operationOverlay.addEventListener('click',e=>{
     const cmd=e.target.closest('[data-op]')?.dataset.op;if(!cmd||!progressJob)return;
-    if(cmd==='switch'){const list=[...progressJobs.values()];progressJob=list[(list.indexOf(progressJob)+1)%list.length];pollOperation()}
-    else if(cmd==='hide'){operationOverlay.hidden=true;opBadge.hidden=false}
+    if(cmd==='switch'){const list=[...progressJobs.values()];progressJob=list[(list.indexOf(progressJob)+1)%list.length];progressJob.minimized=false;pollOperation()}
+    else if(cmd==='hide'){progressJob.minimized=true;operationOverlay.hidden=true;opBadge.hidden=false}
     else if(cmd==='cancel'){android.cancelOperation(progressJob.id);op('[data-op="cancel"]').disabled=true}
     else if(cmd==='skip'||cmd==='keep'){const c=op('.op-conflict'),all=c.querySelector('[data-conflict-all]')?.checked;android.resolveDuplicateToken(progressJob.id,cmd+(all?'All':''),c.dataset.token||'');c.hidden=true}
   });
-  opBadge.onclick=()=>{if(progressJob){operationOverlay.hidden=false;opBadge.hidden=true}};
+  opBadge.onclick=()=>{if(progressJob){progressJob.minimized=false;operationOverlay.hidden=false;opBadge.hidden=true}};
   let progressTimer=null;
   function beginOperation(id,command,payload,recovered=false){
     if(!progressActions[command])return;
-    progressJob={id,title:command==='transfer'?(payload.move?'Movendo':'Copiando'):progressActions[command],total:payload.names?.length||payload.ids?.length||payload.paths?.length||0,
+    progressJob={id,minimized:recovered,title:command==='trash'&&payload.confirmPermanent?'Excluindo definitivamente':command==='transfer'?(payload.move?'Movendo':'Copiando'):progressActions[command],total:payload.names?.length||payload.ids?.length||payload.paths?.length||0,
       route:[payload.folder?'De: '+payload.folder.join('/'):'',payload.destination?'Para: '+payload.destination.join('/'):''].filter(Boolean).join('\n')};
     progressJobs.set(id,progressJob);
     operationOverlay.hidden=recovered;opBadge.hidden=!recovered;pollOperation();
@@ -239,7 +239,7 @@
     if(!progressJobs.delete(id))return;
     if(progressJob?.id===id)progressJob=progressJobs.values().next().value||null;
     if(!progressJobs.size){clearInterval(progressTimer);progressTimer=null;operationOverlay.hidden=true;opBadge.hidden=true;op('.op-conflict').hidden=true}
-    else pollOperation();
+    else {operationOverlay.hidden=progressJob.minimized;opBadge.hidden=!progressJob.minimized;pollOperation()}
   }
   const mutationCommands=new Set(['create','rename','transfer','trash','archiveCreate','archiveExtract','archiveExtractSelection','archiveEdit','restore','erase','eraseBatch','restoreBatch','trashEraseBatch','moduleConvert','moduleExtract','moduleAppBackup','moduleImageEdit']);
   let operationErrors=[];
@@ -264,6 +264,7 @@
     e.preventDefault();e.stopImmediatePropagation();operationErrors.shift();refreshErrorBadge();closeModal();if(operationErrors.length)showOperationErrors();
   },true);
   function perform(command, payload, onDone) {
+    if(command==='moduleConvert')payload.jpegQuality=Number(savedOption('jpeg'));
     const heavy=Boolean(progressActions[command]);
     const archiveRead=['archiveBrowse','archivePreview','archiveDirectory','archiveThumbnails','archiveVerify','archiveNested','archiveEncoding','archiveUnlock','archiveProperties','archiveSearch','archiveOpen'].includes(command);
     if(heavy&&progressJobs.size>=3){toast('Limite de 3 operações em andamento.');return false}
@@ -808,7 +809,7 @@
   const documentAudioExtensions=new Set('mp3 wav flac ogg oga opus aac m4a m4b amr aiff aif wma ac3 eac3'.split(' '));
   function documentKind(name,type){
     const ext=name.split('.').pop().toLowerCase();
-    if(ext==='pdf')return 'pdf';if(ext==='cbz'||ext==='cbr')return 'cbz';if(['docx','epub','fb2'].includes(ext))return ext;
+    if(ext==='pdf')return 'pdf';if(['cbz','cbr','cb7','cbt'].includes(ext))return 'cbz';if(['docx','epub','fb2'].includes(ext))return ext;
     if(documentTextExtensions.has(ext)||type==='text'||type==='code')return 'text';
     if(documentAudioExtensions.has(ext)||type==='audio')return 'audio';
     if(['bin','dat','hex','rom','rawbin','dump'].includes(ext))return 'hex';
@@ -945,15 +946,11 @@
       if(perform('trashEraseBatch',{paths:targets},r=>{render();toast(r.message||'Falha na exclusão.')})){closeModal();exitSelection()}
       return;
     }
-    if (!$('moveToTrash')?.checked) {
-      toast('Exclusão definitiva disponível apenas na Lixeira.');
-      return;
-    }
-    closeModal();exitSelection();
-    perform('trash', {folder:path,names}, response=>{
-      render();
-      toast(response.message || 'Não foi possível mover para a Lixeira.');
-    });
+    const choice=$('moveToTrash');
+    if(!choice)return;
+    const payload=deleteContext.targets?{paths:deleteContext.targets}:{folder:path,names};
+    if(!choice.checked)payload.confirmPermanent=true;
+    if(perform('trash',payload,r=>{render();toast(r.message)})){closeModal();exitSelection()}
   };
 
   applyRestore = function() {
@@ -1027,6 +1024,8 @@
       });
     }
     const formats=$('modalBody').querySelectorAll('input[name="archiveType"]');
+    const level=[...$('modalBody').querySelectorAll('[data-archive-level]')].find(b=>b.dataset.archiveLevel===savedOption('compression'));
+    level?.click();
     const password=$('archivePassword');
     password.insertAdjacentHTML('afterend','<label id="archiveConfirmLabel" for="archivePasswordConfirm">Confirmar senha</label><input id="archivePasswordConfirm" type="password" autocomplete="new-password" placeholder="Repita a senha">');
     $('archiveFormatNote').insertAdjacentHTML('beforebegin','<label for="archiveComment">Comentário do ZIP (opcional)</label><textarea id="archiveComment" maxlength="2000" rows="2" placeholder="Comentário"></textarea>');
@@ -1705,6 +1704,7 @@
     if(!['copy','cut','rename','delete','share'].includes(action))return baseGalleryAction(action);
     const picked=gallerySelected(current());
     if(!picked.length)return;
+    if(action==='delete')return deleteDialog(picked.map(f=>[...f.path,f.name]));
     const folder=picked[0].path;
     if(!picked.every(f=>pathKey(f.path)===pathKey(folder))){toast('Para esta operação, selecione arquivos da mesma pasta.');return}
     exitSelection();clearSearch();makeTab(folder.at(-1),folder);
@@ -1722,7 +1722,7 @@
       if(!r.ok)toast(r.message||'Nenhum aplicativo disponível para este vídeo.');
     });
   window.pandoraAndroidBack = function() {
-    if(progressJob&&!operationOverlay.hidden){operationOverlay.hidden=true;opBadge.hidden=false;return true}
+    if(progressJob&&!operationOverlay.hidden){progressJob.minimized=true;operationOverlay.hidden=true;opBadge.hidden=false;return true}
     if(typeof videoViewerState!=='undefined'&&videoViewerState){
       vpBack();return true;
     }
@@ -1828,7 +1828,7 @@
   const moduleOptions={
     'Música':['Todos','Pastas','Músicas','Álbum','Artista','Gênero','Playlists','Outros'],
     'Vídeo':['Todos','Pastas','Filmes','Episódios','Curtos','Continuar','Histórico','Playlists','Formato','Resolução','Sem duração'],
-    'Biblioteca':['Todos','Pastas','PDF','DOCX','E-books','Quadrinhos','TXT'],
+    'Biblioteca':['Todos','Documentos','Pastas','PDF','DOCX','E-books','Quadrinhos','TXT'],
     'Aplicativos':['Arquivos','Instalados'],
     'Compactados':['Todos','ZIP','Outros'],
     'Conversor':[]
@@ -1995,6 +1995,7 @@
       if(mode==='Playlists'&&t.moduleGroup!=null){const p=playlistsFor(t).find(p=>p.name===t.moduleGroup);const keys=new Set(p?.paths||[]);rows=rows.filter(r=>keys.has(JSON.stringify(r.path)))}
     }
     if(t.title==='Biblioteca'){
+      if(mode==='Documentos')rows=rows.filter(r=>['pdf','docx','text'].includes(r.bookClass));
       const k=({'PDF':'pdf','DOCX':'docx','E-books':'ebook','Quadrinhos':'comic','TXT':'text'})[mode];if(k)rows=rows.filter(r=>r.bookClass===k);
     }
     if(t.title==='Compactados'&&mode!=='Todos')rows=rows.filter(r=>mode==='ZIP'?r.ext==='zip':r.ext!=='zip');
@@ -2118,7 +2119,7 @@
   }
   function moduleOptionsDialog(r){
     if(!r)return;moduleDialogRow=r;
-    modal('Opções','<p>'+esc(r.name)+'</p><div class="module-dialog-actions"><button class="action" data-module-locate="'+r.id+'">'+icon('folder')+' Localizar na pasta</button><button class="action secondary" data-module-favorite="'+r.id+'">'+icon('star')+' Adicionar aos favoritos</button><button class="action secondary" data-module-hide="'+r.id+'">'+icon('eye')+' Esconder deste módulo</button><button class="action secondary" data-module-external="'+r.id+'">'+icon('open')+' Abrir com</button>'+(['video','audio'].includes(r.kind)?'<button class="action secondary" data-video-playlist-add>'+iconLabel('playlist','Adicionar à playlist')+'</button>'+(moduleMode(current())==='Playlists'&&current().moduleGroup?'<button class="action secondary" data-video-playlist-remove>'+iconLabel('trash','Remover da playlist')+'</button>':''):'')+'</div>');
+    modal('Opções','<p>'+esc(r.name)+'</p><div class="module-dialog-actions"><button class="action" data-module-delete="'+r.id+'">'+iconLabel('trash','Apagar')+'</button><button class="action secondary" data-module-locate="'+r.id+'">'+icon('folder')+' Localizar na pasta</button><button class="action secondary" data-module-favorite="'+r.id+'">'+icon('star')+' Adicionar aos favoritos</button><button class="action secondary" data-module-hide="'+r.id+'">'+icon('eye')+' Esconder deste módulo</button><button class="action secondary" data-module-external="'+r.id+'">'+icon('open')+' Abrir com</button>'+(['video','audio'].includes(r.kind)?'<button class="action secondary" data-video-playlist-add>'+iconLabel('playlist','Adicionar à playlist')+'</button>'+(moduleMode(current())==='Playlists'&&current().moduleGroup?'<button class="action secondary" data-video-playlist-remove>'+iconLabel('trash','Remover da playlist')+'</button>':''):'')+'</div>');
   }
   function conversionBatch(t){
     const c=conversions.find(x=>x.id===t.conversion),rows=moduleVisible(t).slice(0,100);
@@ -2158,7 +2159,7 @@
   }
   $('pages').addEventListener('click',moduleHandle,true);
   $('modal').addEventListener('click',e=>{
-    const button=e.target.closest('[data-module-confirm-convert],[data-module-confirm-extract],[data-module-locate],[data-module-favorite],[data-module-external],[data-module-hide],[data-module-sort-value],[data-video-playlist-create],[data-video-playlist-add],[data-video-playlist-pick],[data-video-playlist-remove],[data-video-playlist-confirm-delete],[data-video-confirm-clear-history]');
+    const button=e.target.closest('[data-module-confirm-convert],[data-module-confirm-extract],[data-module-delete],[data-module-locate],[data-module-favorite],[data-module-external],[data-module-hide],[data-module-sort-value],[data-video-playlist-create],[data-video-playlist-add],[data-video-playlist-pick],[data-video-playlist-remove],[data-video-playlist-confirm-delete],[data-video-confirm-clear-history]');
     if(!button)return;e.preventDefault();e.stopImmediatePropagation();
     const d=button.dataset,t=current();
     if(d.videoConfirmClearHistory!==undefined){android.clearVideoHistory();syncVideoHistory();closeModal();render();return}
@@ -2168,9 +2169,10 @@
     if(d.videoPlaylistPick!==undefined){const p=playlistsFor(t)[Number(d.videoPlaylistPick)],r=moduleDialogRow;if(!p||r?.kind!==(t.title==='Música'?'audio':'video'))return;const key=JSON.stringify(r.path);if(!p.paths.includes(key)){if(p.paths.length>=2000){toast('Playlist cheia.');return}p.paths.push(key);playlistSave(t)}closeModal();toast('Adicionado à playlist.');render();return}
     if(d.videoPlaylistRemove!==undefined){const p=playlistsFor(t).find(p=>p.name===t.moduleGroup);if(p&&moduleDialogRow){p.paths=p.paths.filter(key=>key!==JSON.stringify(moduleDialogRow.path));playlistSave(t)}closeModal();render();return}
     if(d.moduleSortValue!==undefined){t.moduleSort=d.moduleSortValue;saveModulePrefs(t);closeModal();render();return}
-    const idx=Number(d.moduleConfirmConvert??d.moduleConfirmExtract??d.moduleLocate??d.moduleFavorite??d.moduleExternal??d.moduleHide);
+    const idx=Number(d.moduleDelete??d.moduleConfirmConvert??d.moduleConfirmExtract??d.moduleLocate??d.moduleFavorite??d.moduleExternal??d.moduleHide);
     const r=moduleDialogRow;
     if(!r||r.id!==idx){closeModal();toast('Arquivo indisponível.');return}
+    if(d.moduleDelete!==undefined)return deleteDialog([r.path]);
     if(d.moduleConfirmConvert!==undefined){if(perform('moduleConvert',{path:r.path,conversion:d.conversion},res=>{toast(res.message);render()}))closeModal();return}
     if(d.moduleConfirmExtract!==undefined){if(perform('moduleExtract',{path:r.path,trashOriginal:Boolean($('moduleTrashOriginal')?.checked)},res=>{toast(res.message);render()}))closeModal();return}
     if(d.moduleLocate!==undefined){closeModal();makeTab(r.folder.at(-1),r.folder);return}
@@ -2260,8 +2262,12 @@
       const c=moduleHideContext,t=current();
       if(!c||c.id!==t.id||c.path!==pathKey(t.path))return;
       const kinds=[...$('menu').querySelectorAll('[data-module-hide-choice]:checked')].map(x=>x.value).filter(k=>moduleLabels[k]);
-      if(!kinds.length){toast('Marque pelo menos um módulo.');return}
-      kinds.forEach(k=>addModuleRules(k,c.paths));persistModuleRules();moduleHideContext=null;hideMenu();exitSelection();toast('Escondido de '+kinds.map(k=>moduleLabels[k]).join(', ')+'.');return;
+      for(const k of Object.keys(moduleLabels)){
+        if(kinds.includes(k))addModuleRules(k,c.paths);
+        else moduleRules[k]=hiddenRulePaths(k).filter(rule=>!c.paths.some(path=>pathKey(path)===pathKey(rule)));
+      }
+      persistModuleRules();moduleHideContext=null;hideMenu();exitSelection();
+      toast(c.paths.some(path=>Object.keys(moduleLabels).some(k=>!kinds.includes(k)&&hiddenInModule(k,path)))?'A pasta superior continua escondida.':'Visibilidade atualizada.');return;
     }
     if(action.startsWith('modulehide:')){
       const t=current(),kind=action.split(':')[1];
@@ -2474,6 +2480,48 @@
   function refreshVideoMini(){if(document.hidden)return;let state={};try{state=asJson(android.backgroundVideoStatus())||{};if(!state.active)state=asJson(android.backgroundMusicStatus())||{}}catch(_){}const key=JSON.stringify(state);if(key===miniSignature)return;miniSignature=key;miniKind=state.kind==='music'?'music':'video';videoMini.setAttribute('aria-label',miniKind==='music'?'Música em segundo plano':'Vídeo em segundo plano');videoMini.classList.toggle('hidden',!state.active);videoMini.innerHTML=state.active?'<button data-bg-video="open" class="bg-video-title">'+icon(miniKind==='music'?'music':'video')+'<span>'+esc(state.title||'Pandora')+'</span></button><button data-bg-video="toggle" aria-label="'+(state.playing?'Pausar':'Reproduzir')+'">'+icon(state.playing?'pause':'play')+'</button><button data-bg-video="stop" aria-label="Encerrar">'+icon('close')+'</button>':''}
   videoMini.addEventListener('click',e=>{const b=e.target.closest('[data-bg-video]');if(!b)return;const action=b.dataset.bgVideo;if(miniKind==='music'){if(action==='open')android.resumeBackgroundMusic();else android.backgroundMusicControl(action)}else if(action==='open')android.resumeBackgroundVideo();else android.backgroundVideoControl(action)});
   setInterval(refreshVideoMini,1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){syncVideoHistory();refreshVideoMini()}});refreshVideoMini();
+  const sectionOptions={
+    Arquivos:[['format','Mostrar extensão nas miniaturas']],
+    Galeria:[['imageOneFingerZoom','Zoom com um dedo'],['imageDismissGesture','Deslizar para fechar']],
+    Biblioteca:[['rtl_cbz','Ler quadrinhos da direita para a esquerda']],
+    Música:[['musicShuffle','Reprodução aleatória'],['musicBackground','Continuar em segundo plano']],
+    Vídeo:[['remember','Retomar posição'],['videoGesturesEnabled','Gestos de reprodução']],
+    Conversor:[['jpeg','Qualidade JPEG',['70','80','90','95','100']]],
+    Compactados:[['compression','Compressão padrão',['Guardar','Rápido','Standard','Melhor']]]
+  };
+  const defaults={jpeg:'95',compression:'Standard'};
+  function savedOption(key){
+    try{return localStorage.getItem('pandora.option.'+key)||defaults[key]}catch(_){return defaults[key]}
+  }
+  function modulePreferences(title){
+    const rows=sectionOptions[title].map(([key,name,items])=>{
+      if(items)return '<label class="delete-check">'+name+'<select data-option="'+key+'">'+items.map(item=>'<option '+(savedOption(key)===item?'selected':'')+'>'+item+'</option>').join('')+'</select></label>';
+      const checked=key==='format'?showFormatBadge:android.moduleFlag(key);
+      return '<label class="delete-check"><input data-option="'+key+'" type="checkbox" '+(checked?'checked':'')+'>'+name+'</label>';
+    });
+    modal(title,rows.join('')+'<button class="action" data-modal-action="close">Concluído</button>');
+  }
+  $('modal').addEventListener('change',event=>{
+    const control=event.target,key=control.dataset.option;
+    if(!key)return;
+    if(key==='format')setFormatBadge(control.checked);
+    else if(key in defaults)localStorage.setItem('pandora.option.'+key,control.value);
+    else android.changeModuleFlag(key,control.checked);
+    render();
+  });
+  const settingsBeforeModules=window.PandoraStorageSettings;
+  window.PandoraStorageSettings=()=>settingsBeforeModules()+settingsGroupStart('modules','settings','Módulos')+Object.keys(sectionOptions).map(title=>'<button class="settings-storage-button" data-options-for="'+title+'">'+iconLabel(labelIcon(title),title)+'</button>').join('')+'</div></details>';
+  const menuBeforeModules=mainMenu;
+  mainMenu=function(){
+    menuBeforeModules();
+    const t=current(),title=t.kind==='folder'?'Arquivos':t.kind==='gallery'?'Galeria':t.title;
+    if(!selectionMode&&sectionOptions[title])$('menu').insertAdjacentHTML('beforeend','<button data-options-for="'+title+'">'+iconLabel('settings','Configurações de '+title)+'</button>');
+  };
+  document.addEventListener('click',event=>{
+    const title=event.target.closest('[data-options-for]')?.dataset.optionsFor;
+    if(title&&sectionOptions[title]){event.stopImmediatePropagation();modulePreferences(title)}
+  },true);
+
   // Module and app indexes are initialized on first entry, not on startup.
   reconcileOperations();
   setInterval(reconcileOperations,1000);

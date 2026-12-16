@@ -100,6 +100,7 @@ class PandoraDocumentActivity:ComponentActivity(){
     private val adjacent=linkedMapOf<Long,Rendered>()
     private var displayedPage=-1L
     private var pageLoading=false
+    private var rightToLeft=false
     private var verticalPages=false
     private lateinit var neighborPage:ImageView
     private var pageDragging=false
@@ -151,7 +152,8 @@ class PandoraDocumentActivity:ComponentActivity(){
         val value=PandoraDocumentSessions.take(intent.getStringExtra("session").orEmpty())
         if(value==null){finish();return}
         session=value;index=value.index
-        backgroundMusic=false // Explicit opt-in for this player session.
+        backgroundMusic=playbackPrefs.getBoolean("musicBackground",false)
+        rightToLeft=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("rtl_"+session.kind,false)
         verticalPages=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("vertical_"+session.kind,false)
         if(bookKind){
             val prefs=getSharedPreferences("pandora.reading",MODE_PRIVATE)
@@ -217,7 +219,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         counter=label("",12f).apply{gravity=Gravity.CENTER};footer.addView(counter,LinearLayout.LayoutParams(0,dp(44),2f))
         next=button("›","Próximo"){move(1)};footer.addWeighted(next)
         action=button("Ir para"){jump()};footer.addWeighted(action)
-        root.addView(footer)
+        if(session.kind!="audio")root.addView(footer)
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root){v,insets->
             val p=insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -340,7 +342,26 @@ class PandoraDocumentActivity:ComponentActivity(){
             }
         }
     }
-    private fun comic(source:File,index:Long,known:List<String>?):Rendered=ZipFile(source).use{zip->
+    private fun comic(source:File,index:Long,known:List<String>?):Rendered{
+        if(source.extension.lowercase() !in setOf("cb7","cbt"))return zipComic(source,index,known)
+        val names=known?:PandoraArchiveFormats.allItems(source)
+            .filter{!it.folder && PandoraDocumentFormats.comicPage(it.path)}
+            .map{it.path}.sortedBy{PandoraDocumentFormats.naturalKey(it)}
+        require(names.size in 1..5000){"Sem páginas compatíveis ou mais de 5000 páginas."}
+        val path=names[index.coerceIn(0,names.lastIndex.toLong()).toInt()]
+        val temp=File.createTempFile("comic-", ".page",cacheDir)
+        try{
+            temp.outputStream().use{PandoraArchiveFormats.read(source,path,it,32L*1024*1024)}
+            val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+            BitmapFactory.decodeFile(temp.path,bounds)
+            require(bounds.outWidth>0&&bounds.outHeight>0){"Imagem inválida."}
+            var sample=1
+            while(bounds.outWidth.toLong()*bounds.outHeight/(sample.toLong()*sample)>pagePixels||max(bounds.outWidth,bounds.outHeight)/sample>2200)sample*=2
+            val image=BitmapFactory.decodeFile(temp.path, BitmapFactory.Options().apply{inSampleSize=sample})?:error("Imagem incompatível.")
+            return Rendered(names.size.toLong(),bitmap=image,names=names)
+        }finally{temp.delete()}
+    }
+    private fun zipComic(source:File,index:Long,known:List<String>?):Rendered=ZipFile(source).use{zip->
         val names=known?:run{
             val list=mutableListOf<String>();val entries=zip.entries();var examined=0
             while(entries.hasMoreElements()){
@@ -442,19 +463,20 @@ class PandoraDocumentActivity:ComponentActivity(){
     private fun animatePage(view:View,value:Float)=if(verticalPages)view.animate().translationY(value)else view.animate().translationX(value)
     private fun dragPage(distance:Float){
         val extent=(if(verticalPages)stage.height else stage.width).toFloat().coerceAtLeast(1f)
-        val delta=if(distance<0)1 else -1
+        val direction=if(distance<0)1 else -1
+        val delta=if(rightToLeft) -direction else direction
         val available=displayedPage+delta in 0 until pages
         val offset=if(available)distance.coerceIn(-extent,extent)else distance*.18f
         pageDragging=true;pageDelta=delta
         translatePage(pageImage,offset)
         val next=if(available)adjacent[displayedPage+delta]?.bitmap else null
         neighborPage.setImageBitmap(next);neighborPage.visibility=if(next==null)View.GONE else View.VISIBLE
-        translatePage(neighborPage,offset+delta*extent)
+        translatePage(neighborPage,offset+direction*extent)
     }
     private fun settlePage(commit:Boolean){
         val target=displayedPage+pageDelta
         val extent=(if(verticalPages)stage.height else stage.width).toFloat()
-        val delta=pageDelta
+        val delta=if(rightToLeft) -pageDelta else pageDelta
         val ready=commit&&adjacent.containsKey(target)
         pageDragging=false;pageSettling=true
         animatePage(neighborPage,if(ready)0f else delta*extent).setDuration(135).start()
@@ -476,7 +498,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                 android.view.MotionEvent.ACTION_MOVE->{
                     val dx=event.rawX-startX;val dy=event.rawY-startY
                     val main=if(verticalPages)dy else dx;val cross=if(verticalPages)dx else dy
-                    if(swipePage&&(pageDragging||(!pageImage.zoomed&&abs(main)>dp(12)&&abs(main)>abs(cross)*1.35f))){
+                    if(!pageImage.oneFingerInProgress&&swipePage&&(pageDragging||(!pageImage.zoomed&&abs(main)>dp(12)&&abs(main)>abs(cross)*1.35f))){
                         if(!pageDragging){val cancel=android.view.MotionEvent.obtain(event);cancel.action=android.view.MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle()}
                         dragPage(main);return true
                     }
@@ -498,11 +520,24 @@ class PandoraDocumentActivity:ComponentActivity(){
         }
         return super.dispatchTouchEvent(event)
     }
+    private fun bookmarks(){
+        val prefs=getSharedPreferences("pandora.reading",MODE_PRIVATE)
+        val key="marks_"+readingKey
+        val saved=prefs.getStringSet(key,emptySet()).orEmpty().mapNotNull{it.toLongOrNull()}.filter{it in 0 until pages}.sorted()
+        val at=displayedPage
+        val options=listOf(if(at in saved)"Remover marcador atual" else "Marcar página ${at+1}")+saved.map{"Página ${it+1}"}
+        AlertDialog.Builder(this).setTitle("Marcadores").setItems(options.toTypedArray()){_,which->
+            if(which==0){
+                val changed=if(at in saved)saved-at else saved+at
+                prefs.edit().putStringSet(key,changed.map{it.toString()}.toSet()).apply()
+            }else{page=saved[which-1];load()}
+        }.show()
+    }
     private fun pageDirection(){
         AlertDialog.Builder(this).setTitle("Direção das páginas")
-            .setSingleChoiceItems(arrayOf("Horizontal — para os lados","Vertical — para cima e para baixo"),if(verticalPages)1 else 0){dialog,which->
-                resetPageMotion();verticalPages=which==1
-                getSharedPreferences("pandora.reading",MODE_PRIVATE).edit().putBoolean("vertical_"+session.kind,verticalPages).apply()
+            .setSingleChoiceItems(arrayOf("Ocidental • esquerda para direita","Vertical","Mangá • direita para esquerda"),if(verticalPages)1 else if(rightToLeft)2 else 0){dialog,which->
+                resetPageMotion();verticalPages=which==1;rightToLeft=which==2
+                getSharedPreferences("pandora.reading",MODE_PRIVATE).edit().putBoolean("vertical_"+session.kind,verticalPages).putBoolean("rtl_"+session.kind,rightToLeft).apply()
                 dialog.dismiss()
             }.setNegativeButton("Cancelar",null).show()
     }
@@ -568,6 +603,7 @@ class PandoraDocumentActivity:ComponentActivity(){
     private fun backgroundAllowed()=session.files.none{PandoraPathPolicy.isInside(cacheDir.canonicalPath,it.canonicalPath)}
     private fun setBackgroundMusic(value:Boolean){
         backgroundMusic=value
+        playbackPrefs.edit().putBoolean("musicBackground",value).apply()
         player?.let{p->if(value&&backgroundAllowed()){if(!PandoraPlaybackService.arm(this,p,"music"))toast("Segundo plano indisponível.")}else PandoraPlaybackService.disarm(this,p)}
     }
     private fun continueMusic(){
@@ -701,7 +737,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("Pandora",currentText));toast("Página copiada.")
             }
         }
-        if(visualPages){actions["Direção das páginas"]={pageDirection()};actions["Guardar imagem"]={savePageImage()};actions["Restaurar zoom"]={resetZoom()}}
+        if(visualPages){actions["Marcadores"]={bookmarks()};actions["Direção das páginas"]={pageDirection()};actions["Guardar imagem"]={savePageImage()};actions["Restaurar zoom"]={resetZoom()}}
         if(session.kind=="pdf"){
             actions["Extrair páginas"]={choosePdfPages(false)}
             actions["Cortar páginas"]={choosePdfPages(true)}
@@ -711,9 +747,9 @@ class PandoraDocumentActivity:ComponentActivity(){
                 val speeds=listOf(.5f,.75f,1f,1.25f,1.5f,2f)
                 AlertDialog.Builder(this).setTitle("Velocidade").setItems(speeds.map{"$it×"}.toTypedArray()){_,i->player?.let{p->p.setPlaybackSpeed(speeds[i]);playbackPrefs.edit().putFloat("musicSpeed",speeds[i]).apply()}}.show()
             }
-            actions["Fila de reprodução"]={audioQueue()}
+            actions["Ir para faixa"]={jump()}
             actions[if(backgroundMusic)"Desativar segundo plano" else "Ativar segundo plano"]={setBackgroundMusic(!backgroundMusic)}
-            actions["Ouvir em segundo plano"]={continueMusic()}
+
         }
         val labels=actions.keys.toList()
         val adapter=object:ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,labels){

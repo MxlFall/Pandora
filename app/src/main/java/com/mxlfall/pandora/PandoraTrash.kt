@@ -51,6 +51,34 @@ internal class PandoraTrash(context: Context) {
         require(expected.absolutePath==File(current.storedPath).absolutePath){"Registro da lixeira inválido."}
         return PandoraTrashPaths.child(expected,parts)
     }
+    fun deleteSelection(files:List<File>, permanent:Boolean, deleteViaSaf:((File)->Boolean)?=null,
+                        provider:(File)->Boolean={deleteViaSaf!=null}):TrashReport {
+        val errors=mutableListOf<String>()
+        var done=0
+        val op=PandoraOperation.current.get()
+        val unique=files.distinctBy{it.canonicalPath}
+        PandoraOperation.total(unique.size)
+        for((index,file) in unique.withIndex()){
+            if(op?.cancelled==true)break
+            try{
+                PandoraOperation.item(file.name,file.length())
+                require(file.exists() && file.parentFile!=null && !Files.isSymbolicLink(file.toPath())){"Origem inválida."}
+                val viaSaf=if(provider(file))requireNotNull(deleteViaSaf) else null
+                if(permanent){
+                    if(viaSaf!=null)check(viaSaf(file)){"O cartão SD recusou a exclusão."}
+                    else PandoraTrashPaths.remove(file)
+                    done++
+                }else{
+                    val result=moveToTrash(listOf(file),viaSaf)
+                    done+=result.succeeded
+                    errors.addAll(result.failures)
+                }
+            }catch(e:Exception){errors.add(file.name+" · "+PandoraStorageErrors.describe(e))}
+            finally{if(op!=null){op.total=unique.size;op.done=index+1}}
+        }
+        if(op?.cancelled==true)errors.add("Cancelado. Os itens já processados foram mantidos no destino.")
+        return TrashReport(done,errors)
+    }
     fun moveToTrash(files: List<File>,deleteViaSaf:((File)->Boolean)?=null): TrashReport {
         var done = 0
         val errors = mutableListOf<String>()

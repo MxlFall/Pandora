@@ -1,5 +1,5 @@
 <resources>
-    <color name="pandora_brand_background">#F3E9D7</color>
+    <color name="pandora_brand_background">#090A0C</color>
     <style name="PandoraLaunchTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@drawable/pandora_launch_background</item>
     </style>

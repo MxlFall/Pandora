@@ -1573,23 +1573,37 @@ class PandoraMediaActivity:ComponentActivity(){
         }.toTypedArray()
         val dialog=AlertDialog.Builder(this).setTitle("Selecionar mídias")
             .setMultiChoiceItems(names,chosen){_,which,checked->chosen[which]=checked}
-            .setNegativeButton("Cancelar",null).setPositiveButton("Mover para lixeira",null).create()
+            .setNegativeButton("Cancelar",null).setPositiveButton("Apagar…",null).create()
         dialog.setOnShowListener{
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
                 val selected=paths.filterIndexed{i,_->chosen[i]}
                 if(selected.isEmpty()){Toast.makeText(this,"Selecione pelo menos um arquivo.",Toast.LENGTH_SHORT).show();return@setOnClickListener}
                 dialog.dismiss()
-                AlertDialog.Builder(this).setTitle("Mover "+selected.size+" arquivo(s) para a lixeira?")
-                    .setMessage("Os arquivos poderão ser restaurados na lixeira do Pandora.")
-                    .setNegativeButton("Cancelar",null).setPositiveButton("Mover"){_,_->trashSelected(selected)}.show()
+                askDeletion(selected)
             }
         }
         dialog.show()
     }
-    private fun trashSelected(selected:List<String>){
+    private fun askDeletion(selected:List<String>){
+        val choice=android.widget.CheckBox(this).apply{text="Mover para a lixeira";isChecked=true}
+        val dialog=AlertDialog.Builder(this).setTitle("Apagar").setMessage("Calculando tamanho…").setView(choice)
+            .setNegativeButton("Cancelar",null).setPositiveButton("Mover"){_,_->trashSelected(selected,!choice.isChecked)}.show()
+        var size="Calculando tamanho…"
+        fun update(){
+            dialog.setMessage("${selected.size} arquivo(s) · 0 pastas · $size"+if(choice.isChecked)"" else "\nExclusão permanente. Não será possível recuperar os arquivos.")
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).text=if(choice.isChecked)"Mover" else "Excluir definitivamente"
+        }
+        choice.setOnCheckedChangeListener{_,_->update()}
+        update()
+        executor.execute{
+            val bytes=runCatching{selected.sumOf{session.bridge.viewerFile(it).length()}}.getOrNull()
+            runOnUiThread{if(!dead&&dialog.isShowing){size=bytes?.let{android.text.format.Formatter.formatFileSize(this,it)}?:"Tamanho indisponível";update()}}
+        }
+    }
+    private fun trashSelected(selected:List<String>, permanent:Boolean){
         if(busy||selected.isEmpty()||selected.any{session.bridge.isArchivePath(it)})return
         val oldPath=paths[index];val oldIndex=index
-        busy=true;++generation;releasePlayer();clearImage();updateNav();setStatus("Movendo para a lixeira…")
+        busy=true;++generation;releasePlayer();clearImage();updateNav();setStatus("Processando seleção…")
         val operation=PandoraOperation("viewer-trash");operation.total=selected.distinct().size
         activeTrashOperation=operation
         val progress=showTrashProgress(operation)
@@ -1601,7 +1615,7 @@ class PandoraMediaActivity:ComponentActivity(){
                 if(operation.cancelled)break
                 val count=operation.done;val total=operation.total
                 PandoraOperation.current.set(operation)
-                val result=try{runCatching{session.bridge.viewerTrash(path)}}finally{PandoraOperation.current.remove();operation.total=total;operation.done=count+1}
+                val result=try{runCatching{session.bridge.viewerTrash(path,permanent)}}finally{PandoraOperation.current.remove();operation.total=total;operation.done=count+1}
                 if(result.getOrNull()?.succeeded==1)removed.add(path)else failures++
             }
             runOnUiThread{
@@ -1609,7 +1623,7 @@ class PandoraMediaActivity:ComponentActivity(){
                 if(dead)return@runOnUiThread
                 paths.removeAll(removed)
                 busy=false
-                Toast.makeText(this,removed.size.toString()+" movido(s)"+(if(failures>0)" · "+failures+" falha(s)"else "")+(if(operation.cancelled)" · Cancelado"else ""),Toast.LENGTH_LONG).show()
+                Toast.makeText(this,removed.size.toString()+" removido(s)"+(if(failures>0)" · "+failures+" falha(s)"else "")+(if(operation.cancelled)" · Cancelado"else ""),Toast.LENGTH_LONG).show()
                 if(paths.isEmpty()){finish();return@runOnUiThread}
                 index=paths.indexOf(oldPath).takeIf{it>=0}?:min(oldIndex,paths.lastIndex)
                 load()
@@ -1624,7 +1638,7 @@ class PandoraMediaActivity:ComponentActivity(){
         val total=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=operation.total.coerceAtLeast(1)}
         val count=label("",12f).apply{setTextColor(fg)}
         panel.addView(name);panel.addView(item);panel.addView(count);panel.addView(total)
-        val dialog=AlertDialog.Builder(this).setTitle("Movendo para a lixeira").setView(panel)
+        val dialog=AlertDialog.Builder(this).setTitle("Apagar").setView(panel)
             .setNegativeButton("Cancelar",null).setPositiveButton("Ocultar",null)
             .setCancelable(false).create()
         val update=object:Runnable{override fun run(){
@@ -1638,7 +1652,7 @@ class PandoraMediaActivity:ComponentActivity(){
         dialog.show()
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener{operation.cancel();it.isEnabled=false}
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
-            dialog.hide();setStatus("Movendo para a lixeira…",true);retry.text="Mostrar progresso"
+            dialog.hide();setStatus("Processando seleção…",true);retry.text="Mostrar progresso"
         }
         ui.post(update)
         return dialog
@@ -1662,11 +1676,7 @@ class PandoraMediaActivity:ComponentActivity(){
         if(inTrash())return
         val f=file?:return
         if(busy)return
-        AlertDialog.Builder(this).setTitle("Mover para a lixeira?")
-            .setMessage(f.name+"\n\nO arquivo poderá ser restaurado na lixeira do Pandora.")
-            .setNegativeButton("Cancelar",null).setPositiveButton("Mover"){_,_->
-                trashSelected(listOf(paths[index]))
-            }.show()
+        askDeletion(listOf(paths[index]))
     }
     private val infoFields=listOf("format" to "Formato","size" to "Tamanho","resolution" to "Resolução","duration" to "Duração","modified" to "Modificação","path" to "Caminho")
     private fun infoKeys()=playbackPrefs.getStringSet("detailFields",infoFields.map{it.first}.toSet()).orEmpty().toSet()
@@ -1816,7 +1826,7 @@ class PandoraMediaActivity:ComponentActivity(){
             check(imageGestures,"Zoom com um dedo",imageOneFingerZoom){imageOneFingerZoom=it;image.oneFingerEnabled=it;playbackPrefs.edit().putBoolean("imageOneFingerZoom",it).apply()}
             check(imageGestures,"Rotação com dois dedos",imageRotationGesture){imageRotationGesture=it;image.rotationEnabled=it;playbackPrefs.edit().putBoolean("imageRotationGesture",it).apply()}
             check(imageGestures,"Brilho na lateral esquerda",imageBrightnessGesture){imageBrightnessGesture=it;playbackPrefs.edit().putBoolean("imageBrightnessGesture",it).apply()}
-            check(imageGestures,"Deslizar para baixo para fechar",imageDismissGesture){imageDismissGesture=it;playbackPrefs.edit().putBoolean("imageDismissGesture",it).apply()}
+            check(imageGestures,"Deslizar para cima ou para baixo para fechar",imageDismissGesture){imageDismissGesture=it;playbackPrefs.edit().putBoolean("imageDismissGesture",it).apply()}
             val zoom=group(improvements,"Zoom")
             item(zoom,"Zoom 1:1 (pixels da imagem)",R.drawable.mv_image){image.zoomOneToOne()}
             item(zoom,"Ajustar à tela",R.drawable.mv_image){image.resetZoom()}
@@ -1944,8 +1954,8 @@ class PandoraMediaActivity:ComponentActivity(){
                     val x=e.rawX-startX;val y=e.rawY-startY
                     val threshold=max(dp(12).toFloat(),android.view.ViewConfiguration.get(this).scaledTouchSlop.toFloat())
                     if(!isVideo&&imageDismissDrag){
-                        image.translationY=y.coerceAtLeast(0f)
-                        image.alpha=(1f-y.coerceAtLeast(0f)/stage.height.coerceAtLeast(1)*.75f).coerceIn(.25f,1f)
+                        image.translationY=y
+                        image.alpha=(1f-abs(y)/stage.height.coerceAtLeast(1)*.75f).coerceIn(.25f,1f)
                         return true
                     }
                     if(!isVideo&&swipe&&!gestureConsumed&&!pageDragging&&!verticalGesture&&abs(y)>threshold&&abs(y)>abs(x)*1.5f){
@@ -1953,7 +1963,7 @@ class PandoraMediaActivity:ComponentActivity(){
                         if(edge&&imageBrightnessGesture){
                             val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle()
                             gestureConsumed=true;beginVertical(startRelativeX);verticalBrightness=true
-                        }else if(!edge&&y>0&&imageDismissGesture){
+                        }else if(!edge&&!image.zoomed&&imageDismissGesture){
                             val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle()
                             gestureConsumed=true;imageDismissDrag=true
                             image.translationY=y
@@ -2004,7 +2014,7 @@ class PandoraMediaActivity:ComponentActivity(){
                 }
                 MotionEvent.ACTION_UP->{
                     if(!isVideo&&imageDismissDrag){
-                        val close=e.rawY-startY>max(dp(90).toFloat(),stage.height*.20f)
+                        val close=!image.zoomed&&abs(e.rawY-startY)>max(dp(90).toFloat(),stage.height*.20f)
                         cancelMediaGesture()
                         if(close)finish()
                         return true

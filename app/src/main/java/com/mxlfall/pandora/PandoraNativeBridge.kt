@@ -454,13 +454,13 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         host.mediaViewerAction = JSONObject().put("action", command).put("path", JSONArray(path)).toString()
     }
 
-    internal fun viewerTrash(path: String): TrashReport {
+    internal fun viewerTrash(path: String, permanent:Boolean=false): TrashReport {
         require(!isTrashPath(path)){"Use as operações da lixeira."}
         require(!isArchivePath(path)){"Extraia o arquivo antes de modificá-lo."}
         val source=viewerFile(path)
         val report=pathLocks.withPaths(listOf(source.canonicalPath)){
             val viaSaf=saf.useSaf(source.parentFile?:error("Origem inválida."))
-            trash.moveToTrash(listOf(source),if(viaSaf){file:File->saf.delete(file)}else null)
+            trash.deleteSelection(listOf(source),permanent,if(viaSaf){file:File->saf.delete(file)}else null)
         }
         if (report.succeeded > 0) (activity as? PandoraWebActivity)?.mediaViewerChanged = true
         return report
@@ -473,6 +473,21 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         activity.runOnUiThread{(activity as? PandoraWebActivity)?.applyAppearance()}
     }
 
+    private val flagDefaults=mapOf("imageOneFingerZoom" to true,"imageDismissGesture" to true,
+        "musicShuffle" to false,"musicBackground" to false,"videoGesturesEnabled" to true,
+        "remember" to true,"rtl_cbz" to false)
+    private fun flagStore(key:String)=activity.getSharedPreferences(
+        if(key=="rtl_cbz")"pandora.reading" else "pandora.playback.v2",0)
+    @JavascriptInterface fun moduleFlag(key:String):Boolean{
+        val default=flagDefaults[key]?:return false
+        return flagStore(key).getBoolean(key,default)
+    }
+    @JavascriptInterface fun changeModuleFlag(key:String,value:Boolean){
+        if(key !in flagDefaults)return
+        flagStore(key).edit().putBoolean(key,value).apply{
+            if(key=="rtl_cbz"&&value)putBoolean("vertical_cbz",false)
+        }.apply()
+    }
     @JavascriptInterface fun systemTheme():String=PandoraPalettes.systemKey(activity)
     @JavascriptInterface fun setUiTextScale(value:String){if(value in setOf("tiny","small","normal","large","larger"))activity.getSharedPreferences("pandora.appearance",0).edit().putString("textScale",value).apply()}
 
@@ -645,6 +660,19 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
         }
         return path
+    }
+
+    private fun deleteSources(request: JSONObject):List<File>{
+        if(!request.has("paths"))return selected(request)
+        val paths=request.getJSONArray("paths")
+        require(paths.length() in 1..10000)
+        return List(paths.length()){ i ->
+            val parts=paths.getJSONArray(i)
+            require(parts.length()>=2)
+            val file=resolve(parts)
+            require(file.isFile && !java.nio.file.Files.isSymbolicLink(file.toPath())){"Arquivo indisponível."}
+            file
+        }.distinctBy { it.canonicalPath }
     }
 
     private fun selected(request: JSONObject): List<File> {
@@ -1080,7 +1108,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val source=resolve(request.getJSONArray("path"))
                 listOf(source.canonicalPath,File(moduleFolder("Compactados"),source.nameWithoutExtension).canonicalPath)
             }
-            "trash"->names()
+            "trash"->deleteSources(request).map{it.canonicalPath}
             "restore","erase"->trashPaths(listOf(request.getString("id")))
             "restoreBatch","trashEraseBatch"->{
                 val items=request.getJSONArray("paths");require(items.length() in 1..5000){"Seleção inválida."}
@@ -1205,7 +1233,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 for(file in inputs){
                     if(PandoraOperation.current.get()?.cancelled==true)break
                     try{
-                        val target=PandoraModuleConversion.convert(file,output,kind,cap){viewerRpg(it)}
+                        val target=PandoraModuleConversion.convert(file,output,kind,cap,request.optInt("jpegQuality",95).coerceIn(1,100)){viewerRpg(it)}
                         outputs.add(target.name)
                     }catch(e:Exception){errors.add(file.name+": "+PandoraStorageErrors.describe(e))}
                     catch(_:OutOfMemoryError){errors.add(file.name+": Memória insuficiente para converter.");break}
@@ -1686,13 +1714,13 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 (if(saf.useSaf(folder))saf.zipExtract(inputs,folder,separate)else PandoraZipOperations.extract(inputs,folder,separate)).toString()
             }
             "trash" -> {
-                val sources=selected(request)
-                val folder=resolve(request.getJSONArray("folder"))
-                val viaSaf=saf.useSaf(folder)
-                val report=trash.moveToTrash(sources,if(viaSaf){file:File->saf.delete(file)}else null)
+                val sources=deleteSources(request)
+                val permanent=request.opt("confirmPermanent")==true
+                val providers=sources.map{requireNotNull(it.parentFile)}.distinct().associateWith{saf.useSaf(it)}
+                val report=trash.deleteSelection(sources,permanent,provider={f->providers[f.parentFile]==true},deleteViaSaf={saf.delete(it)})
                 JSONObject().put("ok", report.failures.isEmpty())
                     .put("completed", report.succeeded)
-                    .put("message", report.summary("movido(s) para a lixeira")).put("errors",JSONArray(report.failures)).toString()
+                    .put("message", report.summary(if(permanent)"excluído(s) definitivamente" else "movido(s) para a lixeira")).put("errors",JSONArray(report.failures)).toString()
             }
             "restoreBatch","trashEraseBatch" -> {
                 val paths=request.getJSONArray("paths");require(paths.length() in 1..5000){"Seleção inválida."}

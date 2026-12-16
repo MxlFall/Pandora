@@ -40,7 +40,7 @@ internal object PandoraArchiveFormats {
     fun special(file:File)=!file.extension.equals("zip",true)||encrypted(file)
     fun revision(file:File)=PandoraArchiveEncoding.revision(file)+if(encrypted(file))":"+unlocked(file) else ""
     private fun supported(file:File){
-        require(file.isFile&&file.canRead()&&file.extension.lowercase() in setOf("zip","rar","tar","gz","tgz","7z","bz2","tbz2","xz","txz")){"Compactado indisponível."}
+        require(file.isFile&&file.canRead()&&file.extension.lowercase() in setOf("cb7","cbt","zip","rar","tar","gz","tgz","7z","bz2","tbz2","xz","txz")){"Compactado indisponível."}
     }
     @Synchronized private fun password(file:File)=passwords[key(file)]?.chars?.copyOf()
     @Synchronized fun unlocked(file:File)=passwords.containsKey(key(file))
@@ -106,7 +106,7 @@ internal object PandoraArchiveFormats {
             require(declared<=MAX_TOTAL){"Compactado ultrapassa limite de expansão."}
             visitor(entry,writer)
         }
-        val lower=file.name.lowercase()
+        val lower=when(file.extension.lowercase()){ "cb7" -> "comic.7z"; "cbt" -> "comic.tar"; else -> file.name.lowercase() }
         when{
             lower.endsWith(".zip")->{
                 val secret=password(file)
