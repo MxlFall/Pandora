@@ -2,6 +2,9 @@ package com.mxlfall.pandora
 
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.file.Files
@@ -87,7 +90,11 @@ internal object PandoraLyrics {
 
     private fun readBounded(file: File): String {
         require(file.length() in 1L..MAX_BYTES.toLong()) { "Arquivo LRC vazio ou muito grande." }
-        val bytes = file.inputStream().use { input ->
+        return file.inputStream().use(::readText)
+    }
+
+    fun readText(input: InputStream): String {
+        val bytes = run {
             val out = ByteArrayOutputStream()
             val buffer = ByteArray(8192)
             while (true) {
@@ -108,21 +115,68 @@ internal object PandoraLyrics {
             .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
     }
 
-    fun sidecar(audio: File): Document? {
+    private fun sidecarText(audio: File): String? {
         val folder = audio.parentFile ?: return null
         val file = listOf("lrc", "LRC").asSequence()
             .map { File(folder, audio.nameWithoutExtension + "." + it) }
             .firstOrNull { it.isFile && it.canRead() && !Files.isSymbolicLink(it.toPath()) }
             ?: return null
-        return parse(readBounded(file))
+        return readBounded(file)
     }
 
-    fun load(audio: File): Document? {
-        sidecar(audio)?.let { return it }
-        if (audio.extension.equals("mp3", true)) {
-            val embedded = runCatching { PandoraMusicTags.editableFields(audio)["lyrics"] }.getOrNull()
-            if (embedded != null) return plain(embedded)
+    fun sidecar(audio: File): Document? = sidecarText(audio)?.let(::parse)
+
+    private fun importedFile(directory:File,audio:File):File {
+        val key=MessageDigest.getInstance("SHA-256").digest(audio.canonicalPath.toByteArray(Charsets.UTF_8))
+            .joinToString(""){ "%02x".format(Locale.ROOT,it.toInt() and 255) }
+        return File(directory,key+".lrc")
+    }
+
+    fun hasImported(directory:File,audio:File)=importedFile(directory,audio).isFile
+
+    /** Validate before replacing the private copy. The audio and external LRC remain untouched. */
+    fun import(directory:File,audio:File,input:InputStream) {
+        val text=readText(input).removePrefix("\uFEFF")
+        require(parse(text)!=null){"Letra vazia ou inválida."}
+        val bytes=text.toByteArray(Charsets.UTF_8)
+        require(bytes.size in 1..MAX_BYTES){"Letra muito grande."}
+        require(directory.isDirectory||directory.mkdirs()){"Pasta de letras indisponível."}
+        val target=importedFile(directory,audio)
+        val temporary=File.createTempFile(".lyrics-", ".tmp",directory)
+        try {
+            temporary.outputStream().use{it.write(bytes);it.fd.sync()}
+            Files.move(temporary.toPath(),target.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING)
+        }finally{temporary.delete()}
+    }
+
+    fun removeImported(directory:File,audio:File) {
+        val target=importedFile(directory,audio)
+        require(!target.exists()||target.delete()){"Não foi possível remover a letra importada."}
+    }
+
+    private fun localText(audio:File,directory:File?):String? {
+        if(directory!=null){
+            val imported=importedFile(directory,audio)
+            if(imported.isFile)return readBounded(imported)
         }
-        return null
+        return sidecarText(audio)
+    }
+
+    private fun embeddedText(audio:File):String? =
+        if(audio.extension.equals("mp3",true))runCatching{PandoraMusicTags.editableFields(audio)["lyrics"]}.getOrNull()else null
+
+    fun load(audio: File,directory:File?=null): Document? {
+        localText(audio,directory)?.let{parse(it)?.let{return it}}
+        return embeddedText(audio)?.let(::plain)
+    }
+
+    /** Preserve local timestamps, metadata and offset. Embedded plain lyrics export as untimed LRC. */
+    fun export(audio:File,directory:File):ByteArray {
+        val raw=localText(audio,directory)
+        val text=raw?.takeIf{parse(it)!=null}?:embeddedText(audio)?.takeIf{plain(it)!=null}
+            ?:error("Nenhuma letra disponível.")
+        return text.removePrefix("\uFEFF").toByteArray(Charsets.UTF_8).also{
+            require(it.size in 1..MAX_BYTES){"Letra muito grande para exportar."}
+        }
     }
 }

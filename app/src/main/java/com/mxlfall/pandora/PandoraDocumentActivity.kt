@@ -80,6 +80,46 @@ class PandoraDocumentActivity:ComponentActivity(){
     private var lyricsDocument:PandoraLyrics.Document?=null
     private var lyricsActive=-2
     private var lyricsHighlight:android.text.style.ForegroundColorSpan?=null
+    private val lyricsDirectory by lazy{File(filesDir,"music-lyrics")}
+    private var lyricsPickerActive=false
+    private var lyricsImportSource:File?=null
+    private var lyricsExportBytes:ByteArray?=null
+    private var lyricsTransferBusy=false
+    private val importLyricsPicker=registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()){uri->
+        lyricsPickerActive=false
+        val source=lyricsImportSource;lyricsImportSource=null
+        if(uri!=null&&source!=null&&!dead){
+            lyricsTransferBusy=true
+            worker.execute{
+                val result=runCatching{
+                    (contentResolver.openInputStream(uri)?:error("Arquivo indisponível.")).use{PandoraLyrics.import(lyricsDirectory,source,it)}
+                }
+                ui.post{
+                    lyricsTransferBusy=false
+                    if(dead)return@post
+                    result.onSuccess{toast("Letra importada.");if(file==source&&lyricsVisible)loadLyrics()}
+                        .onFailure{toast(it.message?:"Não foi possível importar a letra.")}
+                }
+            }
+        }
+    }
+    private val exportLyricsPicker=registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain")){uri->
+        lyricsPickerActive=false
+        val bytes=lyricsExportBytes;lyricsExportBytes=null
+        if(uri!=null&&bytes!=null&&!dead){
+            lyricsTransferBusy=true
+            worker.execute{
+                val result=runCatching{
+                    (contentResolver.openOutputStream(uri,"wt")?:error("Destino indisponível.")).use{it.write(bytes)}
+                }
+                ui.post{
+                    lyricsTransferBusy=false
+                    if(!dead)result.onSuccess{toast("Letra exportada.")}
+                        .onFailure{toast("Não foi possível exportar. Confira o destino.")}
+                }
+            }
+        }
+    }
     private lateinit var shuffle:ImageButton
     private lateinit var repeat:ImageButton
     private var player:ExoPlayer?=null
@@ -712,6 +752,51 @@ class PandoraDocumentActivity:ComponentActivity(){
                     }.show()
             }.setNegativeButton("Voltar",null).show()
     }
+    private fun lyricsTransferMenu(){
+        if(lyricsTransferBusy||lyricsPickerActive){toast("Aguarde a operação de letras.");return}
+        val source=file
+        val actions=linkedMapOf<String,()->Unit>(
+            "Importar LRC" to {
+                lyricsImportSource=source;lyricsPickerActive=true
+                try{importLyricsPicker.launch(arrayOf("*/*"))}
+                catch(e:Exception){lyricsPickerActive=false;lyricsImportSource=null;toast("Seletor de arquivos indisponível.")}
+            },
+            "Exportar LRC" to {
+                lyricsTransferBusy=true
+                worker.execute{
+                    val result=runCatching{PandoraLyrics.export(source,lyricsDirectory)}
+                    ui.post{
+                        lyricsTransferBusy=false
+                        if(dead)return@post
+                        result.onSuccess{bytes->
+                            lyricsExportBytes=bytes;lyricsPickerActive=true
+                            try{exportLyricsPicker.launch(source.nameWithoutExtension.take(120)+".lrc")}
+                            catch(e:Exception){lyricsPickerActive=false;lyricsExportBytes=null;toast("Seletor de arquivos indisponível.")}
+                        }.onFailure{toast(it.message?:"Letra indisponível.")}
+                    }
+                }
+            }
+        )
+        if(PandoraLyrics.hasImported(lyricsDirectory,source))actions["Remover letra importada"]={
+            AlertDialog.Builder(this).setTitle("Remover letra importada?")
+                .setMessage("A música e os arquivos LRC externos serão mantidos.")
+                .setNegativeButton("Cancelar",null).setPositiveButton("Remover"){_,_->
+                    lyricsTransferBusy=true
+                    worker.execute{
+                        val result=runCatching{PandoraLyrics.removeImported(lyricsDirectory,source)}
+                        ui.post{
+                            lyricsTransferBusy=false
+                            if(dead)return@post
+                            result.onSuccess{toast("Letra removida.");if(file==source&&lyricsVisible)loadLyrics()}
+                                .onFailure{toast(it.message?:"Falha ao remover a letra.")}
+                        }
+                    }
+                }.show()
+        }
+        AlertDialog.Builder(this).setTitle("Letras").setItems(actions.keys.toTypedArray()){_,i->actions.values.elementAt(i).invoke()}
+            .setNegativeButton("Voltar",null).show()
+    }
+
     private fun toggleLyrics(){
         lyricsVisible=!lyricsVisible
         lyricsToggle.text=if(lyricsVisible)"Capa" else "Letras"
@@ -728,7 +813,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         lyricsDocument=null;lyricsHighlight=null;lyricsActive=-2
         lyricsText.text="Lendo letras…";lyricsScroll.scrollTo(0,0)
         worker.execute{
-            val result=runCatching{PandoraLyrics.load(source)}
+            val result=runCatching{PandoraLyrics.load(source,lyricsDirectory)}
             ui.post{
                 if(dead||!lyricsVisible||request!=lyricsRequest||file!=source)return@post
                 result.onSuccess{doc->
@@ -972,6 +1057,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         }
         if(session.kind=="audio"){
             actions[if(lyricsVisible)"Exibir capa"else "Exibir letras"]={toggleLyrics()}
+            actions["Importar e exportar letras"]={lyricsTransferMenu()}
             actions["Saída de áudio"]={chooseOutput()}
             actions["Equalizador"]={equalizer()}
             actions["Velocidade"]={
@@ -1011,6 +1097,14 @@ class PandoraDocumentActivity:ComponentActivity(){
         AlertDialog.Builder(this).setTitle("Opções").setAdapter(adapter){_,i->actions.values.elementAt(i).invoke()}.setNegativeButton("Voltar",null).show()
     }
     private fun toast(value:String)=Toast.makeText(this,value,Toast.LENGTH_SHORT).show()
-    override fun onStop(){saveReading();if(::session.isInitialized&&session.kind=="audio"&&handoffMusic()){if(!isFinishing)finish()}else player?.pause();super.onStop()}
+    override fun onStop(){
+        saveReading()
+        // A system document picker temporarily covers this Activity. Do not hand
+        // off and finish the player while awaiting the selected URI.
+        if(!lyricsPickerActive){
+            if(::session.isInitialized&&session.kind=="audio"&&handoffMusic()){if(!isFinishing)finish()}else player?.pause()
+        }
+        super.onStop()
+    }
     override fun onDestroy(){dead=true;++generation;ui.removeCallbacksAndMessages(null);worker.shutdownNow();player?.let{p->audioListener?.let{p.removeListener(it)};PandoraPlaybackService.disarm(this,p);PandoraAudioEffects.release(p);p.release()};audioListener=null;player=null;if(::pageImage.isInitialized){pageImage.animate().cancel();pageImage.setImageDrawable(null);pageImage.closeRegions()};if(::neighborPage.isInitialized){neighborPage.animate().cancel();neighborPage.setImageDrawable(null)};adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear();bitmap?.recycle();super.onDestroy()}
 }

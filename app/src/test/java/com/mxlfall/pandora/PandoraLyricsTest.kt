@@ -57,4 +57,34 @@ class PandoraLyricsTest {
         File(temp.root,saved.nameWithoutExtension+".lrc").writeText("[00:01]Sincronizada")
         assertEquals("Sincronizada",PandoraLyrics.load(saved)!!.text)
     }
+
+    @Test fun importsAndExportsWithoutOverwritingExternalFiles(){
+        val audio=temp.newFile("sample.mp3").apply{writeBytes(byteArrayOf(1,2,3))}
+        val sidecar=File(temp.root,"sample.lrc").apply{writeText("[00:01]Original")}
+        val directory=temp.newFolder("private")
+        val imported="[ti:Minha música]\n[offset:100]\n[00:02.25]Importada 😀"
+        PandoraLyrics.import(directory,audio,imported.byteInputStream())
+        assertTrue(PandoraLyrics.hasImported(directory,audio))
+        assertEquals("Importada 😀",PandoraLyrics.load(audio,directory)!!.text)
+        assertEquals(2350L,PandoraLyrics.load(audio,directory)!!.cues.single().timeMs)
+        assertEquals(imported,PandoraLyrics.export(audio,directory).toString(Charsets.UTF_8))
+        assertThrows(IllegalArgumentException::class.java){
+            PandoraLyrics.import(directory,audio,"[ti:Empty]".byteInputStream())
+        }
+        assertEquals(imported,PandoraLyrics.export(audio,directory).toString(Charsets.UTF_8))
+        PandoraLyrics.removeImported(directory,audio)
+        assertFalse(PandoraLyrics.hasImported(directory,audio))
+        assertEquals("Original",PandoraLyrics.load(audio,directory)!!.text)
+        assertEquals("[00:01]Original",sidecar.readText())
+        assertArrayEquals(byteArrayOf(1,2,3),audio.readBytes())
+    }
+
+    @Test fun rejectsOversizedImportedFileBeforeSaving(){
+        val audio=temp.newFile("large.mp3")
+        val directory=temp.newFolder("private")
+        assertThrows(IllegalArgumentException::class.java){
+            PandoraLyrics.import(directory,audio,ByteArray(262145){65}.inputStream())
+        }
+        assertFalse(PandoraLyrics.hasImported(directory,audio))
+    }
 }
