@@ -1138,7 +1138,15 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             "moduleAppBackup"->listOf(moduleFolder("Backup de Aplicativos").canonicalPath)
             "packageInstall"->listOf(resolve(request.getJSONArray("path")).canonicalPath)
-            "musicTags"->listOf(folder("path").canonicalPath,moduleFolder("Músicas Editadas").canonicalPath)
+            "musicTags"->{
+                val items=request.optJSONArray("items")
+                val sources=if(items==null)listOf(folder("path").canonicalPath)else{
+                    require(items.length() in 1..100){"Selecione até 100 faixas."}
+                    (0 until items.length()).map{resolve(items.getJSONObject(it).getJSONArray("path")).canonicalPath}
+                        .also{require(it.distinct().size==it.size){"Seleção duplicada."}}
+                }
+                sources+moduleFolder("Músicas Editadas").canonicalPath
+            }
             "moduleImageEdit"->conversionInputs(request).map{it.canonicalPath}+moduleFolder("Imagens Editadas").canonicalPath
             "moduleConvert"->conversionInputs(request).map{it.canonicalPath}+moduleFolder("Cópia de Conversão").canonicalPath
             "moduleExtract"->{
@@ -1252,9 +1260,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 JSONObject().put("ok",true).put("items",result).toString()
             }
             "musicTags"->{
-                val source=resolve(request.getJSONArray("path"))
-                require(source.extension.equals("mp3",true) && source.isFile && source.canRead()){"MP3 indisponível."}
-                require(source.lastModified()==request.getLong("modified") && source.length()==request.getLong("size")){"A faixa foi alterada. Atualize a lista."}
+                val items=request.optJSONArray("items")
                 val fields=request.getJSONObject("fields")
                 val edits=fields.keys().asSequence().associateWith{fields.getString(it)}
                 val cover=if(request.has("cover")){
@@ -1268,12 +1274,48 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                         }
                     }
                 }else null
-                PandoraOperation.total(1);PandoraOperation.item(source.name,source.length())
-                val target=PandoraMusicTags.copy(source,prepareModuleFolder("Músicas Editadas"),edits,cover)
-                PandoraOperation.next()
-                runCatching{android.media.MediaScannerConnection.scanFile(activity,arrayOf(target.path),null,null)}
-                JSONObject().put("ok",true).put("path",relativeStoragePath(target))
-                    .put("message","Cópia salva em Documents/Pandora/Músicas Editadas/"+target.name).toString()
+                fun checkedSource(item:JSONObject):File{
+                    val source=resolve(item.getJSONArray("path"))
+                    require(source.extension.equals("mp3",true)&&source.isFile&&source.canRead()){"MP3 indisponível."}
+                    require(source.lastModified()==item.getLong("modified")&&source.length()==item.getLong("size")){"A faixa foi alterada. Atualize a lista."}
+                    return source
+                }
+                if(items==null){
+                    val source=checkedSource(request)
+                    PandoraOperation.total(1);PandoraOperation.item(source.name,source.length())
+                    val target=PandoraMusicTags.copy(source,prepareModuleFolder("Músicas Editadas"),edits,cover)
+                    PandoraOperation.next()
+                    runCatching{android.media.MediaScannerConnection.scanFile(activity,arrayOf(target.path),null,null)}
+                    JSONObject().put("ok",true).put("path",relativeStoragePath(target))
+                        .put("message","Cópia salva em Documents/Pandora/Músicas Editadas/"+target.name).toString()
+                }else{
+                    require(items.length() in 1..100){"Selecione até 100 faixas."}
+                    val first=if(request.has("firstTrack"))request.getInt("firstTrack")else null
+                    require(PandoraMusicTags.batchFields(edits,first,0).isNotEmpty()||cover!=null){"Nenhuma alteração selecionada."}
+                    val output=prepareModuleFolder("Músicas Editadas")
+                    val outputs=mutableListOf<String>();val errors=mutableListOf<String>()
+                    PandoraOperation.total(items.length())
+                    for(i in 0 until items.length()){
+                        if(PandoraOperation.current.get()?.cancelled==true||Thread.currentThread().isInterrupted)break
+                        val item=items.getJSONObject(i)
+                        var name="Faixa "+(i+1)
+                        try{
+                            val source=checkedSource(item);name=source.name
+                            PandoraOperation.item(name,source.length())
+                            val target=PandoraMusicTags.copy(source,output,PandoraMusicTags.batchFields(edits,first,i),cover)
+                            outputs.add(target.name)
+                            runCatching{android.media.MediaScannerConnection.scanFile(activity,arrayOf(target.path),null,null)}
+                        }catch(e:OperationCancelled){break}
+                        catch(e:Exception){errors.add(name+": "+PandoraStorageErrors.describe(e))}
+                        catch(_:OutOfMemoryError){errors.add(name+": Memória insuficiente.");break}
+                        finally{PandoraOperation.next()}
+                    }
+                    if(outputs.size<items.length()&&errors.isEmpty())errors.add("Operação incompleta; cópias concluídas mantidas.")
+                    if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; cópias concluídas mantidas.")
+                    JSONObject().put("ok",errors.isEmpty()&&outputs.size==items.length()).put("completed",outputs.size)
+                        .put("outputs",JSONArray(outputs)).put("errors",JSONArray(errors))
+                        .put("message",outputs.size.toString()+"/"+items.length()+" salvo(s) · Documents/Pandora/Músicas Editadas").toString()
+                }
             }
             "moduleImageEdit"->{
                 val inputs=conversionInputs(request)

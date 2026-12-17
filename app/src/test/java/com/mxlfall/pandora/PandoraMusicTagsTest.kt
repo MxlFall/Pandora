@@ -64,4 +64,21 @@ class PandoraMusicTagsTest {
         assertTrue(runCatching{PandoraMusicTags.copy(source,temp.root,mapOf("lyrics" to "x".repeat(32769)),null)}.isFailure)
         assertEquals(2,temp.root.listFiles()!!.size)
     }
+
+    @Test fun batchPreservesUnselectedFieldsAndStableTrackNumbers(){
+        val first=temp.newFile("one.mp3").apply{writeBytes(payload)}
+        val second=temp.newFile("two.mp3").apply{writeBytes(payload)}
+        val a=PandoraMusicTags.copy(first,temp.root,mapOf("title" to "Um","artist" to "Anterior"),null)
+        val b=PandoraMusicTags.copy(second,temp.root,mapOf("title" to "Dois","artist" to "Anterior"),null)
+        val common=mapOf("album" to "Coleção","artist" to "")
+        val resultA=PandoraMusicTags.copy(a,temp.root,PandoraMusicTags.batchFields(common,7,0),null)
+        val resultB=PandoraMusicTags.copy(b,temp.root,PandoraMusicTags.batchFields(common,7,2),null)
+        assertEquals(mapOf("title" to "Um","album" to "Coleção","track" to "7"),PandoraMusicTags.editableFields(resultA))
+        assertEquals(mapOf("title" to "Dois","album" to "Coleção","track" to "9"),PandoraMusicTags.editableFields(resultB))
+        assertEquals("Anterior",PandoraMusicTags.editableFields(a)["artist"])
+        assertArrayEquals(payload,first.readBytes())
+        assertArrayEquals(payload,second.readBytes())
+        assertThrows(IllegalArgumentException::class.java){PandoraMusicTags.batchFields(mapOf("title" to "X"),null,0)}
+        assertThrows(IllegalArgumentException::class.java){PandoraMusicTags.batchFields(emptyMap(),0,0)}
+    }
 }

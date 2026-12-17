@@ -2311,7 +2311,7 @@
     if(grouping)html+='<button class="module-back" data-module-back>'+iconLabel('back','Voltar aos grupos')+'</button>';
     html+='<div class="module-summary">'+rows.length+' arquivo(s)'+(moduleState==='loading'?' · Atualizando…':'')+'</div>';
     if(!rows.length)return html+'<p class="empty-message">'+(moduleState==='loading'?'Buscando arquivos desta categoria…':'Nenhum arquivo encontrado nesta categoria.')+'</p></div>';
-    if(t.title==='Música')html+='<div class="music-actions"><button class="module-primary" data-module-random>'+iconLabel('shuffle','Aleatório')+'</button><button class="module-primary" data-module-play>'+iconLabel('play','Reproduzir')+'</button></div>';
+    if(t.title==='Música')html+='<div class="music-actions"><button class="module-primary" data-module-random>'+iconLabel('shuffle','Aleatório')+'</button><button class="module-primary" data-module-play>'+iconLabel('play','Reproduzir')+'</button>'+(rows.some(r=>r.ext==='mp3')?'<button class="module-primary" data-music-tags-batch>'+iconLabel('edit','Editar tags em lote')+'</button>':'')+'</div>';
     else if(isMediaModule(t)&&mode==='Playlists')html+='<button class="module-primary" data-module-play>'+iconLabel('play','Reproduzir fila')+'</button>';
     if(t.title==='Conversor'&&t.conversion)html+='<button class="module-primary" data-convert-batch>'+iconLabel('check','Converter em lote')+'</button><button class="module-back" data-convert-output>'+iconLabel('folder','Abrir pasta de resultados')+'</button>';
     const visible=rows.slice(0,t.moduleLimit||80);
@@ -2352,12 +2352,59 @@
     const body=$('modalBody');body.querySelector('[data-convert-all]').addEventListener('change',e=>body.querySelectorAll('[data-convert-index]').forEach(x=>x.checked=e.target.checked));
     body.querySelector('[data-convert-start]').addEventListener('click',()=>{const paths=[...body.querySelectorAll('[data-convert-index]:checked')].map(x=>rows[Number(x.dataset.convertIndex)].path);if(!paths.length){toast('Selecione os arquivos.');return}if(perform('moduleConvert',{paths,conversion:c.id},r=>{toast(r.message);render()}))closeModal()});
   }
+  function musicTagsBatch(t){
+    const available=moduleVisible(t).filter(r=>r.kind==='audio'&&r.ext==='mp3'&&(moduleMode(t)!=='Pastas'||r.folder.join('/')===t.moduleGroup));
+    const rows=available.slice(0,100);
+    if(!rows.length){toast('Nenhum MP3 nesta lista.');return}
+    modal('Editar tags em lote','<p class="note">Selecione até 100 MP3 na ordem da lista atual.'+
+      (available.length>rows.length?' Use a pesquisa ou abra um álbum para reduzir a lista.':'')+'</p>'+
+      '<label class="delete-check"><input type="checkbox" data-tags-all>Marcar todos</label><div class="archive-conflict-list">'+
+      rows.map((r,i)=>'<label class="extension-choice"><input type="checkbox" data-tags-index="'+i+'"><span>'+esc(r.name)+'<small> · '+esc(r.folder.join('/'))+'</small></span></label>').join('')+
+      '</div><p class="note">Somente os campos marcados serão alterados. Campo marcado e vazio remove a tag.</p>'+
+      '<div class="music-tag-form">'+['artist','album','albumArtist','genre','year','disc','composer','copyright','comment'].map(key=>
+        '<div><label class="delete-check"><input type="checkbox" data-tags-enable="'+key+'">'+esc(tagFields[key])+'</label>'+
+        (key==='comment'?'<textarea rows="2" maxlength="2048" data-tags-value="'+key+'" disabled></textarea>':'<input maxlength="512" data-tags-value="'+key+'" disabled>')+'</div>').join('')+
+      '<label class="delete-check"><input type="checkbox" data-tags-number>Numerar faixas na ordem exibida</label><input type="number" min="1" max="9999" value="1" data-tags-first disabled>'+
+      '<label class="tag-pick">Escolher capa comum<input type="file" accept="image/png,image/jpeg" data-tags-cover></label>'+
+      '<label class="delete-check"><input type="checkbox" data-tags-remove-cover>Retirar capas</label></div>'+
+      '<p class="note">Salva cópias em Documents/Pandora/Músicas Editadas. Originais mantidos.</p>'+
+      '<div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-tags-save>Salvar cópias</button></div>');
+    const body=$('modalBody'),save=body.querySelector('[data-tags-save]'),number=body.querySelector('[data-tags-number]'),first=body.querySelector('[data-tags-first]');
+    const picker=body.querySelector('[data-tags-cover]'),remove=body.querySelector('[data-tags-remove-cover]');
+    let cover,reading=false,coverGeneration=0;
+    body.querySelector('[data-tags-all]').onchange=e=>body.querySelectorAll('[data-tags-index]').forEach(x=>x.checked=e.target.checked);
+    body.querySelectorAll('[data-tags-enable]').forEach(x=>x.onchange=()=>{body.querySelector('[data-tags-value="'+x.dataset.tagsEnable+'"]').disabled=!x.checked});
+    number.onchange=()=>{first.disabled=!number.checked};
+    remove.onchange=()=>{picker.disabled=remove.checked};
+    picker.onchange=()=>{
+      const ticket=++coverGeneration;cover=undefined;reading=false;save.disabled=false;
+      const file=picker.files[0];if(!file)return;
+      if(file.size>2097152||!['image/jpeg','image/png'].includes(file.type)){picker.value='';toast('Use JPEG ou PNG de até 2 MB.');return}
+      const reader=new FileReader();reading=true;save.disabled=true;
+      reader.onload=()=>{if(ticket!==coverGeneration)return;cover=String(reader.result).split(',')[1];reading=false;save.disabled=false};
+      reader.onerror=()=>{if(ticket!==coverGeneration)return;reading=false;save.disabled=false;picker.value='';toast('Erro ao ler capa.')};
+      reader.readAsDataURL(file);
+    };
+    save.onclick=()=>{
+      if(reading)return;
+      const items=[...body.querySelectorAll('[data-tags-index]:checked')].map(x=>rows[Number(x.dataset.tagsIndex)]).map(r=>({path:r.path,modified:r.modified,size:r.size}));
+      if(!items.length){toast('Selecione as músicas.');return}
+      const fields={};
+      body.querySelectorAll('[data-tags-enable]:checked').forEach(x=>{const key=x.dataset.tagsEnable;fields[key]=body.querySelector('[data-tags-value="'+key+'"]').value});
+      const payload={items,fields};
+      if(number.checked){const n=Number(first.value);if(!Number.isInteger(n)||n<1||n>9999){toast('Informe um número inicial de 1 a 9999.');return}payload.firstTrack=n}
+      if(remove.checked)payload.cover='';else if(cover!==undefined)payload.cover=cover;
+      if(!Object.keys(fields).length&&!number.checked&&payload.cover===undefined){toast('Marque os campos a alterar.');return}
+      if(perform('musicTags',payload,r=>{toast(r.message);render()}))closeModal();
+    };
+  }
   function moduleHandle(e){
     const t=current();if(t.kind!=='module')return;
-    const button=e.target.closest('[data-module-random],[data-collection-new],[data-collection-delete],[data-convert-batch],[data-convert-output],[data-module-mode],[data-module-group],[data-module-back],[data-module-refresh],[data-module-sort],[data-module-hidden],[data-module-clear],[data-module-conversion],[data-module-open],[data-module-more],[data-module-load],[data-module-play],[data-module-app],[data-module-appinfo],[data-module-metadata],[data-module-view],[data-video-playlist-new],[data-video-playlist-delete],[data-video-clear-history]');
+    const button=e.target.closest('[data-music-tags-batch],[data-module-random],[data-collection-new],[data-collection-delete],[data-convert-batch],[data-convert-output],[data-module-mode],[data-module-group],[data-module-back],[data-module-refresh],[data-module-sort],[data-module-hidden],[data-module-clear],[data-module-conversion],[data-module-open],[data-module-more],[data-module-load],[data-module-play],[data-module-app],[data-module-appinfo],[data-module-metadata],[data-module-view],[data-video-playlist-new],[data-video-playlist-delete],[data-video-clear-history]');
     if(!button)return;e.preventDefault();e.stopImmediatePropagation();
     const d=button.dataset;
     if(d.collectionNew!==undefined||d.collectionDelete!==undefined){editCollection(t,d.collectionDelete!==undefined);return}
+    if(d.musicTagsBatch!==undefined){if(t.title==='Música')musicTagsBatch(t);return}
     if(d.convertBatch!==undefined){conversionBatch(t);return}
     if(d.convertOutput!==undefined){makeTab('Cópia de Conversão',['Armazenamento interno','Documents','Pandora','Cópia de Conversão']);return}
     if(d.videoClearHistory!==undefined){modal('Limpar histórico','<p>Limpar o histórico de vídeos? Arquivos e posições salvas não serão apagados.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-video-confirm-clear-history>Limpar</button></div>');return}

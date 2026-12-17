@@ -157,6 +157,17 @@ internal object PandoraMusicTags {
         return byteArrayOf(73,68,51,version.toByte(),0,0)+sizeBytes(body.size(),true)+body.toByteArray()
     }
 
+    private val commonFields=setOf("artist","album","albumArtist","genre","year","disc","composer","copyright","comment")
+    /** Only explicitly selected shared fields change. Numbering follows the submitted order,
+     * including positions whose files fail, so subsequent tracks do not shift. */
+    fun batchFields(common:Map<String,String>,first:Int?,index:Int):Map<String,String>{
+        require(common.keys.all{it in commonFields}){"Campo não permitido em lote."}
+        require(index in 0..99&&(first==null||first in 1..9999)){"Numeração inválida."}
+        return common.toMutableMap().apply{
+            if(first!=null)put("track",(first+index).toString())
+        }
+    }
+
     /** null keeps existing artwork, an empty array removes it. Never replace a user's file. */
     fun copy(source:File, folder:File, changes:Map<String,String>, cover:ByteArray?):File {
         require(source.extension.equals("mp3",true) && source.isFile && folder.isDirectory)
@@ -193,6 +204,7 @@ internal object PandoraMusicTags {
             }
             check(actual.digest().contentEquals(expected.digest())){"Falha ao verificar o MP3."}
             PandoraSourceStamp.requireUnchanged(source,stamp)
+            PandoraOperation.check()
             Files.move(temp.toPath(),output.toPath())
             return output
         } finally { temp.delete() }
