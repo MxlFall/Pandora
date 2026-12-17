@@ -575,12 +575,13 @@
   };
   window.PandoraFilePreview = (file, tab) => {
     const apk=file.type==='app'&&/\.(apk|xapk)$/i.test(file.name);
-    const book=/\.(pdf|cbz)$/i.test(file.name);
+    const book=file.type!=='folder'&&/\.(pdf|cbz|cbr|cb7|cbt)$/i.test(file.name);
+    const audio=file.type==='audio'&&/\.(mp3|m4a|flac|ogg|opus)$/i.test(file.name);
     if ((!isNativeFolder(tab.path)&&tab.path[0]!=='Lixeira') ||
-        (!['image','video'].includes(file.type)&&!apk&&!book)) return iconFor(file.type);
+        (!['image','video'].includes(file.type)&&!apk&&!book&&!audio)) return iconFor(file.type);
     const src=tab.path[0]==='Lixeira'?((()=>{var _metadataCache$get; return (_metadataCache$get = metadataCache.get(pathKey([...tab.path, file.name]))) == null ? void 0 : _metadataCache$get.thumbUrl})()):thumbnailFor({...file,path:tab.path});
     if (!src) return iconFor(file.type);
-    if(apk||book)return '<span class="file-media-thumb module-app-icon">'+icon(apk?'app':'books')+'<img loading="lazy" decoding="async" src="'+esc(src)+'" alt="">'+thumbnailTypeBadge(apk?'app':'doc',file.name)+'</span>';
+    if(apk||book||audio)return '<span class="file-media-thumb module-app-icon">'+icon(apk?'app':book?'books':'music')+'<img loading="lazy" decoding="async" src="'+esc(src)+'" alt="">'+thumbnailTypeBadge(apk?'app':book?'doc':'audio',file.name)+'</span>';
     return '<span class="file-media-thumb"><img loading="lazy" decoding="async" src="' +
       esc(src)+'" alt="">'+thumbnailTypeBadge(file.type,file.name)+'</span>';
   };
