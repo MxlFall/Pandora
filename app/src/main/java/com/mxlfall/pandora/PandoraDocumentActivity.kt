@@ -171,6 +171,10 @@ class PandoraDocumentActivity:ComponentActivity(){
     private val visualPages get()=session.kind in setOf("pdf","cbz")
     @Volatile private var generation=0
     private val worker=Executors.newSingleThreadExecutor()
+    private val pagePickerWorker=Executors.newSingleThreadExecutor()
+    private var pagePickerDialog:AlertDialog?=null
+    private var pagePickerJob:java.util.concurrent.Future<*>?=null
+    private var pagePickerGeneration=0
     private val ui=Handler(Looper.getMainLooper())
     private val palette by lazy{PandoraPalettes.get(this)}
     private val ink get()=palette.ink
@@ -337,7 +341,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         previous=button("‹","Anterior"){move(-1)};footer.addWeighted(previous)
         counter=label("",12f).apply{gravity=Gravity.CENTER};footer.addView(counter,LinearLayout.LayoutParams(0,dp(44),2f))
         next=button("›","Próximo"){move(1)};footer.addWeighted(next)
-        action=button("Ir para"){jump()};footer.addWeighted(action)
+        action=button(if(visualPages)"Páginas"else "Ir para"){if(visualPages)pagePicker()else jump()};footer.addWeighted(action)
         if(session.kind!="audio")root.addView(footer)
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root){v,insets->
@@ -397,6 +401,76 @@ class PandoraDocumentActivity:ComponentActivity(){
                 if(session.kind=="audio"){player?.seekTo((n-1).toInt(),0L)}else{page=n-1;load()}
             }else toast("Posição inválida.")}.show()
     }
+    private fun pagePicker(){
+        if(!visualPages||pageLoading||displayedPage<0||editingPdf){toast("Aguarde a página.");return}
+        pagePickerDialog?.dismiss()
+        val source=file;val kind=session.kind;val count=pages;val names=comicNames;val crop=cropComicMargins
+        val content=row(true).apply{setPadding(dp(10),dp(4),dp(10),dp(4))}
+        val controls=row()
+        val heading=label("",12f).apply{gravity=Gravity.CENTER}
+        val grid=android.widget.GridLayout(this).apply{columnCount=3;useDefaultMargins=false}
+        val scroller=ScrollView(this).apply{addView(grid)}
+        val back=button("‹","Grupo anterior"){}
+        val forward=button("›","Próximo grupo"){}
+        controls.addWeighted(back)
+        controls.addView(heading,LinearLayout.LayoutParams(0,dp(44),2f))
+        controls.addWeighted(forward)
+        content.addView(controls)
+        content.addView(scroller,LinearLayout.LayoutParams(-1,dp(340)))
+        val dialog=AlertDialog.Builder(this).setTitle("Páginas").setView(content)
+            .setNeutralButton("Ir para número"){_,_->jump()}.setNegativeButton("Voltar",null).create()
+        var start=PandoraPagePicker.start(displayedPage,count)
+        fun renderGroup(){
+            val token=++pagePickerGeneration
+            pagePickerJob?.cancel(true)
+            grid.removeAllViews()
+            val end=PandoraPagePicker.end(start,count)
+            heading.text="${start+1}–${end} / $count"
+            back.isEnabled=start>0
+            forward.isEnabled=end<count
+            val positions=(start until end).toList()
+            val width=((resources.displayMetrics.widthPixels-dp(64))/3).coerceIn(dp(48),dp(135))
+            val cells=positions.map{position->
+                val cell=row(true).apply{gravity=Gravity.CENTER;setPadding(dp(3),dp(3),dp(3),dp(3))}
+                val image=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_CENTER;setBackgroundColor(card);setImageResource(R.drawable.mv_image);setColorFilter(accent)}
+                cell.addView(image,LinearLayout.LayoutParams(-1,dp(78)))
+                val current=position==displayedPage||spreadMode&&position==PandoraComicSpread.last(displayedPage,count,true)
+                val caption=label((position+1).toString(),12f).apply{gravity=Gravity.CENTER;if(current){setTextColor(accent);typeface=Typeface.DEFAULT_BOLD}}
+                cell.addView(caption,LinearLayout.LayoutParams(-1,dp(24)))
+                cell.contentDescription="Página "+(position+1)+(if(current)", atual"else "")
+                cell.setOnClickListener{dialog.dismiss();page=position;load()}
+                grid.addView(cell,android.widget.GridLayout.LayoutParams().apply{this.width=width;this.height=dp(112)})
+                image
+            }
+            scroller.scrollTo(0,0)
+            pagePickerJob=pagePickerWorker.submit{
+                for((i,position) in positions.withIndex()){
+                    if(Thread.currentThread().isInterrupted)break
+                    val preview=try{
+                        if(kind=="pdf")pdf(source,position,60_000L).bitmap
+                        else comic(source,position,names,crop,60_000L).bitmap
+                    }catch(_:Exception){null}catch(_:OutOfMemoryError){null}
+                    if(preview!=null){
+                        if(Thread.currentThread().isInterrupted){preview.recycle();break}
+                        val posted=ui.post{
+                            if(dead||token!=pagePickerGeneration||!dialog.isShowing){preview.recycle();return@post}
+                            cells[i].clearColorFilter();cells[i].setImageBitmap(preview)
+                        }
+                        if(!posted)preview.recycle()
+                    }
+                }
+            }
+        }
+        back.setOnClickListener{start=(start-PandoraPagePicker.BATCH).coerceAtLeast(0);renderGroup()}
+        forward.setOnClickListener{if(start+PandoraPagePicker.BATCH<count){start+=PandoraPagePicker.BATCH;renderGroup()}}
+        dialog.setOnDismissListener{
+            ++pagePickerGeneration;pagePickerJob?.cancel(true);pagePickerJob=null
+            grid.removeAllViews()
+            if(pagePickerDialog===dialog)pagePickerDialog=null
+        }
+        pagePickerDialog=dialog;dialog.show();renderGroup()
+    }
+
     private data class Rendered(val count:Long,val text:String?=null,val bitmap:Bitmap?=null,val names:List<String>?=null)
     private fun load(){
         page=PandoraComicSpread.anchor(page,spreadMode)
@@ -477,13 +551,13 @@ class PandoraDocumentActivity:ComponentActivity(){
         }
     }
 
-    private fun pdf(source:File,index:Long):Rendered{
+    private fun pdf(source:File,index:Long,budget:Long=pagePixels):Rendered{
         val fd=ParcelFileDescriptor.open(source,ParcelFileDescriptor.MODE_READ_ONLY)
         val renderer=try{PdfRenderer(fd)}catch(e:Exception){fd.close();throw e}
         renderer.use{r->
             require(r.pageCount>0){"PDF vazio."}
             r.openPage(index.coerceIn(0,r.pageCount.toLong()-1).toInt()).use{p->
-                val scale=minOf(2.0,2200.0/max(p.width,p.height),sqrt(pagePixels.toDouble()/(p.width.toDouble()*p.height)))
+                val scale=minOf(2.0,2200.0/max(p.width,p.height),sqrt(budget.toDouble()/(p.width.toDouble()*p.height)))
                 val b=Bitmap.createBitmap(max(1,(p.width*scale).toInt()),max(1,(p.height*scale).toInt()),Bitmap.Config.ARGB_8888)
                 try{b.eraseColor(Color.WHITE);p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);return Rendered(r.pageCount.toLong(),bitmap=b)}
                 catch(e:Exception){b.recycle();throw e}
@@ -1191,6 +1265,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         if(visualPages){
             actions["Direção das páginas"]={pageDirection()}
             actions["Ajuste da página"]={readingFitMenu()}
+            actions["Miniaturas das páginas"]={pagePicker()}
             if(session.kind=="cbz"){
                 actions[if(spreadMode)"Página única"else "Páginas duplas"]={toggleComicSpread()}
                 actions[if(cropComicMargins)"Mostrar margens originais"else "Recortar margens brancas"]={toggleComicMargins()}
@@ -1253,5 +1328,5 @@ class PandoraDocumentActivity:ComponentActivity(){
         }
         super.onStop()
     }
-    override fun onDestroy(){dead=true;++generation;ui.removeCallbacksAndMessages(null);worker.shutdownNow();player?.let{p->audioListener?.let{p.removeListener(it)};PandoraPlaybackService.disarm(this,p);PandoraAudioEffects.release(p);p.release()};audioListener=null;player=null;if(::pageImage.isInitialized){pageImage.animate().cancel();pageImage.setImageDrawable(null);pageImage.closeRegions()};if(::neighborPage.isInitialized){neighborPage.animate().cancel();neighborPage.setImageDrawable(null)};adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear();bitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){dead=true;++generation;pagePickerDialog?.dismiss();pagePickerJob?.cancel(true);pagePickerWorker.shutdownNow();ui.removeCallbacksAndMessages(null);worker.shutdownNow();player?.let{p->audioListener?.let{p.removeListener(it)};PandoraPlaybackService.disarm(this,p);PandoraAudioEffects.release(p);p.release()};audioListener=null;player=null;if(::pageImage.isInitialized){pageImage.animate().cancel();pageImage.setImageDrawable(null);pageImage.closeRegions()};if(::neighborPage.isInitialized){neighborPage.animate().cancel();neighborPage.setImageDrawable(null)};adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear();bitmap?.recycle();super.onDestroy()}
 }
