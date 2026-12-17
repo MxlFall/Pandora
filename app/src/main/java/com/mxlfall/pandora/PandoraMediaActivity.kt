@@ -922,9 +922,23 @@ class PandoraMediaActivity:ComponentActivity(){
         }
         refresh()
     }
+    private var layerExportDialog:AlertDialog?=null
+    private var layerExportCancel:java.util.concurrent.atomic.AtomicBoolean?=null
     private fun exportPsdLayers(doc:PandoraPsdLayers.Document,visible:Set<Int>,forward:Boolean,w:Int,h:Int){
         if(busy)return
         busy=true;updateNav();setStatus("Exportando camadas…")
+        val cancelled=java.util.concurrent.atomic.AtomicBoolean(false)
+        layerExportCancel=cancelled
+        val panel=row(false).apply{setPadding(dp(16),dp(8),dp(16),dp(8))}
+        val progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=100}
+        val caption=label("0% · "+w+" × "+h,13f).apply{setTextColor(palette.ink)}
+        panel.addView(caption);panel.addView(progress)
+        val dialog=AlertDialog.Builder(this).setTitle("Exportando PNG").setView(panel)
+            .setNegativeButton("Cancelar",null).setCancelable(false).create()
+        layerExportDialog=dialog;dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener{
+            cancelled.set(true);it.isEnabled=false;caption.text="Cancelando…"
+        }
         executor.execute{
             val result=try{
                 val folder=session.bridge.conversionFolder()
@@ -940,11 +954,17 @@ class PandoraMediaActivity:ComponentActivity(){
                         var lastPercent=-1
                         PandoraStreamingPng.write(out,w,h){emit->
                             PandoraPsdLayers.renderBands(doc,visible,forward,w,h){start,rows,pixels->
+                                if(cancelled.get())throw java.io.InterruptedIOException("Exportação cancelada.")
                                 emit(start,rows,pixels)
                                 val percent=(start+rows)*100/h
                                 if(percent!=lastPercent){
                                     lastPercent=percent
-                                    runOnUiThread{if(!dead&&busy)setStatus("Exportando camadas… "+percent+"%")}
+                                    runOnUiThread{
+                                        if(!dead&&busy&&!cancelled.get()){
+                                            setStatus("Exportando camadas… "+percent+"%")
+                                            progress.progress=percent;caption.text=percent.toString()+"% · "+w+" × "+h
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -953,13 +973,14 @@ class PandoraMediaActivity:ComponentActivity(){
                     val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true};BitmapFactory.decodeFile(temp.path,bounds)
                     require(bounds.outWidth==w&&bounds.outHeight==h&&temp.length()>0){"PNG inválido."}
                     require(doc.file.length()==doc.length&&doc.file.lastModified()==doc.modified){"Documento alterado."}
-                    if(Thread.currentThread().isInterrupted)throw java.io.InterruptedIOException()
+                    if(cancelled.get()||Thread.currentThread().isInterrupted)throw java.io.InterruptedIOException("Exportação cancelada.")
                     java.nio.file.Files.move(temp.toPath(),target.toPath())
                     runCatching{android.media.MediaScannerConnection.scanFile(this,arrayOf(target.path),null,null)}
                 }finally{temp.delete()}
                 Result.success(target.name)
             }catch(e:Exception){Result.failure<String>(e)}catch(_:OutOfMemoryError){Result.failure<String>(IllegalStateException("Memória insuficiente."))}
             runOnUiThread{
+                if(layerExportDialog===dialog){layerExportDialog=null;layerExportCancel=null;dialog.dismiss()}
                 if(dead)return@runOnUiThread
                 busy=false;updateNav();setStatus("")
                 Toast.makeText(this,result.fold({"Salvo em Cópia de Conversão: "+it},{it.message?:"Falha ao exportar."}),Toast.LENGTH_LONG).show()
@@ -2377,6 +2398,7 @@ class PandoraMediaActivity:ComponentActivity(){
     }
     override fun onDestroy(){
         layerDialog?.dismiss();layerJob?.cancel(true)
+        layerExportCancel?.set(true);layerExportDialog?.dismiss()
         panoramaDialog?.dismiss()
         activeTrashOperation?.cancel();trashProgressDialog?.dismiss();trashProgressDialog=null;dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow();clearPrepared();prepareWorker.shutdownNow();previewWorker.shutdownNow();previewPending.clear();previewCache.evictAll()
         if(::video.isInitialized)releasePlayer()

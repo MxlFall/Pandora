@@ -98,4 +98,23 @@ class PandoraPsdLayersTest {
             assertEquals(0,PandoraPsdLayers.render(outside,setOf(0),true,1,1)[0])
         }finally{f.delete()}
     }
+
+    @Test fun bandsMatchFullCanvasWithOffsetAndMask(){
+        val f=fixture()
+        try{
+            val base=PandoraPsdLayers.read(f)
+            val start=f.length()
+            val planes=listOf(byteArrayOf(-1,-1,-1,-1),byteArrayOf(-1,0,0,-1),byteArrayOf(0,-1,0,-1),byteArrayOf(0,0,-1,-1),byteArrayOf(-1,0,64,127))
+            planes.forEach{f.appendBytes(it)}
+            val channels=listOf(-1,0,1,2,-2).mapIndexed{i,id->PandoraPsdLayers.Channel(id,start+i*4,start+i*4+4,0)}
+            val layer=base.layers[0].copy(left=1,top=1,right=3,bottom=3,channels=channels,mask=PandoraPsdLayers.Mask(1,1,3,3,0,false))
+            val doc=base.copy(length=f.length(),modified=f.lastModified(),width=4,height=4,layers=listOf(layer))
+            val full=PandoraPsdLayers.render(doc,setOf(0),true,4,4)
+            val strips=mutableListOf<Int>()
+            PandoraPsdLayers.renderBands(doc,setOf(0),true,4,4,4){_,_,pixels->strips.addAll(pixels.toList())}
+            assertArrayEquals(full,strips.toIntArray())
+            assertEquals(0xffff0000.toInt(),full[5]);assertEquals(0,full[6])
+            assertEquals(0x400000ff,full[9]);assertEquals(0x7fffffff,full[10]);assertEquals(0,full[0])
+        }finally{f.delete()}
+    }
 }

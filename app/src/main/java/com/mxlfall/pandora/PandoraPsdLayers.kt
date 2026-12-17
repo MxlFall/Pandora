@@ -215,10 +215,25 @@ internal object PandoraPsdLayers {
         val scale=minOf(1.0,maxSide.toDouble()/max(doc.width,doc.height),sqrt(maxPixels.toDouble()/(doc.width.toDouble()*doc.height)))
         return max(1,(doc.width*scale).toInt()) to max(1,(doc.height*scale).toInt())
     }
+    private class RowIndexCache{
+        private val entries=java.util.LinkedHashMap<Channel,LongArray>(16,.75f,true)
+        private var bytes=0L
+        fun get(r:RandomAccessFile,c:Channel,w:Int,h:Int,version:Int):LongArray{
+            entries[c]?.let{return it}
+            val offsets=rowOffsets(r,c,w,h,version)
+            val cost=offsets.size.toLong()*8
+            while(bytes+cost>8L*1024*1024&&entries.isNotEmpty()){
+                val iterator=entries.entries.iterator();val old=iterator.next()
+                bytes-=old.value.size.toLong()*8;iterator.remove()
+            }
+            if(cost<=8L*1024*1024){entries[c]=offsets;bytes+=cost}
+            return offsets
+        }
+    }
     fun render(doc:Document,visible:Set<Int>,forward:Boolean,w:Int,h:Int):IntArray{
         require(w in 1..doc.width&&h in 1..doc.height&&w.toLong()*h<=16_000_000L&&visible.all{it in doc.layers.indices})
         require(w.toLong()*h*visible.size<=MAX_WORK){"Muitas camadas para esta resolução."}
-        return renderBand(doc,visible,forward,w,h,0,h)
+        return renderBand(doc,visible,forward,w,h,0,h,RowIndexCache())
     }
 
     /** Original-resolution export uses bounded strips, not a full canvas bitmap.
@@ -228,15 +243,16 @@ internal object PandoraPsdLayers {
         require(w in 1..doc.width&&h in 1..doc.height&&w.toLong()*h<=MAX_PIXELS)
         require(visible.all{it in doc.layers.indices}&&maxBandPixels in w..2_097_152)
         val rows=(maxBandPixels/w).coerceAtLeast(1)
+        val cache=RowIndexCache()
         var y=0
         while(y<h){
             interrupted()
             val n=minOf(rows,h-y)
-            consume(y,n,renderBand(doc,visible,forward,w,h,y,n))
+            consume(y,n,renderBand(doc,visible,forward,w,h,y,n,cache))
             y+=n
         }
     }
-    private fun renderBand(doc:Document,visible:Set<Int>,forward:Boolean,w:Int,h:Int,start:Int,rows:Int):IntArray{
+    private fun renderBand(doc:Document,visible:Set<Int>,forward:Boolean,w:Int,h:Int,start:Int,rows:Int,cache:RowIndexCache):IntArray{
         require(doc.file.length()==doc.length&&doc.file.lastModified()==doc.modified){"Documento alterado. Abra novamente."}
         val effective=effective(doc,visible,forward)
         val result=IntArray(w*rows)
@@ -254,10 +270,10 @@ internal object PandoraPsdLayers {
                 if(x1<=x0||y1<=y0)continue
                 val lw=layer.right-layer.left;val lh=layer.bottom-layer.top
                 val channels=layer.channels.filter{it.id!=-2}
-                val offsets=channels.map{rowOffsets(r,it,lw,lh,doc.version)}
+                val offsets=channels.map{cache.get(r,it,lw,lh,doc.version)}
                 val mask=layer.mask?.takeUnless{it.disabled}
                 val maskChannel=if(mask!=null)layer.channels.single{it.id==-2}else null
-                val maskOffsets=if(mask!=null&&maskChannel!=null)rowOffsets(r,maskChannel,mask.right-mask.left,mask.bottom-mask.top,doc.version)else null
+                val maskOffsets=if(mask!=null&&maskChannel!=null)cache.get(r,maskChannel,mask.right-mask.left,mask.bottom-mask.top,doc.version)else null
                 val pixels=IntArray(x1-x0)
                 var last=-1
                 for(y in y0 until y1){
