@@ -731,6 +731,146 @@ class PandoraMediaActivity:ComponentActivity(){
         }catch(e:Exception){loadingPreview.visibility=View.GONE;releasePlayer();setStatus(e.message?:"Reprodução indisponível.",true)}
     }
     private fun themeImageColor()=palette.surface
+    private var layerDialog:AlertDialog?=null
+    private var layerJob:java.util.concurrent.Future<*>?=null
+    private fun showPsdLayers(){
+        val source=file?:return
+        if(busy||source.extension.lowercase() !in setOf("psd","psb"))return
+        val token=generation
+        busy=true;updateNav();setStatus("Lendo camadas…")
+        executor.execute{
+            val result=try{
+                val doc=PandoraPsdLayers.read(source)
+                // Decode the actual merged PNG once and compare both layer orders.
+                val bytes=PandoraPsdPreview.png(source,64)
+                val merged=BitmapFactory.decodeByteArray(bytes,0,bytes.size)?:error("Prévia indisponível.")
+                val forward=try{
+                    val pixels=IntArray(merged.width*merged.height)
+                    merged.getPixels(pixels,0,merged.width,0,0,merged.width,merged.height)
+                    PandoraPsdLayers.chooseOrder(doc,pixels,merged.width,merged.height)
+                }finally{merged.recycle()}
+                Result.success(doc to forward)
+            }catch(e:Exception){Result.failure<Pair<PandoraPsdLayers.Document,Boolean>>(e)}
+            catch(_:OutOfMemoryError){Result.failure<Pair<PandoraPsdLayers.Document,Boolean>>(IllegalStateException("Memória insuficiente."))}
+            runOnUiThread{
+                if(dead||token!=generation)return@runOnUiThread
+                busy=false;updateNav();setStatus("")
+                result.onSuccess{(doc,forward)->layerPanel(doc,forward)}
+                    .onFailure{AlertDialog.Builder(this).setTitle("Camadas indisponíveis")
+                        .setMessage((it.message?:"Formato não suportado.")+"\nA prévia achatada permanece disponível.")
+                        .setPositiveButton("Voltar",null).show()}
+            }
+        }
+    }
+    private fun layerPanel(doc:PandoraPsdLayers.Document,forward:Boolean){
+        val original=doc.layers.indices.filter{doc.layers[it].visible}.toSet()
+        val visible=original.toMutableSet()
+        val order=if(forward)doc.layers.indices.reversed()else doc.layers.indices
+        val (w,h)=PandoraPsdLayers.dimensions(doc,350_000L,720)
+        val panel=row(false).apply{setPadding(dp(10),dp(4),dp(10),dp(4))}
+        val preview=ImageView(this).apply{
+            scaleType=ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(palette.surface);contentDescription="Composição das camadas visíveis"
+        }
+        panel.addView(preview,LinearLayout.LayoutParams(-1,dp(200)))
+        val status=label("",12f).apply{setTextColor(palette.ink)}
+        panel.addView(status)
+        val tools=row(true)
+        val list=row(false)
+        val checks=linkedMapOf<Int,CheckBox>()
+        var updating=false;var closed=false;var revision=0
+        var shown:Bitmap?=null;var rendered=false
+        lateinit var dialog:AlertDialog
+        fun refresh(){
+            if(closed)return
+            val token=++revision;val selection=visible.toSet()
+            layerJob?.cancel(true);rendered=false
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled=false
+            status.text="${selection.size} / ${doc.layers.size} visíveis · Atualizando…"
+            layerJob=executor.submit{
+                val bitmap=try{Bitmap.createBitmap(PandoraPsdLayers.render(doc,selection,forward,w,h),w,h,Bitmap.Config.ARGB_8888)}
+                catch(_:Exception){null}catch(_:OutOfMemoryError){null}
+                runOnUiThread{
+                    if(dead||closed||token!=revision){bitmap?.recycle();return@runOnUiThread}
+                    if(bitmap==null){status.text="Não foi possível compor a seleção.";return@runOnUiThread}
+                    preview.setImageBitmap(bitmap);shown?.recycle();shown=bitmap
+                    status.text="${selection.size} / ${doc.layers.size} visíveis · ${doc.width} × ${doc.height}"
+                    rendered=true;dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled=true
+                }
+            }
+        }
+        fun select(values:Set<Int>){
+            visible.clear();visible.addAll(values);updating=true
+            checks.forEach{(i,check)->check.isChecked=i in visible};updating=false;refresh()
+        }
+        tools.addView(button("Todas"){select(doc.layers.indices.toSet())},LinearLayout.LayoutParams(0,dp(44),1f))
+        tools.addView(button("Nenhuma"){select(emptySet())},LinearLayout.LayoutParams(0,dp(44),1f))
+        tools.addView(button("Restaurar"){select(original)},LinearLayout.LayoutParams(0,dp(44),1f))
+        panel.addView(tools)
+        for(i in order){
+            val layer=doc.layers[i]
+            val item=row(true)
+            val check=CheckBox(this).apply{isChecked=i in visible;text=layer.name;setTextColor(palette.ink);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
+            check.setOnCheckedChangeListener{_,checked->
+                if(!updating){if(checked)visible.add(i)else visible.remove(i);refresh()}
+            }
+            checks[i]=check
+            item.addView(check,LinearLayout.LayoutParams(0,dp(44),1f))
+            item.addView(button("Isolar","Isolar "+layer.name){select(setOf(i))},LinearLayout.LayoutParams(dp(80),dp(44)))
+            list.addView(item)
+        }
+        panel.addView(ScrollView(this).apply{addView(list)},LinearLayout.LayoutParams(-1,dp(220)))
+        dialog=AlertDialog.Builder(this).setTitle("Camadas · "+doc.layers.size).setView(ScrollView(this).apply{addView(panel)})
+            .setNegativeButton("Voltar",null).setPositiveButton("Exportar PNG",null).create()
+        dialog.setOnDismissListener{
+            closed=true;++revision;layerJob?.cancel(true);layerJob=null;preview.setImageDrawable(null);shown?.recycle()
+            if(layerDialog===dialog)layerDialog=null
+        }
+        layerDialog=dialog;dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+            if(!rendered)return@setOnClickListener
+            val selection=visible.toSet()
+            val cap=(PandoraMediaBudget.imagePixels(mediaMemory.memoryClass,mediaMemory.isLowRamDevice).toLong()/2)
+            val (ew,eh)=PandoraPsdLayers.exportDimensions(doc,cap,selection.size)
+            AlertDialog.Builder(this).setTitle("Exportar PNG")
+                .setMessage("Camadas visíveis: "+selection.size+"\nResolução: "+ew+" × "+eh+
+                    (if(ew!=doc.width||eh!=doc.height)"\nReduzida para respeitar memória e processamento."else "\nResolução original.")+
+                    "\nO arquivo original não será alterado.")
+                .setNegativeButton("Cancelar",null).setPositiveButton("Salvar"){_,_->dialog.dismiss();exportPsdLayers(doc,selection,forward,ew,eh)}.show()
+        }
+        refresh()
+    }
+    private fun exportPsdLayers(doc:PandoraPsdLayers.Document,visible:Set<Int>,forward:Boolean,w:Int,h:Int){
+        if(busy)return
+        busy=true;updateNav();setStatus("Exportando camadas…")
+        executor.execute{
+            val result=try{
+                val folder=session.bridge.conversionFolder()
+                val name=PandoraConflictNames.fit(doc.file.nameWithoutExtension,"_camadas.png")
+                var target=File(folder,name)
+                for(i in 1..10000){if(!target.exists())break;target=File(folder,PandoraConflictNames.candidate(name,false,i))}
+                require(!target.exists()){"Nome de saída indisponível."}
+                PandoraStorageErrors.requireSpace(folder,w.toLong()*h*4+65536)
+                val temp=File.createTempFile(".pandora-layers-",".part",folder)
+                try{
+                    val bitmap=Bitmap.createBitmap(PandoraPsdLayers.render(doc,visible,forward,w,h),w,h,Bitmap.Config.ARGB_8888)
+                    try{temp.outputStream().use{out->require(bitmap.compress(Bitmap.CompressFormat.PNG,100,out));out.fd.sync()}}finally{bitmap.recycle()}
+                    val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true};BitmapFactory.decodeFile(temp.path,bounds)
+                    require(bounds.outWidth==w&&bounds.outHeight==h&&temp.length()>0){"PNG inválido."}
+                    require(doc.file.length()==doc.length&&doc.file.lastModified()==doc.modified){"Documento alterado."}
+                    if(Thread.currentThread().isInterrupted)throw java.io.InterruptedIOException()
+                    java.nio.file.Files.move(temp.toPath(),target.toPath())
+                    runCatching{android.media.MediaScannerConnection.scanFile(this,arrayOf(target.path),null,null)}
+                }finally{temp.delete()}
+                Result.success(target.name)
+            }catch(e:Exception){Result.failure<String>(e)}catch(_:OutOfMemoryError){Result.failure<String>(IllegalStateException("Memória insuficiente."))}
+            runOnUiThread{
+                if(dead)return@runOnUiThread
+                busy=false;updateNav();setStatus("")
+                Toast.makeText(this,result.fold({"Salvo em Cópia de Conversão: "+it},{it.message?:"Falha ao exportar."}),Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     private fun showImageEditor(){
         val f=file?:return
         if(busy||isVideo||inTrash())return
@@ -1891,6 +2031,7 @@ class PandoraMediaActivity:ComponentActivity(){
             choices.forEach{(key,name)->item(background,(if(imageBackground==key)"✓ " else "")+name,R.drawable.mv_image){imageBackground=key;playbackPrefs.edit().putString("imageBackground",key).apply();applyImageBackground()}}
             item(improvements,"Espelhar horizontalmente",R.drawable.mv_image){image.mirror(true)}
             item(improvements,"Espelhar verticalmente",R.drawable.mv_image){image.mirror(false)}
+            if(file?.extension?.lowercase() in setOf("psd","psb"))item(panel,"Camadas",R.drawable.mv_list){showPsdLayers()}
             if(!inTrash()&&file?.extension?.lowercase() in PandoraImageEdit.supported)item(panel,"Editar imagem",R.drawable.mv_edit){showImageEditor()}
             val details=group(panel,"Metadados e detalhes")
             item(details,"Metadados EXIF",R.drawable.mv_info){showExif()}
@@ -2140,6 +2281,7 @@ class PandoraMediaActivity:ComponentActivity(){
         }
     }
     override fun onDestroy(){
+        layerDialog?.dismiss();layerJob?.cancel(true)
         panoramaDialog?.dismiss()
         activeTrashOperation?.cancel();trashProgressDialog?.dismiss();trashProgressDialog=null;dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow();clearPrepared();prepareWorker.shutdownNow();previewWorker.shutdownNow();previewPending.clear();previewCache.evictAll()
         if(::video.isInitialized)releasePlayer()

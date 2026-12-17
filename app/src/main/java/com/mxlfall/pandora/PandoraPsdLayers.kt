@@ -147,15 +147,20 @@ internal object PandoraPsdLayers {
     internal fun blend(dst:Int,src:Int,opacity:Int,mode:String):Int{
         val sa=(src ushr 24)*opacity/65025.0
         if(sa==0.0)return dst
+        if(sa==1.0&&mode=="norm")return src
         val ba=(dst ushr 24)/255.0;val a=sa+ba*(1-sa)
         if(ba==0.0)return (src and 0xffffff) or ((a*255).roundToInt() shl 24)
         var out=(a*255).roundToInt() shl 24
-        for(shift in intArrayOf(16,8,0)){
+        for(shift in 16 downTo 0 step 8){
             val b=(dst ushr shift and 255)/255.0;val s=(src ushr shift and 255)/255.0
             val v=((1-sa)*ba*b+sa*(1-ba)*s+sa*ba*blendChannel(b,s,mode))/a
             out=out or ((v*255).roundToInt().coerceIn(0,255) shl shift)
         }
         return out
+    }
+    fun exportDimensions(doc:Document,maxPixels:Long,visibleCount:Int):Pair<Int,Int>{
+        require(visibleCount in 0..doc.layers.size)
+        return dimensions(doc,minOf(maxPixels,MAX_WORK/max(1,visibleCount)),MAX_SIDE)
     }
     fun dimensions(doc:Document,maxPixels:Long,maxSide:Int):Pair<Int,Int>{
         require(maxPixels in 1..16_000_000L&&maxSide in 1..MAX_SIDE)
