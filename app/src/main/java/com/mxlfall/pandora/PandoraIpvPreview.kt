@@ -91,9 +91,13 @@ internal object PandoraIpvPreview {
         require(file.extension.equals("ipv",true)&&file.length()>=8){"Arquivo IPV indisponível."}
         val structured=java.io.RandomAccessFile(file,"r").use{it.readInt()==HEADER}
         if(structured){
-            val out=java.io.ByteArrayOutputStream()
-            copySavedPreview(file,out)
-            return out.toByteArray()
+            val length=file.length();val modified=file.lastModified()
+            val preview=savedPreview(file)?:error("Prévia final IPV não reconhecida.")
+            val result=java.io.RandomAccessFile(file,"r").use{r->
+                r.seek(preview.offset);ByteArray(preview.size).also{r.readFully(it)}
+            }
+            require(file.length()==length&&file.lastModified()==modified){"Projeto IPV alterado durante a leitura."}
+            return result
         }
         require(file.length()<=LIMIT){"Formato IPV não reconhecido ou grande demais."}
         return embeddedPng(file.readBytes())?:error("Este IPV não contém uma prévia PNG reconhecida. Abra com ibisPaint para visualizar o projeto.")

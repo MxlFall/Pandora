@@ -1174,6 +1174,13 @@ class PandoraMediaActivity:ComponentActivity(){
     private fun showExport(){
         val f=file?:return
         if(isVideo||busy)return
+        if(f.extension.equals("ipv",true)){
+            val path=paths[index]
+            AlertDialog.Builder(this).setTitle("Exportar prévia IPV")
+                .setMessage("Copiar o PNG incorporado, na resolução em que foi salvo, sem redimensionar ou recodificar. Não exporta camadas individuais nem reconstrói o histórico. O projeto original permanece intacto.")
+                .setNegativeButton("Cancelar",null).setPositiveButton("Salvar PNG"){_,_->exportImage(ExportRequest(path,"image/png","png"))}.show()
+            return
+        }
         choose("Salvar como",listOf("PNG · sem perdas","JPG · fundo branco",if(android.os.Build.VERSION.SDK_INT>=30)"WebP · sem perdas"else "WebP · qualidade 95%")){i->
             val ext=listOf("png","jpg","webp")[i]
             val mime=listOf("image/png","image/jpeg","image/webp")[i]
@@ -1204,7 +1211,14 @@ class PandoraMediaActivity:ComponentActivity(){
                 while(target.exists()){target=File(folder,stem+" ("+(suffix++)+")."+request.ext)}
                 val temp=File(folder,".pandora-"+UUID.randomUUID()+".part")
                 try{
-                if(ext in setOf("rpgmvp","png_")&&request.ext=="png"){
+                if(ext=="ipv"&&request.ext=="png"){
+                    val info=PandoraIpvPreview.savedPreview(source)?:error("Prévia final IPV não reconhecida.")
+                    PandoraStorageErrors.requireSpace(folder,info.size.toLong()+65536)
+                    temp.outputStream().use{out->PandoraIpvPreview.copySavedPreview(source,out);out.fd.sync()}
+                    val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                    BitmapFactory.decodeFile(temp.path,bounds)
+                    require(bounds.outWidth==info.width&&bounds.outHeight==info.height&&temp.length()==info.size.toLong()){"PNG IPV inválido."}
+                }else if(ext in setOf("rpgmvp","png_")&&request.ext=="png"){
                     val bytes=session.bridge.viewerRpg(source)
                     temp.outputStream().use{it.write(bytes)}
                 }else{
