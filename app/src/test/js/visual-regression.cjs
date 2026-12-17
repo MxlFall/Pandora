@@ -84,3 +84,11 @@ assert.equal(musicNames.musicTagFilename({artist:'A/B',title:'Música?'},'a.MP3'
 assert.equal(musicNames.musicTagFilename({track:'3/12',title:'Música'},'a.mp3','track'),'03 - Música.mp3');
 assert.equal(musicNames.musicTagFilename({title:'Música'},'a.mp3','artist'),'');
 assert.ok(Buffer.byteLength(musicNames.musicTagFilename({title:'😀'.repeat(100)},'a.mp3','title'),'utf8')<=255);
+
+const collectionStart=adapter.indexOf('  function collectionUpdatePaths('),collectionEnd=adapter.indexOf('  function manageCollectionBooks(',collectionStart);
+assert.ok(collectionStart>=0&&collectionEnd>collectionStart);
+const updateCollection=new Function(adapter.slice(collectionStart,collectionEnd)+';return collectionUpdatePaths')();
+assert.deepEqual(updateCollection(['a','outside'],['a','b'],['b']),['outside','b']);
+assert.deepEqual(updateCollection(['a','outside'],['a','b'],['a','b']),['a','outside','b']);
+assert.deepEqual(updateCollection(['a','outside'],['a','b'],[]),['outside']);
+assert.deepEqual(updateCollection(['a','a'],['a'],['a']),['a']);

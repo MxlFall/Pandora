@@ -2127,6 +2127,44 @@
       if(saveCollections(next)){closeModal();render()}
     };
   }
+  function collectionUpdatePaths(existing,visible,checked){
+    const visibleSet=new Set(visible),selected=new Set(checked);
+    return [...new Set(existing.filter(key=>!visibleSet.has(key)||selected.has(key)).concat(visible.filter(key=>selected.has(key))))];
+  }
+  function manageCollectionBooks(t){
+    const name=t.moduleGroup,collection=collections.find(c=>c.name===name);
+    if(!collection)return;
+    const available=moduleVisible({...t,moduleGroup:null});
+    const rows=available.slice(0,150),keys=rows.map(r=>pathKey(r.path)),existing=new Set(collection.paths);
+    if(!rows.length){toast('Nenhum livro disponível.');return}
+    modal('Organizar coleção','<p class="note">Marque os livros que devem pertencer à coleção. Os arquivos e o progresso são mantidos.'+
+      (available.length>rows.length?' Mostrando os primeiros 150; use a pesquisa para localizar outros.':'')+'</p>'+
+      '<label class="delete-check"><input type="checkbox" data-collection-all>Marcar todos desta lista</label>'+
+      '<div class="archive-conflict-list">'+rows.map((r,i)=>'<label class="extension-choice"><input type="checkbox" data-collection-book="'+i+'" '+(existing.has(keys[i])?'checked':'')+'><span>'+esc(r.name)+'</span></label>').join('')+'</div>'+
+      '<div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-collection-apply>Salvar</button></div>');
+    const body=$('modalBody'),all=body.querySelector('[data-collection-all]'),boxes=[...body.querySelectorAll('[data-collection-book]')];
+    const sync=()=>{const n=boxes.filter(x=>x.checked).length;all.checked=n===boxes.length;all.indeterminate=n>0&&n<boxes.length};
+    all.onchange=()=>{boxes.forEach(x=>x.checked=all.checked);sync()};
+    boxes.forEach(x=>x.onchange=sync);sync();
+    body.querySelector('[data-collection-apply]').onclick=()=>{
+      const currentCollection=collections.find(c=>c.name===name);
+      if(!currentCollection){closeModal();toast('Coleção indisponível.');return}
+      const checked=boxes.filter(x=>x.checked).map(x=>keys[Number(x.dataset.collectionBook)]);
+      const paths=collectionUpdatePaths(currentCollection.paths,keys,checked);
+      if(saveCollections(collections.map(c=>c===currentCollection?{...c,paths}:c))){closeModal();render()}
+    };
+  }
+  function renameCollection(t){
+    const old=t.moduleGroup,collection=collections.find(c=>c.name===old);
+    if(!collection)return;
+    modal('Renomear coleção','<input maxlength="70" id="collectionRename" value="'+esc(old)+'" aria-label="Nome da coleção"><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-collection-rename-save>Salvar</button></div>');
+    $('modalBody').querySelector('[data-collection-rename-save]').onclick=()=>{
+      const name=$('collectionRename').value.trim();
+      if(!name||collections.some(c=>c.name===name&&c.name!==old)){toast('Informe um nome único.');return}
+      if(!collections.some(c=>c.name===old)){closeModal();toast('Coleção indisponível.');return}
+      if(saveCollections(collections.map(c=>c.name===old?{...c,name}:c))){t.moduleGroup=name;closeModal();render()}
+    };
+  }
   function editCollection(t,remove){
     const selected=t.moduleGroup;
     modal(remove?'Excluir coleção':'Nova coleção', (remove?'<p>Excluir apenas a coleção? Os arquivos e o progresso serão mantidos.</p>':
@@ -2356,7 +2394,7 @@
     let rows=moduleVisible(t);
     if(t.title==='Biblioteca'&&mode==='Coleções'){
       if(t.moduleGroup==null)return html+collectionList(rows)+'</div>';
-      html+='<div class="collection-nav"><button class="module-back" data-module-back>'+iconLabel('back','Coleções')+'</button><button class="module-back" data-collection-delete>'+iconLabel('trash','Excluir coleção')+'</button></div>';
+      html+='<div class="collection-nav"><button class="module-back" data-module-back>'+iconLabel('back','Coleções')+'</button><button class="module-back" data-collection-manage>'+iconLabel('check','Organizar')+'</button><button class="module-back" data-collection-rename>'+iconLabel('edit','Renomear')+'</button><button class="module-back" data-collection-delete>'+iconLabel('trash','Excluir')+'</button></div>';
     }
     if(t.title==='Vídeo'&&mode==='Histórico')html+='<button class="module-primary" data-video-clear-history>'+iconLabel('trash','Limpar histórico')+'</button>';
     if(isMediaModule(t)&&mode==='Playlists'&&t.moduleGroup==null){return html+'<button class="module-primary" data-video-playlist-new>'+iconLabel('plus','Nova playlist')+'</button>'+playlistsFor(t).map(p=>'<button class="module-group" data-module-group="'+esc(p.name)+'">'+icon('playlist')+'<span><strong>'+esc(p.name)+'</strong><small>'+p.paths.length+(t.title==='Música'?' faixa(s)':' vídeo(s)')+'</small></span>'+icon('chevron')+'</button>').join('')+'</div>'}
@@ -2469,9 +2507,11 @@
   }
   function moduleHandle(e){
     const t=current();if(t.kind!=='module')return;
-    const button=e.target.closest('[data-music-tags-batch],[data-module-random],[data-collection-new],[data-collection-delete],[data-convert-batch],[data-convert-output],[data-module-mode],[data-module-group],[data-module-back],[data-module-refresh],[data-module-sort],[data-module-hidden],[data-module-clear],[data-module-conversion],[data-module-open],[data-module-more],[data-module-load],[data-module-play],[data-module-app],[data-module-appinfo],[data-module-metadata],[data-module-view],[data-video-playlist-new],[data-video-playlist-delete],[data-video-clear-history]');
+    const button=e.target.closest('[data-music-tags-batch],[data-module-random],[data-collection-new],[data-collection-delete],[data-collection-manage],[data-collection-rename],[data-convert-batch],[data-convert-output],[data-module-mode],[data-module-group],[data-module-back],[data-module-refresh],[data-module-sort],[data-module-hidden],[data-module-clear],[data-module-conversion],[data-module-open],[data-module-more],[data-module-load],[data-module-play],[data-module-app],[data-module-appinfo],[data-module-metadata],[data-module-view],[data-video-playlist-new],[data-video-playlist-delete],[data-video-clear-history]');
     if(!button)return;e.preventDefault();e.stopImmediatePropagation();
     const d=button.dataset;
+    if(d.collectionManage!==undefined){if(t.title==='Biblioteca')manageCollectionBooks(t);return}
+    if(d.collectionRename!==undefined){if(t.title==='Biblioteca')renameCollection(t);return}
     if(d.collectionNew!==undefined||d.collectionDelete!==undefined){editCollection(t,d.collectionDelete!==undefined);return}
     if(d.musicTagsBatch!==undefined){if(t.title==='Música')musicTagsBatch(t);return}
     if(d.convertBatch!==undefined){conversionBatch(t);return}
