@@ -13,3 +13,17 @@ assert.equal(galleryAppend(null,{prefix:'a',cards:['one']}),false);
 console.log('Pandora visual regression smoke checks OK');
 
 assert.match(source,/modal\('Renomear em lote',/);
+
+const adapter=fs.readFileSync(path.join(__dirname,'../../main/assets/pandora/android-adapter.js'),'utf8');
+const retryStart=adapter.indexOf('  function transferRetryClipboard(');
+const retryEnd=adapter.indexOf('  let nativePasteSequence=',retryStart);
+assert.ok(retryStart>=0&&retryEnd>retryStart);
+const retry=new Function(adapter.slice(retryStart,retryEnd)+';return transferRetryClipboard')();
+const clip={sourcePath:['root','origin'],items:[['a.txt','file'],['b.txt','file']],cut:true};
+assert.equal(retry(clip,{ok:true}),null);
+assert.equal(retry(clip,{ok:false,safRequired:['root']}),clip);
+assert.deepEqual(retry(clip,{ok:false,completed:1,retryNames:['b.txt']}).items,[['b.txt','file']]);
+assert.deepEqual(retry(clip,{ok:false,completed:0,retryNames:['a.txt','b.txt']}).items,clip.items);
+assert.equal(retry(clip,{ok:false,retryNames:[]}),null);
+assert.equal(retry(clip,{ok:false}),null);
+console.log('Pandora transfer retry smoke checks OK');

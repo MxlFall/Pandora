@@ -714,6 +714,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         return result.toString()
     }
 
+    // Only use this for failures before the per-item transfer loop begins.
+    private fun transferPreflightFailure(error:Exception,request:JSONObject):String =
+        JSONObject(failureJson(error)).put("completed",0)
+            .put("retryNames",request.optJSONArray("names")?:JSONArray()).toString()
+
     private fun relativeStoragePath(file:File):JSONArray?{
         val entry=rootFiles.entries.firstOrNull{it.key!="Armazenamento interno"&&PandoraSafPaths.covers(it.value,file)}?:return null
         val parts=JSONArray().put(entry.key)
@@ -1137,18 +1142,19 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
 
     @JavascriptInterface
-    fun action(command:String,requestJson:String):String=try{
-        val request=JSONObject(requestJson)
+    fun action(command:String,requestJson:String):String {
+        val request=try{JSONObject(requestJson)}catch(e:Exception){return failureJson(e)}
+        return try{
         val paths=mutationPaths(command,request)
         when {
             command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveThumbnails","archiveOpen","archiveList","archiveNested","archiveProperties","archiveSearch") ->
                 pathLocks.withReadPaths(if(command=="archiveList")listOf(readFile(request.getJSONArray("path")).canonicalPath)else paths){executeAction(command,request)}
             command=="transfer"&&!request.optBoolean("move",false) -> {
-                val count=selected(request).size
+                val count=request.getJSONArray("names").length()
                 pathLocks.withAccess(paths.take(count),paths.drop(count)){executeAction(command,request)}
             }
             command=="archiveCreate" -> {
-                val count=selected(request).size
+                val count=request.getJSONArray("names").length()
                 pathLocks.withAccess(paths.take(count),paths.drop(count)){executeAction(command,request)}
             }
             command in setOf("moduleConvert","moduleImageEdit","musicTags") -> pathLocks.withAccess(paths.dropLast(1),paths.takeLast(1)){executeAction(command,request)}
@@ -1157,7 +1163,10 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             command=="archiveExtractSelection" -> if(request.optBoolean("move",false))pathLocks.withPaths(paths){executeAction(command,request)}else pathLocks.withAccess(paths.take(1),paths.drop(1)){executeAction(command,request)}
             else -> pathLocks.withPaths(paths){executeAction(command,request)}
         }
-    }catch(e:Exception){failureJson(e)}
+        }catch(e:Exception){
+            if(command=="transfer")transferPreflightFailure(e,request)else failureJson(e)
+        }
+    }
 
     /** Build a new grant-scoped intent for each chooser action. No implicit
      * launch occurs while enumerating installed handlers. */
@@ -1349,27 +1358,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val folder = resolve(request.getJSONArray("folder"))
                 require(folder.isDirectory){"Pasta indisponível."}
                 val name = checkName(request.getString("name"))
-                if(saf.useSaf(folder)){
-                    saf.create(folder,name,request.getString("kind"),request.optString("content",""))
-                    success("Criado: "+name)
-                }else{
-                require(folder.canWrite()){"Pasta sem permissão para escrita."}
-                val file = File(folder, name)
-                require(!file.exists()) { "Já existe um item com esse nome." }
-                val kind = request.getString("kind")
-                val created = when(kind) {
-                    "folder" -> file.mkdir()
-                    "text", "file" -> file.createNewFile()
-                    else -> error("Tipo de criação não permitido.")
-                }
-                require(created) { "Não foi possível criar o item." }
-                if (kind == "text" && request.has("content")) {
-                    val content = request.getString("content")
-                    require(content.length <= 1024 * 1024) { "Texto muito grande." }
-                    file.writeText(content)
-                }
+                val kind=request.getString("kind")
+                val content=request.optString("content","")
+                if(saf.useSaf(folder))saf.create(folder,name,kind,content)
+                else PandoraLocalCreate.create(folder,name,kind,content)
                 success("Criado: $name")
-                }
             }
             "rename" -> {
                 val folder = resolve(request.getJSONArray("folder"))
@@ -1388,11 +1381,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 success(message)
             }
             "transfer" -> {
-                val sources = selected(request)
-                val destination = resolve(request.getJSONArray("destination"))
+                val sources = try{selected(request)}catch(e:Exception){return transferPreflightFailure(e,request)}
+                val destination = try{resolve(request.getJSONArray("destination"))}catch(e:Exception){return transferPreflightFailure(e,request)}
                 val move = request.optBoolean("move", false)
                 val prior=if(move)sources.filter{it.isFile}.associate{it.name to PandoraReading.key(it)}else emptyMap()
-                val report = saf.transfer(sources,destination,move)
+                val report = try{saf.transfer(sources,destination,move)}catch(e:Exception){return transferPreflightFailure(e,request)}
                 if(move)PandoraReading.relocate(activity,prior,report.destinations,destination)
                 JSONObject().put("ok", report.errors.isEmpty())
                     .put("completed", report.completed)

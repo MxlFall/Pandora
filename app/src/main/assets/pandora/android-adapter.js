@@ -277,7 +277,10 @@
       if(!heavy&&!archiveRead)quickWorking=false;
       if(mutationCommands.has(command)){
         if((command==='create'||command==='rename')&&Array.isArray(payload.folder))invalidateLocalDirectory(payload.folder);
-        else invalidateDirectories();
+        else if(command==='transfer'&&Array.isArray(payload.folder)&&Array.isArray(payload.destination)){
+          invalidateLocalDirectory(payload.destination);
+          if(payload.move)invalidateLocalDirectory(payload.folder);
+        }else invalidateDirectories();
       }
       if(command==='transfer'&&payload.move&&response.destinations){
         const from=payload.folder;
@@ -864,7 +867,7 @@
   operation = function(action) {
     const t=current();
     if(action==='more'){mainMenu();return}
-    if (action==='cancelpaste') { clipboard=null; render(); return; }
+    if (action==='cancelpaste') { nativePasteSequence++;clipboard=null; render(); return; }
     if (action==='paste') { startPaste(t); return; }
     if (!isNativeFolder(t.path) && t.path[0]!=='Lixeira') {
       toast('Abra um armazenamento real para esta operação.');
@@ -878,6 +881,7 @@
     if (!names.length) return;
     if (action==='copy'||action==='cut') {
       if (!isNativeFolder(t.path)) { toast('A Lixeira não pode ser copiada daqui.'); return; }
+      nativePasteSequence++;
       clipboard={
         sourcePath:[...t.path],
         items:folderItems(t).filter(([name])=>t.selected.has(name)),
@@ -894,9 +898,22 @@
     if (action==='trashproperties') { detail(); return; }
   };
 
+  function transferRetryClipboard(clip,response){
+    if(response.ok)return null;
+    if(response.safRequired)return clip;
+    if(!Array.isArray(response.retryNames))return null;
+    const remaining=new Set(response.retryNames);
+    const items=clip.items.filter(([name])=>remaining.has(name));
+    return items.length?{...clip,items}:null;
+  }
+  let nativePasteSequence=0;
   startPaste = function(t) {
     if (!clipboard || !isNativeFolder(t.path)) return;
     const clip=clipboard;
+    if(pathKey(clip.sourcePath)===pathKey(t.path)){
+      toast('Escolha uma pasta de destino diferente.');return;
+    }
+    const ticket=++nativePasteSequence;
     const names=clip.items.map(([name])=>name);
     const accepted=perform('transfer',{
       folder:[...clip.sourcePath],
@@ -904,10 +921,8 @@
       destination:[...t.path],
       move:Boolean(clip.cut)
     }, response => {
-      if (clipboard===clip&&(response.ok || response.completed>0)) clipboard=null;
-      if(!clipboard&&!response.ok){
-        if(response.safRequired)clipboard=clip;
-        else if(Array.isArray(response.retryNames)&&response.retryNames.length){const remaining=new Set(response.retryNames);clipboard={...clip,items:clip.items.filter(([name])=>remaining.has(name))};if(!clipboard.items.length)clipboard=null}
+      if(ticket===nativePasteSequence&&(!clipboard||clipboard===clip)){
+        clipboard=transferRetryClipboard(clip,response);
       }
       render();
       toast(response.message || 'Não foi possível transferir.');
@@ -1276,10 +1291,10 @@
     if(action==='delete'||action==='rename'){if(action==='rename'&&files.length!==1)return;zipEditDialog(t,action,files);return}
     if(action==='cut'&&!zipWritable(t)){toast('ZIP somente leitura.');return}
     if(action==='copy'&&z.locked){unlockArchive(t);return}
-    if(action==='copy'||action==='cut'){clipboard=clip;exitSelection();toast(action==='cut'?'Escolha uma pasta comum ou outro diretório de ZIP editável.':'Itens copiados — escolha a pasta de destino.');return}
+    if(action==='copy'||action==='cut'){nativePasteSequence++;clipboard=clip;exitSelection();toast(action==='cut'?'Escolha uma pasta comum ou outro diretório de ZIP editável.':'Itens copiados — escolha a pasta de destino.');return}
     if(action==='extract'){
       if(z.locked){unlockArchive(t);return}
-      if(z.path[0]==='@nested'){clipboard=clip;exitSelection();toast('Escolha uma pasta real e cole para extrair a seleção.');return}
+      if(z.path[0]==='@nested'){nativePasteSequence++;clipboard=clip;exitSelection();toast('Escolha uma pasta real e cole para extrair a seleção.');return}
       const destination=z.path.slice(0,-1);
       modal('Extrair seleção','<p>'+files.length+' item(ns) para '+esc(displayPath(destination))+'</p><p class="note">Os arquivos originais do ZIP não serão alterados.</p><button class="action" data-zip-extract-confirm>Extrair</button>');
       $('modalBody').querySelector('[data-zip-extract-confirm]').addEventListener('click',()=>{
@@ -2505,7 +2520,7 @@
     const rows=clip.items.slice(0,200).map(([name,type],i)=>'<div class="advanced-manager-row">'+iconFor(type)+'<span class="advanced-manager-name"><span>'+esc(name)+'</span></span><button data-clip-remove="'+i+'" aria-label="Remover da transferência">'+icon('close')+'</button></div>').join('');
     modal('Área de transferência','<p class="note">'+(clip.cut?'Recortar':'Copiar')+' · '+clip.items.length+' item(ns)</p><p class="note">'+esc(source)+'</p><div class="advanced-manager-list">'+rows+'</div>'+(clip.items.length>200?'<p class="note">Primeiros 200 itens. Os demais permanecem na seleção.</p>':'')+'<div class="dialog-actions"><button class="action secondary" data-clip-clear>Limpar</button><button class="action" data-modal-action="close">OK</button></div>');
     $('modalBody').querySelectorAll('[data-clip-remove]').forEach(b=>b.addEventListener('click',()=>{if(clipboard!==clip)return;const i=Number(b.dataset.clipRemove);const items=clip.items.filter((_,j)=>j!==i);clipboard=items.length?{...clip,items}:null;render();clipboardDialog()},{once:true}));
-    $('modalBody').querySelector('[data-clip-clear]').addEventListener('click',()=>{if(clipboard===clip)clipboard=null;closeModal();render();toast('Área de transferência limpa. Nenhum arquivo foi apagado.')},{once:true});
+    $('modalBody').querySelector('[data-clip-clear]').addEventListener('click',()=>{if(clipboard===clip){nativePasteSequence++;clipboard=null}closeModal();render();toast('Área de transferência limpa. Nenhum arquivo foi apagado.')},{once:true});
   }
   const managerMainMenu=mainMenu;
   mainMenu=function(){
