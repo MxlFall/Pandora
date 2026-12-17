@@ -206,6 +206,38 @@ internal object PandoraPsdLayers {
         require(doc.file.length()==doc.length&&doc.file.lastModified()==doc.modified){"Documento alterado durante a leitura."}
         return result
     }
+    data class Thumbnail(val width:Int,val height:Int,val pixels:IntArray)
+
+    /** Isolated layer pixels, including hidden layers, cropped to the layer bounds.
+     * Decode only sampled rows; never allocate a full-sized layer bitmap. */
+    fun thumbnail(doc:Document,index:Int,maxSide:Int=64):Thumbnail{
+        require(index in doc.layers.indices&&maxSide in 16..128)
+        val layer=doc.layers[index]
+        val width=layer.right-layer.left;val height=layer.bottom-layer.top
+        if(width==0||height==0)return Thumbnail(1,1,intArrayOf(0))
+        require(doc.file.length()==doc.length&&doc.file.lastModified()==doc.modified){"Documento alterado."}
+        val scale=minOf(1.0,maxSide.toDouble()/max(width,height))
+        val w=max(1,(width*scale).toInt());val h=max(1,(height*scale).toInt())
+        val pixels=IntArray(w*h){0xff000000.toInt()}
+        val xs=IntArray(w){(it.toLong()*width/w).toInt()}
+        RandomAccessFile(doc.file,"r").use{r->
+            val offsets=layer.channels.map{rowOffsets(r,it,width,height,doc.version)}
+            for(y in 0 until h){
+                interrupted()
+                val ly=(y.toLong()*height/h).toInt()
+                for((j,c) in layer.channels.withIndex()){
+                    val bytes=row(r,c,offsets[j],ly,width)
+                    for(x in 0 until w){
+                        val at=y*w+x
+                        pixels[at]=put(pixels[at],c.id,bytes[xs[x]].toInt() and 255,doc.color)
+                    }
+                }
+            }
+        }
+        require(doc.file.length()==doc.length&&doc.file.lastModified()==doc.modified){"Documento alterado."}
+        return Thumbnail(w,h,pixels)
+    }
+
     /** The merged bitmap provides an independent reference for selecting layer order.
      * Ibis exports can use the opposite order to other PSD writers. Never guess when
      * the two candidate compositions visibly disagree with the merged reference.
