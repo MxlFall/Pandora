@@ -2141,6 +2141,38 @@
   }
 
   const tagFields={title:'Título',artist:'Artista',album:'Álbum',albumArtist:'Artista do álbum',track:'Faixa',disc:'Disco',year:'Ano',genre:'Gênero',composer:'Compositor',copyright:'Direitos autorais',comment:'Comentário',lyrics:'Letra incorporada'};
+  function musicNameTags(name,pattern){
+    const base=String(name).replace(/\.[^.]+$/,'').trim();
+    if(!base)return null;
+    if(pattern==='title')return {title:base};
+    const split=base.indexOf(' - ');
+    if(split<1)return null;
+    const left=base.slice(0,split).trim(),title=base.slice(split+3).trim();
+    if(!left||!title)return null;
+    if(pattern==='artist')return {artist:left,title};
+    if(pattern==='track'&&/^\d{1,5}$/.test(left))return {track:left,title};
+    return null;
+  }
+  function musicTagFilename(metadata,name,pattern){
+    const title=String(metadata.title||'').trim(),artist=String(metadata.artist||'').trim();
+    const track=String(metadata.track||'').trim().match(/^(\d{1,5})(?:\/\d{1,5})?$/);
+    if(!title)return '';
+    let base=title;
+    if(pattern==='artist'){if(!artist)return '';base=artist+' - '+title}
+    else if(pattern==='track'){if(!track)return '';base=track[1].padStart(2,'0')+' - '+title}
+    else if(pattern!=='title')return '';
+    base=base.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g,'_').replace(/^[. ]+|[. ]+$/g,'');
+    if(!base)return '';
+    const extension=String(name).match(/\.[a-zA-Z0-9]{1,12}$/);
+    if(!extension)return '';
+    let limited='',bytes=0;
+    for(const ch of base){
+      const cp=ch.codePointAt(0),n=cp<=127?1:cp<=2047?2:cp<=65535?3:4;
+      if(bytes+n+extension[0].length>255)break;
+      limited+=ch;bytes+=n;
+    }
+    return limited.replace(/[. ]+$/g,'')+extension[0];
+  }
   function editTags(row){
     const path=row.path;
     modal('Editar MP3','<div class="music-tag-form"><p role="status">Lendo metadados…</p></div>');
@@ -2152,11 +2184,18 @@
       form.innerHTML='<div class="tag-cover"><img alt="Capa" '+(row.thumb?'src="'+esc(row.thumb)+'"':'hidden')+'><span data-cover-placeholder '+(row.thumb?'hidden':'')+'>'+icon('music')+'</span>'+
         '<div><label class="tag-pick">Escolher capa<input type="file" accept="image/png,image/jpeg"></label>'+
         '<label class="delete-check"><input type="checkbox" data-remove-cover>Retirar capas</label></div></div>'+
+        '<div class="dialog-actions"><select data-name-tag-pattern aria-label="Formato do nome"><option value="title">Título</option><option value="artist">Artista - Título</option><option value="track">Faixa - Título</option></select><button class="action secondary" data-name-to-tags>Tags do nome</button></div>'+
         Object.entries(tagFields).map(([key,label])=>'<label>'+label+(['comment','lyrics'].includes(key)?
           '<textarea rows="'+(key==='lyrics'?6:3)+'" maxlength="'+(key==='lyrics'?32768:2048)+'" data-tag="'+key+'" style="width:100%;resize:vertical;box-sizing:border-box">'+esc(metadata[key]||'')+'</textarea>':
           '<input maxlength="512" data-tag="'+key+'" value="'+esc(metadata[key]||'')+'">')+'</label>').join('')+
         '<p class="note">Salva em Documents/Pandora/Músicas Editadas sem alterar o original. Uma nova imagem substitui todas as capas. Alterar comentário ou letra substitui os respectivos quadros ID3; não altera o áudio.</p>'+
         '<div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-save-mp3>Salvar cópia</button></div>';
+      form.querySelector('[data-name-to-tags]').onclick=()=>{
+        const fields=musicNameTags(row.name,form.querySelector('[data-name-tag-pattern]').value);
+        if(!fields){toast('O nome não corresponde ao formato escolhido.');return}
+        for(const [key,value] of Object.entries(fields))form.querySelector('[data-tag="'+key+'"]').value=value.slice(0,512);
+        toast('Confira os campos antes de salvar.');
+      };
       const picker=form.querySelector('[type=file]'),remove=form.querySelector('[data-remove-cover]'),save=form.querySelector('[data-save-mp3]');
       let cover;
       const preview=form.querySelector('img'),placeholder=form.querySelector('[data-cover-placeholder]');
@@ -2182,6 +2221,36 @@
         if(!Object.keys(fields).length&&!remove.checked&&cover===undefined){toast('Nenhuma alteração.');return}
         const payload={path,modified:row.modified,size:row.size,fields,cover:remove.checked?'':cover};
         if(perform('musicTags',payload,result=>{toast(result.message);render()}))closeModal();
+      };
+    }))closeModal();
+  }
+
+  function renameMusicFromTags(row){
+    modal('Renomear por tags','<div data-music-rename-form><p role="status">Lendo metadados…</p></div>');
+    const form=$('modalBody').querySelector('[data-music-rename-form]');
+    if(!perform('moduleMetadata',{paths:[row.path]},response=>{
+      if(!form.isConnected||$('modal').classList.contains('hidden'))return;
+      const metadata=response.items&&response.items[0]&&response.items[0].metadata;
+      if(!metadata){form.textContent='Metadados indisponíveis.';return}
+      form.innerHTML='<label>Formato<select data-music-name-pattern><option value="artist">Artista - Título</option><option value="title">Título</option><option value="track">Faixa - Título</option></select></label>'+
+        '<label>Novo nome<input data-music-new-name maxlength="255"></label><p class="note">Apenas o nome será alterado. O áudio será mantido. Arquivos LRC externos não são renomeados automaticamente; confira a letra depois. Feche a reprodução antes de renomear.</p>'+
+        '<div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-music-rename-save>Renomear</button></div>';
+      const pattern=form.querySelector('[data-music-name-pattern]'),input=form.querySelector('[data-music-new-name]'),save=form.querySelector('[data-music-rename-save]');
+      const refresh=()=>{input.value=musicTagFilename(metadata,row.name,pattern.value);if(!input.value)input.placeholder='Tags insuficientes'};
+      pattern.onchange=refresh;refresh();
+      save.onclick=()=>{
+        const name=input.value.trim(),extension=row.name.slice(row.name.lastIndexOf('.'));
+        if(!name||!validItemName(name)||!name.endsWith(extension)){toast('Informe um nome válido mantendo a extensão.');return}
+        if(name===row.name){closeModal();toast('Nenhuma alteração.');return}
+        if(perform('rename',{folder:row.folder,changes:[{old:row.name,name,modified:row.modified,size:row.size}]},r=>{
+          if(!r.ok){save.disabled=false;toast(r.message);return}
+          const remap=path=>pathKey(path)===pathKey(row.path)?[...row.folder,name]:path;
+          favorites=favorites.map(remap);saveFavorites();remapLists(remap);
+          for(const kind of Object.keys(moduleLabels))moduleRules[kind]=hiddenRulePaths(kind).map(remap);
+          persistModuleRules();closeModal();toast(r.message);render();
+        }))save.disabled=true;
+        // A failed rename must not leave the dialog permanently disabled.
+        if(!form.isConnected)return;
       };
     }))closeModal();
   }
@@ -2343,7 +2412,7 @@
   }
   function moduleOptionsDialog(r){
     if(!r)return;moduleDialogRow=r;
-    modal('Opções','<p>'+esc(r.name)+'</p><div class="module-dialog-actions">'+(r.kind==='book'?'<button class="action" data-book-collections>'+iconLabel('books','Coleções')+'</button>':'')+(r.kind==='audio'&&r.ext==='mp3'?'<button class="action" data-edit-mp3>'+iconLabel('edit','Editar tags e capa')+'</button>':'')+'<button class="action secondary" data-module-delete="'+r.id+'">'+iconLabel('trash','Apagar')+'</button><button class="action secondary" data-module-locate="'+r.id+'">'+icon('folder')+' Localizar na pasta</button><button class="action secondary" data-module-favorite="'+r.id+'">'+icon('star')+' Adicionar aos favoritos</button><button class="action secondary" data-module-hide="'+r.id+'">'+icon('eye')+' Esconder deste módulo</button><button class="action secondary" data-module-external="'+r.id+'">'+icon('open')+' Abrir com</button>'+(['video','audio'].includes(r.kind)?'<button class="action secondary" data-video-playlist-add>'+iconLabel('playlist','Adicionar à playlist')+'</button>'+(moduleMode(current())==='Playlists'&&current().moduleGroup?'<button class="action secondary" data-video-playlist-remove>'+iconLabel('trash','Remover da playlist')+'</button>':''):'')+'</div>');
+    modal('Opções','<p>'+esc(r.name)+'</p><div class="module-dialog-actions">'+(r.kind==='book'?'<button class="action" data-book-collections>'+iconLabel('books','Coleções')+'</button>':'')+(r.kind==='audio'&&r.ext==='mp3'?'<button class="action" data-edit-mp3>'+iconLabel('edit','Editar tags e capa')+'</button>':'')+(r.kind==='audio'?'<button class="action secondary" data-music-rename>'+iconLabel('edit','Renomear por tags')+'</button>':'')+'<button class="action secondary" data-module-delete="'+r.id+'">'+iconLabel('trash','Apagar')+'</button><button class="action secondary" data-module-locate="'+r.id+'">'+icon('folder')+' Localizar na pasta</button><button class="action secondary" data-module-favorite="'+r.id+'">'+icon('star')+' Adicionar aos favoritos</button><button class="action secondary" data-module-hide="'+r.id+'">'+icon('eye')+' Esconder deste módulo</button><button class="action secondary" data-module-external="'+r.id+'">'+icon('open')+' Abrir com</button>'+(['video','audio'].includes(r.kind)?'<button class="action secondary" data-video-playlist-add>'+iconLabel('playlist','Adicionar à playlist')+'</button>'+(moduleMode(current())==='Playlists'&&current().moduleGroup?'<button class="action secondary" data-video-playlist-remove>'+iconLabel('trash','Remover da playlist')+'</button>':''):'')+'</div>');
   }
   function conversionBatch(t){
     const c=conversions.find(x=>x.id===t.conversion),rows=moduleVisible(t).slice(0,100);
@@ -2436,10 +2505,11 @@
   }
   $('pages').addEventListener('click',moduleHandle,true);
   $('modal').addEventListener('click',e=>{
-    const button=e.target.closest('[data-edit-mp3],[data-book-collections],[data-module-confirm-convert],[data-module-confirm-extract],[data-module-delete],[data-module-locate],[data-module-favorite],[data-module-external],[data-module-hide],[data-module-sort-value],[data-video-playlist-create],[data-video-playlist-add],[data-video-playlist-pick],[data-video-playlist-remove],[data-video-playlist-confirm-delete],[data-video-confirm-clear-history]');
+    const button=e.target.closest('[data-music-rename],[data-edit-mp3],[data-book-collections],[data-module-confirm-convert],[data-module-confirm-extract],[data-module-delete],[data-module-locate],[data-module-favorite],[data-module-external],[data-module-hide],[data-module-sort-value],[data-video-playlist-create],[data-video-playlist-add],[data-video-playlist-pick],[data-video-playlist-remove],[data-video-playlist-confirm-delete],[data-video-confirm-clear-history]');
     if(!button)return;e.preventDefault();e.stopImmediatePropagation();
     const d=button.dataset,t=current();
     if(d.bookCollections!==undefined&&(moduleDialogRow == null ? void 0 : moduleDialogRow.kind)==='book')return addToCollection(moduleDialogRow);
+    if(d.musicRename!==undefined&&(moduleDialogRow == null ? void 0 : moduleDialogRow.kind)==='audio')return renameMusicFromTags(moduleDialogRow);
     if(d.editMp3!==undefined&&(moduleDialogRow == null ? void 0 : moduleDialogRow.kind)==='audio')return editTags(moduleDialogRow);
     if(d.videoConfirmClearHistory!==undefined){android.clearVideoHistory();syncVideoHistory();closeModal();render();return}
     if(d.videoPlaylistCreate!==undefined){const name=((()=>{var _$; return (_$ = $('videoPlaylistName')) == null ? void 0 : _$.value.trim()})());if(!name||playlistsFor(t).some(p=>p.name===name)||playlistsFor(t).length>=100){toast('Nome inválido, repetido ou limite de playlists.');return}playlistsFor(t).push({name,paths:[]});playlistSave(t);closeModal();render();return}

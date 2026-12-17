@@ -87,4 +87,21 @@ class PandoraLyricsTest {
         }
         assertFalse(PandoraLyrics.hasImported(directory,audio))
     }
+
+    @Test fun importedLyricsFollowSingleRenameWithoutOverwriting(){
+        val audio=temp.newFile("before.mp3")
+        val directory=temp.newFolder("private")
+        PandoraLyrics.import(directory,audio,"[00:01]Letra".byteInputStream())
+        val old=audio.canonicalPath
+        val target=File(temp.root,"after.mp3")
+        assertTrue(audio.renameTo(target))
+        PandoraLyrics.relocateImported(directory,old,target)
+        assertFalse(PandoraLyrics.hasImported(directory,audio))
+        assertEquals("Letra",PandoraLyrics.load(target,directory)!!.text)
+        val other=temp.newFile("other.mp3")
+        PandoraLyrics.import(directory,other,"Outra".byteInputStream())
+        assertThrows(IllegalArgumentException::class.java){PandoraLyrics.relocateImported(directory,target.canonicalPath,other)}
+        assertEquals("Letra",PandoraLyrics.load(target,directory)!!.text)
+        assertEquals("Outra",PandoraLyrics.load(other,directory)!!.text)
+    }
 }

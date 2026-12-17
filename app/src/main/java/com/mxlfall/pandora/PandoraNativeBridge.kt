@@ -1445,12 +1445,23 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     val original = File(folder, checkName(change.getString("old")))
                     val target = File(folder, checkName(change.getString("name")))
                     require(original.exists()) { "Arquivo original não encontrado." }
+                    if(change.has("modified")||change.has("size")){
+                        require(original.isFile&&original.lastModified()==change.getLong("modified")&&original.length()==change.getLong("size")){
+                            "O arquivo foi alterado. Atualize a lista."
+                        }
+                    }
                     RenamePlan(original, target)
                 }
                 val prior=plan.filter{it.source.isFile}.associate{it.source.name to PandoraReading.key(it.source)}
+                val single=plan.singleOrNull()?.takeIf{it.source.isFile&&it.source!=it.target}
+                val lyricDirectory=File(activity.filesDir,"music-lyrics")
+                val oldLyricPath=single?.source?.canonicalPath
                 val message=if(saf.useSaf(folder))saf.rename(folder,plan)else BatchRename.apply(plan)
                 PandoraReading.relocate(activity,prior,plan.associate{it.source.name to it.target.name},folder)
-                success(message)
+                val lyricWarning=if(single!=null&&oldLyricPath!=null){
+                    runCatching{PandoraLyrics.relocateImported(lyricDirectory,oldLyricPath,single.target)}.exceptionOrNull()
+                }else null
+                success(message+if(lyricWarning!=null)" A letra importada foi mantida no vínculo anterior."else "")
             }
             "transfer" -> {
                 val sources = try{selected(request)}catch(e:Exception){return transferPreflightFailure(e,request)}

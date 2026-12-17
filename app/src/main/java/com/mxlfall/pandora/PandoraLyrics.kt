@@ -127,12 +127,25 @@ internal object PandoraLyrics {
     fun sidecar(audio: File): Document? = sidecarText(audio)?.let(::parse)
 
     private fun importedFile(directory:File,audio:File):File {
-        val key=MessageDigest.getInstance("SHA-256").digest(audio.canonicalPath.toByteArray(Charsets.UTF_8))
+        return importedPath(directory,audio.canonicalPath)
+    }
+
+    private fun importedPath(directory:File,path:String):File {
+        val key=MessageDigest.getInstance("SHA-256").digest(path.toByteArray(Charsets.UTF_8))
             .joinToString(""){ "%02x".format(Locale.ROOT,it.toInt() and 255) }
         return File(directory,key+".lrc")
     }
 
     fun hasImported(directory:File,audio:File)=importedFile(directory,audio).isFile
+
+    /** Only called after a successful single rename. Never overwrite another imported lyric. */
+    fun relocateImported(directory:File,oldCanonicalPath:String,target:File){
+        val from=importedPath(directory,oldCanonicalPath)
+        val to=importedFile(directory,target)
+        if(from==to||!from.isFile)return
+        require(!to.exists()){"Já existe letra vinculada ao destino."}
+        Files.move(from.toPath(),to.toPath())
+    }
 
     /** Validate before replacing the private copy. The audio and external LRC remain untouched. */
     fun import(directory:File,audio:File,input:InputStream) {

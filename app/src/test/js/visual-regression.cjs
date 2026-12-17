@@ -72,3 +72,15 @@ assert.equal(parent.count,3);assert.equal(parent.size,60);assert.equal(parent.co
 assert.equal(albums.hierarchy.find(x=>x.path.join('/')==='SD').count,3);
 assert.deepEqual(buildAlbums([]).albums,[]);
 assert.doesNotMatch(source,/galleryMediaGroupKey|galleryGroupLabel/);
+
+const musicNamesStart=adapter.indexOf('  function musicNameTags('),musicNamesEnd=adapter.indexOf('  function editTags(',musicNamesStart);
+assert.ok(musicNamesStart>=0&&musicNamesEnd>musicNamesStart);
+const musicNames=new Function(adapter.slice(musicNamesStart,musicNamesEnd)+';return {musicNameTags,musicTagFilename}')();
+assert.deepEqual(musicNames.musicNameTags('Artista - Música - Ao vivo.mp3','artist'),{artist:'Artista',title:'Música - Ao vivo'});
+assert.deepEqual(musicNames.musicNameTags('07 - Música.mp3','track'),{track:'07',title:'Música'});
+assert.deepEqual(musicNames.musicNameTags('Música.FLAC','title'),{title:'Música'});
+assert.equal(musicNames.musicNameTags('Sem separador.mp3','artist'),null);
+assert.equal(musicNames.musicTagFilename({artist:'A/B',title:'Música?'},'a.MP3','artist'),'A_B - Música_.MP3');
+assert.equal(musicNames.musicTagFilename({track:'3/12',title:'Música'},'a.mp3','track'),'03 - Música.mp3');
+assert.equal(musicNames.musicTagFilename({title:'Música'},'a.mp3','artist'),'');
+assert.ok(Buffer.byteLength(musicNames.musicTagFilename({title:'😀'.repeat(100)},'a.mp3','title'),'utf8')<=255);
