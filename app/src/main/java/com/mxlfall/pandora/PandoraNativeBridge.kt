@@ -1321,6 +1321,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val inputs=conversionInputs(request)
                 val mode=request.getString("mode");val limit=request.optInt("limit",1920)
                 val ext=request.optString("ext","png");val quality=request.optInt("quality",90)
+                val brightness=request.optInt("brightness",0);val contrast=request.optInt("contrast",0);val saturation=request.optInt("saturation",100)
+                PandoraImageEdit.checkColor(brightness,contrast,saturation)
                 require(mode in PandoraImageEdit.modes&&ext in setOf("png","jpg")&&limit in 128..4096&&quality in 1..100){"Configuração inválida."}
                 require(mode=="resize"||inputs.size==1){"Edição individual necessária."}
                 val folder=prepareModuleFolder("Imagens Editadas")
@@ -1330,7 +1332,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 for(source in inputs){
                     if(PandoraOperation.current.get()?.cancelled==true||Thread.currentThread().isInterrupted)break
                     try{
-                        outputs.add(PandoraImageEdit.apply(source,folder,mode,limit,ext,quality,cap).name)
+                        outputs.add(PandoraImageEdit.apply(source,folder,mode,limit,ext,quality,cap,brightness,contrast,saturation).name)
                     }catch(e:OperationCancelled){break}
                     catch(e:Exception){errors.add(source.name+": "+PandoraStorageErrors.describe(e))}
                     catch(_:OutOfMemoryError){errors.add(source.name+": Memória insuficiente.");break}

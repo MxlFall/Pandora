@@ -12,4 +12,14 @@ class PandoraImageEditTest {
         assertEquals(800 to 800,PandoraImageEdit.cropSize(1200,800,1.0))
         assertEquals(1600 to 900,PandoraImageEdit.cropSize(1600,1200,16.0/9))
     }
+
+    @Test fun extraRatiosAndColorLimits(){
+        assertEquals(9.0/16,PandoraImageEdit.ratio("portrait")!!,0.00001)
+        assertEquals(4.0/3,PandoraImageEdit.ratio("photo")!!,0.00001)
+        assertEquals(450 to 800,PandoraImageEdit.cropSize(1200,800,9.0/16))
+        PandoraImageEdit.checkColor(-100,100,200)
+        assertTrue(runCatching{PandoraImageEdit.checkColor(101,0,100)}.isFailure)
+        assertTrue(runCatching{PandoraImageEdit.checkColor(0,-101,100)}.isFailure)
+        assertTrue(runCatching{PandoraImageEdit.checkColor(0,0,201)}.isFailure)
+    }
 }

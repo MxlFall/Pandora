@@ -8,7 +8,49 @@ import kotlin.math.*
 
 internal object PandoraImageEdit {
     val supported=setOf("jpg","jpeg","jpe","png","bmp","webp")
-    val modes=setOf("resize","rotateRight","rotateLeft","rotate180","mirrorX","mirrorY","square","wide","gray")
+    val modes=setOf("resize","rotateRight","rotateLeft","rotate180","mirrorX","mirrorY","square","wide","portrait","photo","gray","color")
+    fun ratio(mode:String):Double?=when(mode){"square"->1.0;"wide"->16.0/9;"portrait"->9.0/16;"photo"->4.0/3;else->null}
+    fun checkColor(brightness:Int,contrast:Int,saturation:Int){
+        require(brightness in -100..100&&contrast in -100..100&&saturation in 0..200){"Ajustes de cor inválidos."}
+    }
+    private fun colorFilter(brightness:Int,contrast:Int,saturation:Int):ColorMatrixColorFilter{
+        checkColor(brightness,contrast,saturation)
+        val factor=1f+contrast/100f
+        val offset=128f*(1f-factor)+brightness*2.55f
+        val matrix=ColorMatrix().apply{setSaturation(saturation/100f)}
+        matrix.postConcat(ColorMatrix(floatArrayOf(factor,0f,0f,0f,offset,0f,factor,0f,0f,offset,0f,0f,factor,0f,offset,0f,0f,0f,1f,0f)))
+        return ColorMatrixColorFilter(matrix)
+    }
+    /** Same transform for the bounded preview and exported image. Does not own input. */
+    fun transform(bitmap:Bitmap,mode:String,limit:Int,brightness:Int=0,contrast:Int=0,saturation:Int=100):Bitmap{
+        require(mode in modes)
+        checkColor(brightness,contrast,saturation)
+        return when(mode){
+            "resize"->{
+                val (w,h)=fit(bitmap.width,bitmap.height,limit)
+                if(w==bitmap.width&&h==bitmap.height)bitmap else Bitmap.createScaledBitmap(bitmap,w,h,true)
+            }
+            "rotateRight","rotateLeft","rotate180","mirrorX","mirrorY"->{
+                val matrix=Matrix().apply{when(mode){
+                    "rotateRight"->setRotate(90f)
+                    "rotateLeft"->setRotate(-90f)
+                    "rotate180"->setRotate(180f)
+                    "mirrorX"->setScale(-1f,1f)
+                    else->setScale(1f,-1f)
+                }}
+                Bitmap.createBitmap(bitmap,0,0,bitmap.width,bitmap.height,matrix,true)
+            }
+            "square","wide","portrait","photo"->{
+                val (w,h)=cropSize(bitmap.width,bitmap.height,ratio(mode)!!)
+                Bitmap.createBitmap(bitmap,(bitmap.width-w)/2,(bitmap.height-h)/2,w,h)
+            }
+            "gray","color"->Bitmap.createBitmap(bitmap.width,bitmap.height,Bitmap.Config.ARGB_8888).also{out->
+                val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{colorFilter=colorFilter(brightness,contrast,if(mode=="gray")0 else saturation)}
+                Canvas(out).drawBitmap(bitmap,0f,0f,paint)
+            }
+            else->bitmap
+        }
+    }
     fun fit(w:Int,h:Int,limit:Int):Pair<Int,Int>{
         require(w>0&&h>0&&limit in 128..4096){"Dimensões inválidas."}
         val scale=minOf(1.0,limit.toDouble()/max(w,h))
@@ -19,8 +61,9 @@ internal object PandoraImageEdit {
         return if(w.toDouble()/h>ratio)max(1,(h*ratio).roundToInt().coerceAtMost(w)) to h
             else w to max(1,(w/ratio).roundToInt().coerceAtMost(h))
     }
-    fun apply(source:File,folder:File,mode:String,limit:Int,ext:String,quality:Int,maxPixels:Long):File{
+    fun apply(source:File,folder:File,mode:String,limit:Int,ext:String,quality:Int,maxPixels:Long,brightness:Int=0,contrast:Int=0,saturation:Int=100):File{
         require(mode in modes&&ext in setOf("png","jpg")&&quality in 1..100&&limit in 128..4096){"Edição inválida."}
+        checkColor(brightness,contrast,saturation)
         require(source.isFile&&source.canRead()&&!Files.isSymbolicLink(source.toPath())&&source.extension.lowercase() in supported){"Formato de origem não suportado."}
         require(folder.isDirectory&&folder.canWrite()){"Pasta de saída indisponível."}
         val length=source.length();val modified=source.lastModified()
@@ -38,27 +81,7 @@ internal object PandoraImageEdit {
         try{
             PandoraOperation.check()
             if(Thread.currentThread().isInterrupted)throw OperationCancelled()
-            transformed=when(mode){
-                "rotateRight","rotateLeft","rotate180","mirrorX","mirrorY"->{
-                    val matrix=Matrix().apply{when(mode){
-                        "rotateRight"->setRotate(90f)
-                        "rotateLeft"->setRotate(-90f)
-                        "rotate180"->setRotate(180f)
-                        "mirrorX"->setScale(-1f,1f)
-                        else->setScale(1f,-1f)
-                    }}
-                    Bitmap.createBitmap(bitmap,0,0,bitmap.width,bitmap.height,matrix,true)
-                }
-                "square","wide"->{
-                    val (w,h)=cropSize(bitmap.width,bitmap.height,if(mode=="square")1.0 else 16.0/9)
-                    Bitmap.createBitmap(bitmap,(bitmap.width-w)/2,(bitmap.height-h)/2,w,h)
-                }
-                "gray"->Bitmap.createBitmap(bitmap.width,bitmap.height,Bitmap.Config.ARGB_8888).also{out->
-                    val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{colorFilter=ColorMatrixColorFilter(ColorMatrix().apply{setSaturation(0f)})}
-                    Canvas(out).drawBitmap(bitmap,0f,0f,paint)
-                }
-                else->bitmap
-            }
+            transformed=transform(bitmap,mode,limit,brightness,contrast,saturation)
             val output=if(ext=="jpg"&&transformed.hasAlpha()){
                 Bitmap.createBitmap(transformed.width,transformed.height,Bitmap.Config.ARGB_8888).also{
                     flattened=it;Canvas(it).apply{drawColor(Color.WHITE);drawBitmap(transformed,0f,0f,null)}
