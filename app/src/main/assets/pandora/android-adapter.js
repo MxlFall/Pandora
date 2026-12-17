@@ -1113,7 +1113,7 @@
     z.folder=folder;z.entries=[];z.byName=new Map();z.total=0;z.limit=100;z.loading=true;z.fetching=true;z.error='';z.sorted=null;
     tab.title=folder?folder.split('/').slice(-1)[0]:z.name;
     tab.path=['ZIP',...z.path,...(folder?folder.split('/'):[])];
-    tab._resetScroll=true;tab._scrollTop=0;tab.selected.clear();selectionMode=false;clearSearch();render();
+    tab._resetScroll=true;tab._scrollTop=0;tab.selected.clear();selectionMode=false;rangeSelection=null;clearSearch();render();
     const valid=()=>tabs.includes(tab)&&z.generation===gen;
     function load(offset){
       if(!valid())return;
@@ -1668,7 +1668,14 @@
       const t=current(),queue=itemList(t).filter(f=>t.selected.has(f.name)&&f.type==='video').map(f=>({name:f.name,path:[...t.path]}));
       hideMenu();exitSelection();openVideoQueue(queue);return;
     }
-    if(action==='playlist'){hideMenu();toast('Essa função ainda não está disponível no Android.');return;}
+    if(action==='playlist'){
+      const t=current();hideMenu();
+      if(!isNativeFolder(t.path)){toast('Abra uma pasta do armazenamento.');return}
+      const queue=itemList(t).filter(f=>t.selected.has(f.name)&&documentKind(f.name,f.type)==='audio').map(f=>filePath(t.path,f.name));
+      if(!queue.length){toast('Selecione músicas para reproduzir.');return}
+      if(queue.length>500){toast('Selecione até 500 músicas por fila.');return}
+      perform('documentViewer',{path:queue[0],mode:'audio',queue,shuffle:false},r=>{if(r.ok){if(current()===t)exitSelection()}else toast(r.message||'Não foi possível abrir a fila.')});return;
+    }
     return originalCommand(action);
   };
   galleryCapture = function(file) {

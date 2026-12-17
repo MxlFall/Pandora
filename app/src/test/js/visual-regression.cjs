@@ -27,3 +27,20 @@ assert.deepEqual(retry(clip,{ok:false,completed:0,retryNames:['a.txt','b.txt']})
 assert.equal(retry(clip,{ok:false,retryNames:[]}),null);
 assert.equal(retry(clip,{ok:false}),null);
 console.log('Pandora transfer retry smoke checks OK');
+
+const namesCode=extract('function makeBatchNames(','function advancedBatchNames(');
+const renameTools=new Function(namesCode+';return {makeBatchNames,makeFileBatchNames}')();
+const names=['a.jpg','b.png','c.jpg'];
+assert.deepEqual(renameTools.makeFileBatchNames(names,'number','','009','','',true),['009.jpg','010.png','011.jpg']);
+assert.deepEqual(renameTools.makeFileBatchNames(names,'number','','99','','png',true),['99.png','100.png','101.png']);
+assert.deepEqual(renameTools.makeFileBatchNames(names,'number','','1','','png'),['a.png','b.png','c.png']);
+assert.deepEqual(renameTools.makeBatchNames(names,'number','Foto','01',''),['Foto 01','Foto 02','Foto 03']);
+assert.deepEqual(renameTools.makeBatchNames(names,'number','','999999999999999999999','',true),['999999999999999999999','1000000000000000000000','1000000000000000000001']);
+assert.deepEqual(renameTools.makeBatchNames(names,'prefix','','','x'),['xa.jpg','xb.png','xc.jpg']);
+assert.throws(()=>renameTools.makeBatchNames(names,'number','','-1','',true));
+const range=new Function(extract('function rangeNames(','function rangeActive(')+';return rangeNames')();
+assert.deepEqual(range(['a','b','c','d'],'b','d'),['b','c','d']);
+assert.deepEqual(range(['a','b','c','d'],'d','b'),['b','c','d']);
+assert.deepEqual(range(['a','b','c','d'],'c','c'),['c']);
+assert.deepEqual(range(['a','b','c','d'],'x','c'),[]);
+console.log('Pandora numbering and range selection checks OK');
