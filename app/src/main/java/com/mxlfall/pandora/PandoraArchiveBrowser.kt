@@ -68,7 +68,7 @@ internal object PandoraArchiveBrowser {
                 }
             }
             Index(folders.mapValues { (_, items) ->
-                items.values.sortedWith(compareBy<Item> { !it.folder }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.name })
+                items.values.sortedWith(compareBy<Item> { !it.folder }.thenComparator { a,b -> PandoraDocumentFormats.comparePages(a.name,b.name) })
             },nodes,pathChars).also { value ->
                 cached[key]=value
                 while(cached.size>4||cached.values.sumOf{it.nodes}>50000||cached.values.sumOf{it.chars}>8_000_000L)cached.remove(cached.keys.first())

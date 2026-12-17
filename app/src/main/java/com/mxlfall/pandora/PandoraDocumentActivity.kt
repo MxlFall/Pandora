@@ -314,7 +314,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                     Rendered(content.size.toLong(),content[target.coerceIn(0,content.lastIndex.toLong()).toInt()])
                 }
                 "pdf"->pdf(source,target)
-                "cbz"->if(source.extension.equals("cbr",true))rarComic(source,target)else comic(source,target,names)
+                "cbz"->comic(source,target,names)
                 else->error("Formato indisponível.")
             })}catch(e:Exception){Result.failure(e)}catch(e:OutOfMemoryError){Result.failure(IllegalStateException("Página grande demais."))}
             if(dead||token!=generation){result.getOrNull()?.bitmap?.recycle();return@execute}
@@ -361,7 +361,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         val wanted=listOf(current+1,current-1).filter{it in 0 until pages&&!adjacent.containsKey(it)}
         for(position in wanted)worker.execute{
             if(dead||token!=generation)return@execute
-            val r=try{if(kind=="pdf")pdf(source,position)else if(source.extension.equals("cbr",true))rarComic(source,position)else comic(source,position,names)}
+            val r=try{if(kind=="pdf")pdf(source,position)else comic(source,position,names)}
             catch(_:Exception){null}catch(_:OutOfMemoryError){null}
             if(r!=null&&(dead||token!=generation)){r.bitmap?.recycle();return@execute}
             if(r!=null)ui.post{
@@ -386,10 +386,10 @@ class PandoraDocumentActivity:ComponentActivity(){
         }
     }
     private fun comic(source:File,index:Long,known:List<String>?):Rendered{
-        if(source.extension.lowercase() !in setOf("cb7","cbt"))return zipComic(source,index,known)
+        if(source.extension.lowercase() !in setOf("cbr","cb7","cbt"))return zipComic(source,index,known)
         val names=known?:PandoraArchiveFormats.allItems(source)
             .filter{!it.folder && PandoraDocumentFormats.comicPage(it.path)}
-            .map{it.path}.sortedBy{PandoraDocumentFormats.naturalKey(it)}
+            .map{it.path}.sortedWith(PandoraDocumentFormats.pageOrder)
         require(names.size in 1..5000){"Sem páginas compatíveis ou mais de 5000 páginas."}
         val path=names[index.coerceIn(0,names.lastIndex.toLong()).toInt()]
         val temp=File.createTempFile("comic-", ".page",cacheDir)
@@ -413,7 +413,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                 if(!entry.isDirectory&&PandoraDocumentFormats.comicPage(entry.name))list.add(entry.name)
             }
             require(list.size<=5000){"Quadrinho com páginas demais."}
-            list.sortedBy{PandoraDocumentFormats.naturalKey(it)}
+            list.sortedWith(PandoraDocumentFormats.pageOrder)
         }
         require(names.isNotEmpty()){"Nenhuma página compatível no CBZ."}
         val entry=zip.getEntry(names[index.coerceIn(0,names.lastIndex.toLong()).toInt()])?:error("Página não encontrada.")
@@ -437,37 +437,6 @@ class PandoraDocumentActivity:ComponentActivity(){
         while(bounds.outWidth.toLong()*bounds.outHeight/(sample.toLong()*sample)>pagePixels||max(bounds.outWidth,bounds.outHeight)/sample>2200)sample*=2
         val b=stream().use{BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply{inSampleSize=sample})}?:error("Página incompatível.")
         Rendered(names.size.toLong(),bitmap=b,names=names)
-    }
-    private fun rarComic(source:File,index:Long):Rendered{
-        val options=com.github.junrar.ArchiveOptions.builder().maxDictionarySize(16L*1024*1024).build()
-        com.github.junrar.Archive(source,options).use{archive->
-            require(!archive.isEncrypted){"CBR protegido por senha não suportado."}
-            val headers=archive.fileHeaders
-            require(headers.size<=20000){"Quadrinho com entradas demais."}
-            val entries=headers.filter{!it.isDirectory&&PandoraDocumentFormats.comicPage(it.fileName.replace('\\','/'))}
-                .sortedBy{PandoraDocumentFormats.naturalKey(it.fileName)}
-            require(entries.isNotEmpty()&&entries.size<=5000){"Nenhuma página compatível ou páginas demais."}
-            val entry=entries[index.coerceIn(0,entries.lastIndex.toLong()).toInt()]
-            require(!entry.isEncrypted&&!entry.isSplitBefore&&!entry.isSplitAfter){"CBR protegido ou dividido em volumes."}
-            require(entry.fullUnpackSize in 1L..32L*1024*1024){"Página grande demais."}
-            val buffer=java.io.ByteArrayOutputStream()
-            val bounded=object:java.io.OutputStream(){
-                override fun write(value:Int){require(buffer.size()<32*1024*1024){"Página grande demais."};buffer.write(value)}
-                override fun write(bytes:ByteArray,offset:Int,length:Int){
-                    require(length<=32*1024*1024-buffer.size()){"Página grande demais."}
-                    buffer.write(bytes,offset,length)
-                }
-            }
-            archive.extractFile(entry,bounded)
-            val bytes=buffer.toByteArray()
-            val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
-            BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
-            require(bounds.outWidth>0&&bounds.outHeight>0){"Imagem inválida."}
-            var sample=1
-            while(bounds.outWidth.toLong()*bounds.outHeight/(sample.toLong()*sample)>pagePixels||max(bounds.outWidth,bounds.outHeight)/sample>2200)sample*=2
-            val b=BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})?:error("Página incompatível.")
-            return Rendered(entries.size.toLong(),bitmap=b)
-        }
     }
     private fun showText(){
         textView.textSize=textSize

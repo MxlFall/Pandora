@@ -61,4 +61,17 @@ class PandoraArchiveBrowserTest {
         assertEquals(128 * 1024, preview.first.length)
         assertTrue(preview.second)
     }
+
+    @Test fun naturalOrderKeepsFoldersFirst() {
+        val archive=temp.newFile("natural.zip")
+        ZipOutputStream(archive.outputStream()).use { zip ->
+            for(name in listOf("page10.jpg","page2.jpg","page01.jpg","folder10/","folder2/")){
+                zip.putNextEntry(ZipEntry(name))
+                if(!name.endsWith("/"))zip.write(1)
+                zip.closeEntry()
+            }
+        }
+        assertEquals(listOf("folder2","folder10","page01.jpg","page2.jpg","page10.jpg"),
+            PandoraArchiveBrowser.children(archive,"",0).items.map{it.name})
+    }
 }

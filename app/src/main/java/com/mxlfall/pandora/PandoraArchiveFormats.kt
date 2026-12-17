@@ -228,7 +228,7 @@ internal object PandoraArchiveFormats {
                 parent=path
             }
         }
-        return Index(entries,folders.mapValues{(_,v)->v.values.sortedWith(compareBy<Entry>{!it.folder}.thenBy{it.path.lowercase()})},nodes,chars).also{value->
+        return Index(entries,folders.mapValues{(_,v)->v.values.sortedWith(compareBy<Entry>{!it.folder}.thenComparator { a,b -> PandoraDocumentFormats.comparePages(a.path,b.path) })},nodes,chars).also{value->
             synchronized(cached){
                 cached[key]=value
                 while(cached.size>3||cached.values.sumOf{it.nodes}>50000||cached.values.sumOf{it.chars}>8_000_000L)cached.remove(cached.keys.first())

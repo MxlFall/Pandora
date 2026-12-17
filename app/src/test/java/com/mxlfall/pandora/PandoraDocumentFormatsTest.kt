@@ -28,4 +28,13 @@ class PandoraDocumentFormatsTest {
         assertFalse(PandoraDocumentFormats.comicPage("chapter/script.js"))
         assertTrue(PandoraDocumentFormats.naturalKey("2.png")<PandoraDocumentFormats.naturalKey("10.png"))
     }
+
+    @Test fun comicsShareNaturalPageOrderAndFormats(){
+        val names=listOf("chapter10/1.jpg","chapter2/10.jpg","chapter2/2.jpg","chapter2/02.jpg")
+        assertEquals(listOf("chapter2/02.jpg","chapter2/2.jpg","chapter2/10.jpg","chapter10/1.jpg"),
+            names.sortedWith(PandoraDocumentFormats.pageOrder))
+        assertTrue(PandoraDocumentFormats.comparePages("999999999999999999999.jpg","1000000000000000000000.jpg")<0)
+        assertEquals("cbz",PandoraDocumentFormats.kind("a.CB7"))
+        assertEquals("cbz",PandoraDocumentFormats.kind("a.CBT"))
+    }
 }

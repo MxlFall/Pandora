@@ -17,7 +17,7 @@ internal object PandoraBookCover {
         "cbr","cb7","cbt"->{
             PandoraArchiveFormats.allItems(file).asSequence()
                 .filter{!it.folder&&PandoraDocumentFormats.comicPage(it.path)}
-                .minByOrNull{PandoraDocumentFormats.naturalKey(it.path)}
+                .minWithOrNull(Comparator { a,b -> PandoraDocumentFormats.comparePages(a.path,b.path) })
                 ?.let{decode(PandoraArchiveFormats.bytes(file,it.path,8*1024*1024))}
         }
         else->null
@@ -41,7 +41,7 @@ internal object PandoraBookCover {
             if(++count>20000)return@use null
             val entry=entries.nextElement()
             if(!entry.isDirectory&&PandoraDocumentFormats.comicPage(entry.name)&&
-                (best==null||PandoraDocumentFormats.naturalKey(entry.name)<PandoraDocumentFormats.naturalKey(best!!.name)))best=entry
+                (best==null||PandoraDocumentFormats.comparePages(entry.name,best!!.name)<0))best=entry
         }
         val entry=best?:return@use null
         if(entry.size !in 1L..8L*1024*1024)return@use null

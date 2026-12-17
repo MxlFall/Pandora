@@ -65,5 +65,11 @@ internal object PandoraDocumentFormats {
         return !normalized.startsWith("/")&&!normalized.split('/').any{it==".."||it.startsWith(".")}&&
             normalized.substringAfterLast('.',"").lowercase(Locale.ROOT) in setOf("jpg","jpeg","png","webp","bmp")
     }
+    fun comparePages(left:String,right:String):Int {
+        val order=naturalCompare(left.replace('\\','/'),right.replace('\\','/'))
+        return if(order!=0)order else left.compareTo(right)
+    }
+    val pageOrder=Comparator<String>(::comparePages)
+    // Retained for compatibility with existing tests and callers.
     fun naturalKey(name:String)=Regex("\\d+").replace(name.lowercase(Locale.ROOT)){it.value.padStart(20,'0')}
 }
