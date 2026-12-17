@@ -162,6 +162,7 @@ class PandoraDocumentActivity:ComponentActivity(){
     private var verticalPages=false
     private var cropComicMargins=false
     private var dualComicPages=false
+    private var readingFit=PandoraReadingFit.CONTAIN
     private val spreadMode get()=session.kind=="cbz"&&dualComicPages
     private lateinit var neighborPage:ImageView
     private var pageDragging=false
@@ -218,6 +219,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         verticalPages=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("vertical_"+session.kind,false)
         cropComicMargins=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("crop_comic_margins",false)
         dualComicPages=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("dual_comic_pages",false)
+        readingFit=PandoraReadingFit.normalize(getSharedPreferences("pandora.reading",MODE_PRIVATE).getInt("fit_"+session.kind,0))
         if(bookKind){
             val prefs=getSharedPreferences("pandora.reading",MODE_PRIVATE)
             page=prefs.getLong(readingKey,0L).coerceAtLeast(0L);textSize=prefs.getFloat("font",16f).coerceIn(10f,30f)
@@ -237,7 +239,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         textScroll=ScrollView(this).apply{setFillViewport(true);visibility=View.GONE}
         textScroll.addView(textView,FrameLayout.LayoutParams(-1,-2))
         stage.addView(textScroll,FrameLayout.LayoutParams(-1,-1))
-        pageImage=MediaZoomView(this).apply{visibility=View.GONE;setBackgroundColor(surface)}
+        pageImage=MediaZoomView(this).apply{visibility=View.GONE;setBackgroundColor(surface);this.readingFit=this@PandoraDocumentActivity.readingFit}
         stage.addView(pageImage,FrameLayout.LayoutParams(-1,-1))
         neighborPage=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_CENTER;visibility=View.GONE;setBackgroundColor(surface)}
         stage.addView(neighborPage,FrameLayout.LayoutParams(-1,-1))
@@ -470,7 +472,7 @@ class PandoraDocumentActivity:ComponentActivity(){
             if(r!=null)ui.post{
                 if(dead||token!=generation||displayedPage!=current){r.bitmap?.recycle();return@post}
                 remember(position,r)
-                if(pageDragging&&current+pageDelta==position&&adjacent[position]===r){neighborPage.setImageBitmap(r.bitmap);neighborPage.visibility=View.VISIBLE}
+                if(pageDragging&&readingFit==PandoraReadingFit.CONTAIN&&current+pageDelta==position&&adjacent[position]===r){neighborPage.setImageBitmap(r.bitmap);neighborPage.visibility=View.VISIBLE}
             }
         }
     }
@@ -635,7 +637,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         val offset=if(available)distance.coerceIn(-extent,extent)else distance*.18f
         pageDragging=true;pageDelta=delta
         translatePage(pageImage,offset)
-        val next=if(available)adjacent[displayedPage+delta]?.bitmap else null
+        val next=if(available&&readingFit==PandoraReadingFit.CONTAIN)adjacent[displayedPage+delta]?.bitmap else null
         neighborPage.setImageBitmap(next);neighborPage.visibility=if(next==null)View.GONE else View.VISIBLE
         translatePage(neighborPage,offset+direction*extent)
     }
@@ -644,7 +646,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         val extent=(if(verticalPages)stage.height else stage.width).toFloat()
         val sign=if(pageDelta<0)-1 else 1
         val delta=if(rightToLeft) -sign else sign
-        val ready=commit&&adjacent.containsKey(target)
+        val ready=commit&&readingFit==PandoraReadingFit.CONTAIN&&adjacent.containsKey(target)
         pageDragging=false;pageSettling=true
         animatePage(neighborPage,if(ready)0f else delta*extent).setDuration(135).start()
         animatePage(pageImage,if(ready)-delta*extent else 0f).setDuration(135).withEndAction{
@@ -659,13 +661,13 @@ class PandoraDocumentActivity:ComponentActivity(){
             when(event.actionMasked){
                 android.view.MotionEvent.ACTION_DOWN->{
                     val rect=android.graphics.Rect()
-                    swipePage=!pageLoading&&bitmap!=null&&!pageImage.zoomed&&pageImage.getGlobalVisibleRect(rect)&&rect.contains(event.rawX.toInt(),event.rawY.toInt())
+                    swipePage=!pageLoading&&bitmap!=null&&pageImage.canTurnPage(verticalPages)&&pageImage.getGlobalVisibleRect(rect)&&rect.contains(event.rawX.toInt(),event.rawY.toInt())
                     startX=event.rawX;startY=event.rawY
                 }
                 android.view.MotionEvent.ACTION_MOVE->{
                     val dx=event.rawX-startX;val dy=event.rawY-startY
                     val main=if(verticalPages)dy else dx;val cross=if(verticalPages)dx else dy
-                    if(!pageImage.oneFingerInProgress&&swipePage&&(pageDragging||(!pageImage.zoomed&&abs(main)>dp(12)&&abs(main)>abs(cross)*1.35f))){
+                    if(!pageImage.oneFingerInProgress&&swipePage&&(pageDragging||(pageImage.canTurnPage(verticalPages)&&abs(main)>dp(12)&&abs(main)>abs(cross)*1.35f))){
                         if(!pageDragging){val cancel=android.view.MotionEvent.obtain(event);cancel.action=android.view.MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle()}
                         dragPage(main);return true
                     }
@@ -701,6 +703,16 @@ class PandoraDocumentActivity:ComponentActivity(){
             }else{page=saved[which-1];load()}
         }.show()
     }
+    private fun readingFitMenu(){
+        AlertDialog.Builder(this).setTitle("Ajuste da página")
+            .setSingleChoiceItems(arrayOf("Página inteira","Ajustar à largura","Ajustar à altura"),readingFit){dialog,choice->
+                if(pageSettling||pageLoading){toast("Aguarde a página.");dialog.dismiss();return@setSingleChoiceItems}
+                resetPageMotion();readingFit=choice;pageImage.readingFit=choice
+                getSharedPreferences("pandora.reading",MODE_PRIVATE).edit().putInt("fit_"+session.kind,choice).apply()
+                dialog.dismiss()
+            }.setNegativeButton("Voltar",null).show()
+    }
+
     private fun toggleComicSpread(){
         if(pageLoading||displayedPage<0||pageSettling){toast("Aguarde a página.");return}
         dualComicPages=!dualComicPages
@@ -1178,6 +1190,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         if(visualPages||bookKind||session.kind=="text")actions["Marcadores"]={bookmarks()}
         if(visualPages){
             actions["Direção das páginas"]={pageDirection()}
+            actions["Ajuste da página"]={readingFitMenu()}
             if(session.kind=="cbz"){
                 actions[if(spreadMode)"Página única"else "Páginas duplas"]={toggleComicSpread()}
                 actions[if(cropComicMargins)"Mostrar margens originais"else "Recortar margens brancas"]={toggleComicMargins()}

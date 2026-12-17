@@ -2166,12 +2166,22 @@ internal class MediaZoomView(context:android.content.Context):ImageView(context)
         set(value){field=value;applyMatrix()}
     var deepZoom=false
         set(value){field=value;if(!value&&zoom>6f)resetZoom()else applyMatrix()}
+    var readingFit=PandoraReadingFit.CONTAIN
+        set(value){field=PandoraReadingFit.normalize(value);resetZoom()}
+    fun canTurnPage(vertical:Boolean):Boolean{
+        if(zoomed||oneFingerInProgress)return false
+        val d=drawable?:return false
+        val rotated=angle%180f!=0f
+        val w=if(rotated)d.intrinsicHeight else d.intrinsicWidth
+        val h=if(rotated)d.intrinsicWidth else d.intrinsicHeight
+        return PandoraReadingFit.canTurn(width.toFloat(),height.toFloat(),w.toFloat(),h.toFloat(),readingFit,vertical)
+    }
     private fun fitScale():Float{
         val d=drawable?:return 1f
         val rotated=angle%180f!=0f
         val w=if(rotated)d.intrinsicHeight else d.intrinsicWidth
         val h=if(rotated)d.intrinsicWidth else d.intrinsicHeight
-        return min(width.toFloat()/w.coerceAtLeast(1),height.toFloat()/h.coerceAtLeast(1)).coerceAtLeast(.000001f)
+        return PandoraReadingFit.scale(width.toFloat(),height.toFloat(),w.toFloat(),h.toFloat(),readingFit)
     }
     private fun oneToOneFactor():Float{
         val d=drawable?:return 1f
@@ -2247,7 +2257,7 @@ internal class MediaZoomView(context:android.content.Context):ImageView(context)
             return true
         }
         override fun onScroll(e1:MotionEvent?,e2:MotionEvent,distanceX:Float,distanceY:Float):Boolean{
-            if(zoomed&&!oneFingerInProgress&&!scaling.isInProgress){dx-=distanceX;dy-=distanceY;applyMatrix()};return true
+            if((zoomed||readingFit!=PandoraReadingFit.CONTAIN)&&!oneFingerInProgress&&!scaling.isInProgress){dx-=distanceX;dy-=distanceY;applyMatrix()};return true
         }
     })
     init{scaleType=ScaleType.MATRIX;isClickable=true;scaling.isQuickScaleEnabled=false;contentDescription="Imagem; toque duplo ou pinça para ampliar"}
@@ -2282,7 +2292,7 @@ internal class MediaZoomView(context:android.content.Context):ImageView(context)
         val w=d.intrinsicWidth.toFloat();val h=d.intrinsicHeight.toFloat()
         if(w<=0||h<=0||width<=0||height<=0)return
         val rotated=angle%180f!=0f;val rw=if(rotated)h else w;val rh=if(rotated)w else h
-        val scale=min(width/rw,height/rh)*zoom
+        val scale=PandoraReadingFit.scale(width.toFloat(),height.toFloat(),rw,rh,readingFit)*zoom
         (d as? BitmapDrawable)?.isFilterBitmap=!(forcePixels&&scale>=1f)
         val mx=max(0f,(rw*scale-width)/2);val my=max(0f,(rh*scale-height)/2)
         dx=dx.coerceIn(-mx,mx);dy=dy.coerceIn(-my,my)
