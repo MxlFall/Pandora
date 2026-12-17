@@ -26,3 +26,14 @@ jobs:
         env:
           API: ${{ matrix.api }}
         run: bash .github/scripts/test-upgrade.sh
+      - name: Retain emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pandora-upgrade-diagnostics-api-${{ matrix.api }}
+          path: |
+            ${{ runner.temp }}/pandora-diagnostics/
+            ${{ runner.temp }}/home.xml
+            ${{ runner.temp }}/emulator.log
+          if-no-files-found: ignore
+          retention-days: 5

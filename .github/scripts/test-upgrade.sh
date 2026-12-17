@@ -26,7 +26,24 @@ sudo chown "$(id -un)" /dev/kvm
 export ANDROID_SERIAL=emulator-5554
 "$ANDROID_HOME/emulator/emulator" -avd pandora -port 5554 -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
 emu=$!
-trap 'kill "$emu" 2>/dev/null || true' EXIT
+collect_diagnostics(){
+    local status=$?
+    trap - EXIT
+    set +e
+    if [[ "$status" != 0 ]]; then
+        local dir="$RUNNER_TEMP/pandora-diagnostics"
+        mkdir -p "$dir"
+        timeout 15 adb exec-out screencap -p > "$dir/screen.png"
+        timeout 20 adb shell uiautomator dump /sdcard/pandora-diagnostic.xml > "$dir/dump.log" 2>&1
+        timeout 10 adb exec-out cat /sdcard/pandora-diagnostic.xml > "$dir/window.xml"
+        timeout 10 adb logcat -d -t 1500 > "$dir/logcat.txt"
+        timeout 10 adb shell dumpsys webviewupdate > "$dir/webview.txt"
+        timeout 10 adb shell dumpsys activity activities > "$dir/activities.txt"
+    fi
+    kill "$emu" 2>/dev/null || true
+    exit "$status"
+}
+trap collect_diagnostics EXIT
 old="$RUNNER_TEMP/previous.apk"
 curl --fail --location --retry 3 --silent --show-error https://github.com/MxlFall/Pandora/releases/download/apk-retention-run-48094207685-1/Pandora-v0.38-build84.apk -o "$old"
 echo "2f18dd1463f80c66b7b095b8ac33d86114b2e5975c68cd6f2fa76faa047d500d  $old" | sha256sum -c -
