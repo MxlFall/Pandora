@@ -15,18 +15,33 @@ internal data class ExplorerOptions(
     val ascending: Boolean = true
 ) {
     fun visibleAndSorted(files: List<File>): List<File> {
-        val byValue: Comparator<File> = when (sort) {
-            ExplorerSort.NAME -> compareBy<File> { it.name.lowercase() }
-            ExplorerSort.TYPE -> compareBy<File> { it.extension.lowercase() }.thenBy { it.name.lowercase() }
-            ExplorerSort.SIZE -> compareBy<File> { it.length() }.thenBy { it.name.lowercase() }
-            ExplorerSort.DATE -> compareBy<File> { it.lastModified() }.thenBy { it.name.lowercase() }
+        // Capture metadata once rather than repeatedly calling the filesystem
+        // from the comparator (especially expensive on removable storage).
+        data class Entry(val file: File, val directory: Boolean, val name: String,
+                         val extension: String, val value: Long)
+        val entries = files.asSequence().filter { showHidden || !it.isHidden }.map {
+            Entry(it, it.isDirectory, it.name,
+                if (sort == ExplorerSort.TYPE) it.extension.lowercase() else "",
+                when (sort) {
+                    ExplorerSort.SIZE -> it.length()
+                    ExplorerSort.DATE -> it.lastModified()
+                    else -> 0L
+                })
+        }.toList()
+        val order = Comparator<Entry> { a, b ->
+            val folders = b.directory.compareTo(a.directory)
+            if (folders != 0) folders else {
+                val value = when (sort) {
+                    ExplorerSort.TYPE -> a.extension.compareTo(b.extension)
+                    ExplorerSort.SIZE, ExplorerSort.DATE -> a.value.compareTo(b.value)
+                    ExplorerSort.NAME -> 0
+                }
+                val natural = if (value == 0) naturalCompare(a.name, b.name) else value
+                val result = if (natural == 0) a.name.compareTo(b.name) else natural
+                if (ascending) result else -result
+            }
         }
-        val ordering = compareByDescending<File> { it.isDirectory }
-            .then(if (ascending) byValue else byValue.reversed())
-        return files.asSequence()
-            .filter { showHidden || !it.isHidden }
-            .sortedWith(ordering)
-            .toList()
+        return entries.sortedWith(order).map { it.file }
     }
 
     fun serialize(): String = listOf(

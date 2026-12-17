@@ -924,21 +924,22 @@
     if (targets.length!==names.length || targets.some(n=>!validItemName(n))) {
       renameError('Informe nomes válidos.'); return;
     }
+    if (new Set(targets).size!==targets.length) { renameError('Os nomes de destino estão repetidos.'); return; }
     const t=current(),folder=[...t.path];
+    const changes=names.map((old,i)=>({old,name:targets[i]})).filter(x=>x.old!==x.name);
+    if(!changes.length){closeModal();exitSelection();toast('Nenhuma alteração');return}
+    const renamed=new Map(changes.map(c=>[c.old,c.name]));
     ((()=>{var _document$activeEleme; return (_document$activeEleme = document.activeElement) == null || _document$activeEleme.blur == null ? void 0 : _document$activeEleme.blur()})());
     perform('rename', {
       folder,
-      changes:names.map((old,i)=>({old,name:targets[i]}))
+      changes
     }, response => {
       if (!response.ok) { renameError(response.message); return; }
-      favorites=favorites.map(path=>{
-        if(path.length<=folder.length||!folder.every((n,i)=>n===path[i]))return path;
-        const index=names.indexOf(path[folder.length]);return index<0?path:[...folder,targets[index],...path.slice(folder.length+1)]
-      });saveFavorites();
       const remap=path=>{
         if(path.length<=folder.length||!folder.every((n,i)=>n===path[i]))return path;
-        const index=names.indexOf(path[folder.length]);return index<0?path:[...folder,targets[index],...path.slice(folder.length+1)];
+        const name=renamed.get(path[folder.length]);return name===undefined?path:[...folder,name,...path.slice(folder.length+1)];
       };
+      favorites=favorites.map(remap);saveFavorites();
       remapLists(remap);
       for(const kind of Object.keys(moduleLabels))moduleRules[kind]=hiddenRulePaths(kind).map(remap);
       persistModuleRules();

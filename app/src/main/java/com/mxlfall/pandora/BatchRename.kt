@@ -72,40 +72,84 @@ internal object BatchRename {
         return proposed
     }
 
-    fun apply(plan: List<RenamePlan>): String {
+    private fun occupied(file: File): Boolean =
+        java.nio.file.Files.exists(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+
+    // The injectable mover permits deterministic tests of failures after staging.
+    fun apply(
+        plan: List<RenamePlan>,
+        move: (File, File) -> Unit = { from, to ->
+            java.nio.file.Files.move(from.toPath(), to.toPath())
+        }
+    ): String {
         require(plan.isNotEmpty()) { "Nenhuma alteração programada." }
+        require(plan.size <= 5000) { "Selecione no máximo 5.000 itens por operação." }
         val originals = plan.map { it.source.canonicalPath }.toSet()
         require(originals.size == plan.size) { "Seleção duplicada." }
+        require(plan.map { it.target.canonicalPath }.toSet().size == plan.size) {
+            "Os nomes de destino são repetidos."
+        }
         for (item in plan) {
             require(item.source.exists() && item.source.canWrite()) { "Origem inacessível: " + item.source.name }
-            require(!item.target.exists() || item.target.canonicalPath in originals) {
+            require(!java.nio.file.Files.isSymbolicLink(item.source.toPath())) { "Links simbólicos não são permitidos." }
+            require(item.source.parentFile?.canonicalPath == item.target.parentFile?.canonicalPath) {
+                "Renomear não permite mudar de pasta."
+            }
+            PandoraPathPolicy.validateSegment(item.target.name)
+            require(item.target.name.toByteArray(Charsets.UTF_8).size <= 255) { "Nome de destino muito longo." }
+            require(!occupied(item.target) || item.target.canonicalPath in originals) {
                 "O nome já existe: " + item.target.name
             }
+            var parent = item.source.parentFile
+            while (parent != null) {
+                require(parent.canonicalPath !in originals) { "Não selecione uma pasta e seus itens ao mesmo tempo." }
+                parent = parent.parentFile
+            }
         }
-        data class Move(val original: File, val temporary: File, val final: File)
+        data class Move(val original: File, val temporary: File, val final: File, var active: File)
         val staged = mutableListOf<Move>()
-        var completed = 0
+        fun moveUnique(from: File, to: File) {
+            require(!occupied(to)) { "O nome já existe: " + to.name }
+            move(from, to)
+        }
         try {
-            for (item in plan) {
+            for (item in plan.filter { it.source.absolutePath != it.target.absolutePath }) {
                 val temporary = File(item.source.parentFile, ".pandora-rename-" + UUID.randomUUID())
-                require(item.source.renameTo(temporary)) { "Falha ao preparar " + item.source.name }
-                staged.add(Move(item.source, temporary, item.target))
+                moveUnique(item.source, temporary)
+                staged.add(Move(item.source, temporary, item.target, temporary))
             }
             for (item in staged) {
-                require(item.temporary.renameTo(item.final)) {
-                    "Falha ao renomear para " + item.final.name
-                }
-                completed++
+                moveUnique(item.active, item.final)
+                item.active = item.final
             }
         } catch (error: Exception) {
-            for (item in staged.asReversed()) {
-                val active = if (item.final.exists() && !item.temporary.exists()) item.final else item.temporary
-                if (active.exists()) active.renameTo(item.original)
+            // Vacate published names FIRST, including swaps and longer cycles.
+            // Never overwrite an occupied name, even if recovery itself fails.
+            for (item in staged) {
+                if (item.active != item.temporary) {
+                    runCatching {
+                        moveUnique(item.active, item.temporary)
+                        item.active = item.temporary
+                    }
+                }
             }
+            for (item in staged) {
+                runCatching {
+                    if (item.active != item.original) {
+                        moveUnique(item.active, item.original)
+                        item.active = item.original
+                    }
+                }
+            }
+            val pending = staged.filter { it.active != it.original }
+            val recovery = if (pending.isEmpty()) "Nomes originais restaurados."
+                else "Recuperação parcial; arquivos preservados em: " +
+                    pending.take(5).joinToString("; ") { it.active.absolutePath } +
+                    if (pending.size > 5) " (e mais " + (pending.size - 5) + ")" else ""
             throw IllegalStateException(
-                "Renomeação interrompida; verifique os nomes na pasta. " + (error.message ?: ""), error
+                "Renomeação interrompida. " + recovery + " " + (error.message ?: ""), error
             )
         }
-        return completed.toString() + " item(ns) renomeado(s)."
+        return staged.size.toString() + " item(ns) renomeado(s)."
     }
 }

@@ -11,3 +11,5 @@ assert.equal(galleryAppend({prefix:'a',cards:['one']},{prefix:'a',cards:['change
 assert.equal(galleryAppend({prefix:'a',cards:['one']},{prefix:'b',cards:['one','two']}),false);
 assert.equal(galleryAppend(null,{prefix:'a',cards:['one']}),false);
 console.log('Pandora visual regression smoke checks OK');
+
+assert.match(source,/modal\('Renomear em lote',/);

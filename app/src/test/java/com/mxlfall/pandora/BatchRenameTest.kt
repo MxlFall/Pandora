@@ -28,4 +28,59 @@ class BatchRenameTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun failedPublicationRestoresSwapWithoutOverwriting() {
+        val dir = Files.createTempDirectory("pandora-rollback").toFile()
+        try {
+            val a = File(dir, "a.txt").apply { writeText("original A") }
+            val b = File(dir, "b.txt").apply { writeText("original B") }
+            var calls = 0
+            val error = org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+                BatchRename.apply(listOf(RenamePlan(a, b), RenamePlan(b, a))) { from, to ->
+                    if (++calls == 4) throw java.io.IOException("falha simulada")
+                    Files.move(from.toPath(), to.toPath())
+                }
+            }
+            assertTrue(error.message.orEmpty().contains("Nomes originais restaurados"))
+            assertEquals("original A", a.readText())
+            assertEquals("original B", b.readText())
+            assertEquals(setOf("a.txt", "b.txt"), dir.list()!!.toSet())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun occupiedNameDuringRollbackPreservesBothFiles() {
+        val dir = Files.createTempDirectory("pandora-collision").toFile()
+        try {
+            val a = File(dir, "a.txt").apply { writeText("original A") }
+            val target = File(dir, "target.txt")
+            var calls = 0
+            val error = org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+                BatchRename.apply(listOf(RenamePlan(a, target))) { from, to ->
+                    if (++calls == 2) {
+                        a.writeText("new external file")
+                        throw java.io.IOException("falha simulada")
+                    }
+                    Files.move(from.toPath(), to.toPath())
+                }
+            }
+            assertTrue(error.message.orEmpty().contains("Recuperação parcial"))
+            assertEquals("new external file", a.readText())
+            val preserved = dir.listFiles()!!.single { it.name.startsWith(".pandora-rename-") }
+            assertEquals("original A", preserved.readText())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun unchangedNamesDoNotTouchTheFilesystem() {
+        val dir = Files.createTempDirectory("pandora-noop").toFile()
+        try {
+            val a = File(dir, "a.txt").apply { writeText("original") }
+            assertTrue(BatchRename.apply(listOf(RenamePlan(a, a))) { _, _ ->
+                error("Não deve mover")
+            }.startsWith("0"))
+            assertEquals("original", a.readText())
+        } finally { dir.deleteRecursively() }
+    }
 }

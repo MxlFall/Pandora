@@ -66,4 +66,13 @@ class ExplorerAdvancedTest {
                 RenameMode.NAME_NUMBER, "Nova", 3)
         }
     }
+
+    @Test fun naturalSortKeepsFoldersFirstInBothDirections() {
+        val folder = temp.newFolder("folder")
+        val two = temp.newFile("IMG_2.jpg")
+        val ten = temp.newFile("IMG_10.jpg")
+        val items = listOf(ten, two, folder)
+        assertEquals(listOf(folder, two, ten), ExplorerOptions().visibleAndSorted(items))
+        assertEquals(listOf(folder, ten, two), ExplorerOptions(ascending = false).visibleAndSorted(items))
+    }
 }

@@ -1,5 +1,15 @@
 # Pandora · reconstrução 0.39
 
+## Continuidade 17/12/2026 — ChatGPT, Grupo 1 (parcial)
+
+- Base: `95d7fdd3` na branch `reconstrucao/pandora-0.39`. Preservados commits do Claude e interface atual.
+- Renomeação local: recuperação em duas fases para evitar sobrescrever arquivos em trocas de nomes; checagem de colisões, caminhos, links simbólicos e tamanho em UTF-8; preservação de arquivos temporários com indicação de recuperação parcial quando o sistema impede a restauração.
+- Explorador nativo legado: ordenação natural com pastas primeiro; metadados de tamanho/data consultados uma vez por item em vez de repetidamente no comparador.
+- Interface Android/WebView: evita ordenar a seleção duas vezes, corrige o título do diálogo, bloqueia nomes repetidos e operações sem alterações antes de chamar o Android; remapeamento de caminhos por mapa.
+- Adicionados testes de regressão JVM para rollback, colisão externa, operação sem alterações e ordenação; verificação de título no teste JS. Ainda não executados no CI Android. Nenhuma alteração de versão, assinatura ou workflow; nenhum APK gerado.
+- Pendências: completar Grupo 1 (transferências, miniaturas, menus e testes em aparelho), grupos 2–5, diagnóstico da API 29 e validação final 0.40. Consultar `docs/ORDEM_DE_TRABALHO_0.40.md`.
+
+
 ## Continuidade 17/12/2026 — estado verificado nesta sessão
 
 - Base: `reconstrucao/pandora-0.39`. HEAD antes desta sessão: `4019272`.
