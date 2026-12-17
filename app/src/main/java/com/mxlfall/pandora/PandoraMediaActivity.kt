@@ -733,9 +733,69 @@ class PandoraMediaActivity:ComponentActivity(){
     private fun themeImageColor()=palette.surface
     private var layerDialog:AlertDialog?=null
     private var layerJob:java.util.concurrent.Future<*>?=null
+    private data class PanelLayer(val name:String,val visible:Boolean,val opacity:Int,val mode:String,val section:Int)
+    private data class PanelNode(val index:Int,val parents:List<Int>,val depth:Int)
+    private data class PanelThumbnail(val pixels:IntArray,val width:Int,val height:Int)
+    private class PanelDocument(
+        val file:File,val length:Long,val modified:Long,val width:Int,val height:Int,
+        val layers:Map<Int,PanelLayer>,val nodes:List<PanelNode>,
+        val dimensions:(Long,Int)->Pair<Int,Int>,
+        val effectiveCount:(Set<Int>)->Int,
+        val render:(Set<Int>,Int,Int)->IntArray,
+        val thumbnail:(Int)->PanelThumbnail,
+        val renderBands:(Set<Int>,Int,Int,(Int,Int,IntArray)->Unit)->Unit,
+        val backgroundLabel:String="",
+        val release:()->Unit={}
+    )
+    private fun psdPanel(doc:PandoraPsdLayers.Document,forward:Boolean):PanelDocument{
+        val nodes=PandoraPsdLayers.hierarchy(doc,forward)
+        return PanelDocument(doc.file,doc.length,doc.modified,doc.width,doc.height,
+            nodes.associate{node->val l=doc.layers[node.index];node.index to PanelLayer(l.name,l.visible,l.opacity,l.mode,l.section)},
+            nodes.map{PanelNode(it.index,it.parents.toList(),it.depth)},
+            {pixels,side->PandoraPsdLayers.dimensions(doc,pixels,side)},
+            {ids->PandoraPsdLayers.effective(doc,ids,forward).size},
+            {ids,w,h->PandoraPsdLayers.render(doc,ids,forward,w,h)},
+            {i->val t=PandoraPsdLayers.thumbnail(doc,i);PanelThumbnail(t.pixels,t.width,t.height)},
+            {ids,w,h,emit->PandoraPsdLayers.renderBands(doc,ids,forward,w,h,consume=emit)})
+    }
+    private fun ipvPanel(doc:PandoraIpvLayers.Document):PanelDocument{
+        val layers=doc.layers.mapIndexed{i,l->l.meta.id to PanelLayer("Camada "+(i+1),l.meta.visible,l.meta.opacity,"Normal",0)}.toMap()
+        return PanelDocument(doc.file,doc.length,doc.modified,doc.width,doc.height,
+            layers,doc.layers.asReversed().map{PanelNode(it.meta.id,emptyList(),0)},
+            {pixels,side->PandoraIpvLayers.dimensions(doc,pixels,side)},
+            {ids->ids.size},
+            {ids,w,h->PandoraIpvLayers.render(doc,ids,w,h)},
+            {i->val t=PandoraIpvLayers.thumbnail(doc,i);PanelThumbnail(t.pixels,t.width,t.height)},
+            {ids,w,h,emit->PandoraIpvLayers.renderBands(doc,ids,w,h,emit)},
+            if(doc.whiteBackground)" · Fundo branco"else " · Fundo transparente",
+            {doc.close()})
+    }
+    private fun showIpvLayers(source:File){
+        val token=generation
+        busy=true;updateNav();setStatus("Reconstruindo camadas IPV…")
+        executor.execute{
+            val result=try{Result.success(PandoraIpvLayers.open(source,cacheDir))}
+                catch(e:Exception){Result.failure<PandoraIpvLayers.Document>(e)}
+                catch(_:OutOfMemoryError){Result.failure<PandoraIpvLayers.Document>(IllegalStateException("Memória insuficiente."))}
+            runOnUiThread{
+                if(dead||token!=generation){result.getOrNull()?.close();return@runOnUiThread}
+                busy=false;updateNav();setStatus("")
+                result.onSuccess{doc->
+                    try{layerPanel(ipvPanel(doc))}
+                    catch(e:Exception){doc.close();Toast.makeText(this,e.message?:"Camadas indisponíveis.",Toast.LENGTH_LONG).show()}
+                }.onFailure{
+                    AlertDialog.Builder(this).setTitle("Camadas indisponíveis")
+                        .setMessage((it.message?:"Formato não reconhecido.")+"\nA prévia achatada permanece disponível.")
+                        .setPositiveButton("Voltar",null).show()
+                }
+            }
+        }
+    }
     private fun showPsdLayers(){
         val source=file?:return
-        if(busy||source.extension.lowercase() !in setOf("psd","psb"))return
+        if(busy)return
+        if(source.extension.equals("ipv",true)){showIpvLayers(source);return}
+        if(source.extension.lowercase() !in setOf("psd","psb"))return
         val token=generation
         busy=true;updateNav();setStatus("Lendo camadas…")
         executor.execute{
@@ -755,23 +815,23 @@ class PandoraMediaActivity:ComponentActivity(){
             runOnUiThread{
                 if(dead||token!=generation)return@runOnUiThread
                 busy=false;updateNav();setStatus("")
-                result.onSuccess{(doc,forward)->layerPanel(doc,forward)}
+                result.onSuccess{(doc,forward)->layerPanel(psdPanel(doc,forward))}
                     .onFailure{AlertDialog.Builder(this).setTitle("Camadas indisponíveis")
                         .setMessage((it.message?:"Formato não suportado.")+"\nA prévia achatada permanece disponível.")
                         .setPositiveButton("Voltar",null).show()}
             }
         }
     }
-    private fun layerPanel(doc:PandoraPsdLayers.Document,forward:Boolean){
-        val nodes=PandoraPsdLayers.hierarchy(doc,forward)
+    private fun layerPanel(doc:PanelDocument){
+        val nodes=doc.nodes
         val byIndex=nodes.associateBy{it.index}
-        val original=nodes.filter{doc.layers[it.index].visible}.map{it.index}.toSet()
+        val original=nodes.filter{doc.layers.getValue(it.index).visible}.map{it.index}.toSet()
         val visible=original.toMutableSet()
         val all=nodes.map{it.index}.toSet()
-        val rasterCount=nodes.count{doc.layers[it.index].section==0}
+        val rasterCount=nodes.count{doc.layers.getValue(it.index).section==0}
         val collapsed=mutableSetOf<Int>()
-        fun effectiveCount(selection:Set<Int>)=PandoraPsdLayers.effective(doc,selection,forward).size
-        val (w,h)=PandoraPsdLayers.dimensions(doc,350_000L,720)
+        fun effectiveCount(selection:Set<Int>)=doc.effectiveCount(selection)
+        val (w,h)=doc.dimensions(350_000L,720)
         val panel=row(false).apply{setPadding(dp(10),dp(4),dp(10),dp(4))}
         val preview=ImageView(this).apply{
             scaleType=ImageView.ScaleType.FIT_CENTER
@@ -791,7 +851,7 @@ class PandoraMediaActivity:ComponentActivity(){
         val pageSize=12
         val scroller=ScrollView(this).apply{addView(list)}
         var updating=false;var closed=false;var revision=0
-        var shown:Bitmap?=null;var rendered=false
+        var shown:Bitmap?=null;var rendered=false;var handedOff=false
         lateinit var dialog:AlertDialog
         fun refresh(){
             if(closed)return
@@ -800,13 +860,13 @@ class PandoraMediaActivity:ComponentActivity(){
             dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled=false
             status.text="${effectiveCount(selection)} / $rasterCount visíveis · Atualizando…"
             layerJob=executor.submit{
-                val bitmap=try{Bitmap.createBitmap(PandoraPsdLayers.render(doc,selection,forward,w,h),w,h,Bitmap.Config.ARGB_8888)}
+                val bitmap=try{Bitmap.createBitmap(doc.render(selection,w,h),w,h,Bitmap.Config.ARGB_8888)}
                 catch(_:Exception){null}catch(_:OutOfMemoryError){null}
                 runOnUiThread{
                     if(dead||closed||token!=revision){bitmap?.recycle();return@runOnUiThread}
                     if(bitmap==null){status.text="Não foi possível compor a seleção.";return@runOnUiThread}
                     preview.setImageBitmap(bitmap);shown?.recycle();shown=bitmap
-                    status.text="${effectiveCount(selection)} / $rasterCount visíveis · ${doc.width} × ${doc.height}"
+                    status.text="${effectiveCount(selection)} / $rasterCount visíveis · ${doc.width} × ${doc.height}"+doc.backgroundLabel
                     rendered=true;dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled=true
                 }
             }
@@ -843,7 +903,7 @@ class PandoraMediaActivity:ComponentActivity(){
             back.isEnabled=start>0;next.isEnabled=end<ordered.size
             val positions=ordered.subList(start,end).toList()
             val images=positions.map{i->
-                val layer=doc.layers[i]
+                val layer=doc.layers.getValue(i)
                 val node=byIndex.getValue(i)
                 val isGroup=layer.section in 1..2
                 val item=row(true).apply{setPadding(dp(minOf(3,node.depth)*10),0,0,0)}
@@ -880,9 +940,9 @@ class PandoraMediaActivity:ComponentActivity(){
             thumbJob=thumbWorker.submit{
                 for((j,i) in positions.withIndex()){
                     if(Thread.currentThread().isInterrupted)break
-                    if(doc.layers[i].section!=0)continue
+                    if(doc.layers.getValue(i).section!=0)continue
                     val bitmap=try{
-                        val thumb=PandoraPsdLayers.thumbnail(doc,i)
+                        val thumb=doc.thumbnail(i)
                         Bitmap.createBitmap(thumb.pixels,thumb.width,thumb.height,Bitmap.Config.ARGB_8888)
                     }catch(_:Exception){null}catch(_:OutOfMemoryError){null}
                     if(bitmap!=null){
@@ -902,13 +962,14 @@ class PandoraMediaActivity:ComponentActivity(){
         dialog.setOnDismissListener{
             closed=true;++revision;layerJob?.cancel(true);layerJob=null;preview.setImageDrawable(null);shown?.recycle()
             clearThumbs();thumbWorker.shutdownNow()
+            if(!handedOff)doc.release()
             if(layerDialog===dialog)layerDialog=null
         }
         layerDialog=dialog;dialog.show();showGroup()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
             if(!rendered)return@setOnClickListener
             val selection=visible.toSet()
-            val reduced=PandoraPsdLayers.dimensions(doc,3_000_000L,2048)
+            val reduced=doc.dimensions(3_000_000L,2048)
             val full=doc.width to doc.height
             val sizes=listOf(full,reduced).distinct()
             val labels=sizes.mapIndexed{i,(w,h)->(if(i==0)"Original"else "Reduzida")+" · "+w+" × "+h}
@@ -917,15 +978,17 @@ class PandoraMediaActivity:ComponentActivity(){
                 .setSingleChoiceItems(labels.toTypedArray(),0){_,which->selected=which}
                 .setNegativeButton("Cancelar",null).setPositiveButton("Salvar"){_,_->
                     val (ew,eh)=sizes[selected]
-                    dialog.dismiss();exportPsdLayers(doc,selection,forward,ew,eh)
+                    handedOff=true;dialog.dismiss();exportLayerSelection(doc,selection,ew,eh)
                 }.show()
         }
         refresh()
     }
     private var layerExportDialog:AlertDialog?=null
     private var layerExportCancel:java.util.concurrent.atomic.AtomicBoolean?=null
-    private fun exportPsdLayers(doc:PandoraPsdLayers.Document,visible:Set<Int>,forward:Boolean,w:Int,h:Int){
-        if(busy)return
+    private var layerExportSource:PanelDocument?=null
+    private fun exportLayerSelection(doc:PanelDocument,visible:Set<Int>,w:Int,h:Int){
+        if(busy){doc.release();return}
+        layerExportSource=doc
         busy=true;updateNav();setStatus("Exportando camadas…")
         val cancelled=java.util.concurrent.atomic.AtomicBoolean(false)
         layerExportCancel=cancelled
@@ -953,7 +1016,7 @@ class PandoraMediaActivity:ComponentActivity(){
                     temp.outputStream().use{out->
                         var lastPercent=-1
                         PandoraStreamingPng.write(out,w,h){emit->
-                            PandoraPsdLayers.renderBands(doc,visible,forward,w,h){start,rows,pixels->
+                            doc.renderBands(visible,w,h){start,rows,pixels->
                                 if(cancelled.get())throw java.io.InterruptedIOException("Exportação cancelada.")
                                 emit(start,rows,pixels)
                                 val percent=(start+rows)*100/h
@@ -979,7 +1042,9 @@ class PandoraMediaActivity:ComponentActivity(){
                 }finally{temp.delete()}
                 Result.success(target.name)
             }catch(e:Exception){Result.failure<String>(e)}catch(_:OutOfMemoryError){Result.failure<String>(IllegalStateException("Memória insuficiente."))}
+            finally{doc.release()}
             runOnUiThread{
+                if(layerExportSource===doc)layerExportSource=null
                 if(layerExportDialog===dialog){layerExportDialog=null;layerExportCancel=null;dialog.dismiss()}
                 if(dead)return@runOnUiThread
                 busy=false;updateNav();setStatus("")
@@ -2161,7 +2226,7 @@ class PandoraMediaActivity:ComponentActivity(){
             choices.forEach{(key,name)->item(background,(if(imageBackground==key)"✓ " else "")+name,R.drawable.mv_image){imageBackground=key;playbackPrefs.edit().putString("imageBackground",key).apply();applyImageBackground()}}
             item(improvements,"Espelhar horizontalmente",R.drawable.mv_image){image.mirror(true)}
             item(improvements,"Espelhar verticalmente",R.drawable.mv_image){image.mirror(false)}
-            if(file?.extension?.lowercase() in setOf("psd","psb"))item(panel,"Camadas",R.drawable.mv_list){showPsdLayers()}
+            if(file?.extension?.lowercase() in setOf("psd","psb","ipv"))item(panel,"Camadas",R.drawable.mv_list){showPsdLayers()}
             if(!inTrash()&&file?.extension?.lowercase() in PandoraImageEdit.supported)item(panel,"Editar imagem",R.drawable.mv_edit){showImageEditor()}
             val details=group(panel,"Metadados e detalhes")
             item(details,"Metadados EXIF",R.drawable.mv_info){showExif()}
@@ -2412,7 +2477,7 @@ class PandoraMediaActivity:ComponentActivity(){
     }
     override fun onDestroy(){
         layerDialog?.dismiss();layerJob?.cancel(true)
-        layerExportCancel?.set(true);layerExportDialog?.dismiss()
+        layerExportCancel?.set(true);layerExportDialog?.dismiss();layerExportSource?.release();layerExportSource=null
         panoramaDialog?.dismiss()
         activeTrashOperation?.cancel();trashProgressDialog?.dismiss();trashProgressDialog=null;dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow();clearPrepared();prepareWorker.shutdownNow();previewWorker.shutdownNow();previewPending.clear();previewCache.evictAll()
         if(::video.isInitialized)releasePlayer()
