@@ -770,21 +770,21 @@ class PandoraMediaActivity:ComponentActivity(){
             return view
         }
         val modes=listOf("rotateRight","rotateLeft","rotate180","mirrorX","mirrorY","square","wide","portrait","photo","gray","resize","color")
-        val modePicker=spinner("Ferramenta",listOf("Girar à direita","Girar à esquerda","Girar 180°","Espelhar horizontalmente","Espelhar verticalmente","Recorte central 1:1","Recorte central 16:9","Recorte central 9:16","Recorte central 4:3","Tons de cinza","Redimensionar","Ajustes de cor"))
+        val modePicker=spinner("Ferramenta",listOf("Girar à direita","Girar à esquerda","Girar 180°","Espelhar horizontalmente","Espelhar verticalmente","Recorte central 1:1","Recorte central 16:9","Recorte central 9:16","Recorte central 4:3","Tons de cinza","Redimensionar","Ajustes de cor")).apply{setSelection(modes.lastIndex)}
         val sizes=listOf(480,720,1080,1920,2560,4096)
         val limitPicker=spinner("Maior lado (sem ampliar)",sizes.map{"$it px"}).apply{setSelection(3)}
         val colorPanel=row(false)
         panel.addView(colorPanel)
-        fun slider(parent:LinearLayout,name:String,min:Int,max:Int,value:Int):SeekBar{
+        var refresh:(()->Unit)?=null
+        fun slider(parent:LinearLayout,name:String,lower:Int,upper:Int,value:Int):SeekBar{
             val caption=label(name+": "+value,13f).apply{setTextColor(palette.ink)}
             parent.addView(caption)
-            val bar=SeekBar(this).apply{this.max=max-min;progress=value-min;contentDescription=name}
+            val bar=SeekBar(this).apply{max=upper-lower;progress=value-lower;contentDescription=name}
             parent.addView(bar)
             bar.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
                 override fun onStartTrackingTouch(b:SeekBar){}
-                override fun onProgressChanged(b:SeekBar,p:Int,fromUser:Boolean){caption.text=name+": "+(p+min)}
-                override fun onStopTrackingTouch(b:SeekBar){refreshPreview()}
-                private fun refreshPreview(){previewRefresh?.invoke()}
+                override fun onProgressChanged(b:SeekBar,p:Int,fromUser:Boolean){caption.text=name+": "+(p+lower)}
+                override fun onStopTrackingTouch(b:SeekBar){refresh?.invoke()}
             })
             return bar
         }
@@ -813,7 +813,7 @@ class PandoraMediaActivity:ComponentActivity(){
             preview.setImageBitmap(next)
             shown?.takeIf{it!==original&&it!==next}?.recycle();shown=next
         }
-        previewRefresh={update()}
+        refresh={update()}
         val listener=object:android.widget.AdapterView.OnItemSelectedListener{
             override fun onNothingSelected(parent:android.widget.AdapterView<*>?){}
             override fun onItemSelected(parent:android.widget.AdapterView<*>?,view:View?,position:Int,id:Long){update()}
@@ -835,12 +835,11 @@ class PandoraMediaActivity:ComponentActivity(){
                 saveImageEdit(request)
             }.create()
         dialog.setOnDismissListener{
-            closed=true;previewRefresh=null;preview.setImageDrawable(null)
+            closed=true;refresh=null;preview.setImageDrawable(null)
             shown?.takeIf{it!==original}?.recycle();original.recycle()
         }
         dialog.show();update()
     }
-    private var previewRefresh:(()->Unit)?=null
     private fun saveImageEdit(request:org.json.JSONObject){
         busy=true;updateNav();setStatus("Editando…")
         val token=generation
@@ -919,7 +918,7 @@ class PandoraMediaActivity:ComponentActivity(){
     private fun showExport(){
         val f=file?:return
         if(isVideo||busy)return
-        choose("Salvar como",listOf("PNG · sem perdas","JPG · fundo branco","WebP · sem perdas")){i->
+        choose("Salvar como",listOf("PNG · sem perdas","JPG · fundo branco",if(android.os.Build.VERSION.SDK_INT>=30)"WebP · sem perdas"else "WebP · qualidade 95%")){i->
             val ext=listOf("png","jpg","webp")[i]
             val mime=listOf("image/png","image/jpeg","image/webp")[i]
             exportImage(ExportRequest(paths[index],mime,ext))
@@ -1892,12 +1891,14 @@ class PandoraMediaActivity:ComponentActivity(){
             choices.forEach{(key,name)->item(background,(if(imageBackground==key)"✓ " else "")+name,R.drawable.mv_image){imageBackground=key;playbackPrefs.edit().putString("imageBackground",key).apply();applyImageBackground()}}
             item(improvements,"Espelhar horizontalmente",R.drawable.mv_image){image.mirror(true)}
             item(improvements,"Espelhar verticalmente",R.drawable.mv_image){image.mirror(false)}
-            item(panel,"Metadados EXIF",R.drawable.mv_info){showExif()}
-            if(file?.extension?.lowercase() in setOf("jpg","jpeg","jpe"))item(panel,"Criar cópia sem EXIF",R.drawable.mv_copy){showExifRemoval()}
-            item(panel,"Personalizar detalhes",R.drawable.mv_info){chooseInfoFields()}
-            if(!inTrash())item(panel,"Editar imagem",R.drawable.mv_edit){showImageEditor()}
-            item(panel,"Visualizar em 360°",R.drawable.mv_fullscreen){showPanorama()}
-            item(panel,"Salvar como…",R.drawable.mv_copy){showExport()}
+            if(!inTrash()&&file?.extension?.lowercase() in PandoraImageEdit.supported)item(panel,"Editar imagem",R.drawable.mv_edit){showImageEditor()}
+            val details=group(panel,"Metadados e detalhes")
+            item(details,"Metadados EXIF",R.drawable.mv_info){showExif()}
+            item(details,"Personalizar detalhes",R.drawable.mv_info){chooseInfoFields()}
+            val exports=group(panel,"Exportar imagem")
+            item(exports,"Salvar como…",R.drawable.mv_copy){showExport()}
+            if(file?.extension?.lowercase() in setOf("jpg","jpeg","jpe"))item(exports,"Criar cópia sem EXIF",R.drawable.mv_copy){showExifRemoval()}
+            item(improvements,"Visualizar em 360°",R.drawable.mv_fullscreen){showPanorama()}
             if(gif()!=null){
                 val animated=group(panel,"Animação GIF")
                 item(animated,"Velocidade",R.drawable.mv_play){showGifSpeed()}
