@@ -156,16 +156,45 @@ internal object PandoraArchiveBrowser {
     fun thumbnail(file: File, path: String): Bitmap? {
         val ext = path.substringAfterLast('.', "").lowercase()
         if (ext !in setOf("jpg","jpeg","png","webp","bmp","gif","heic","heif","avif")) return null
+        if(!PandoraArchiveFormats.special(file)){
+            checkArchive(file)
+            return ZipFile(file,PandoraArchiveEncoding.charset(file)).use{zip->decodeZipThumbnail(zip,path)}
+        }
         val (bytes, _) = readBounded(file, path, IMAGE_LIMIT, false)
         return decodeThumbnail(bytes)
+    }
+    // ZIP permits reopening an individual entry for bounds and sampled decode.
+    // Keep the same expansion limit without allocating the entire image twice.
+    private fun decodeZipThumbnail(zip:ZipFile,path:String):Bitmap?{
+        PandoraZipOperations.safeEntryParts(path)
+        val entry=zip.getEntry(path)?:return null
+        if(entry.isDirectory||entry.size !in 1L..IMAGE_LIMIT.toLong())return null
+        fun stream():java.io.InputStream=object:java.io.FilterInputStream(zip.getInputStream(entry)){
+            private var used=0L
+            private fun account(n:Long){
+                if(Thread.currentThread().isInterrupted)throw java.io.IOException("Leitura interrompida.")
+                if(n>0){used+=n;require(used<=entry.size&&used<=IMAGE_LIMIT.toLong()){"Imagem compactada grande demais."}}
+            }
+            override fun read():Int=super.read().also{if(it>=0)account(1)}
+            override fun read(b:ByteArray,off:Int,len:Int):Int=super.read(b,off,len).also{account(it.toLong())}
+            override fun skip(n:Long):Long=super.skip(n).also{account(it)}
+            override fun markSupported()=false
+        }
+        val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+        stream().use{BitmapFactory.decodeStream(it,null,bounds)}
+        val sample=thumbnailSample(bounds.outWidth,bounds.outHeight)?:return null
+        return stream().use{BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply{inSampleSize=sample})}
+    }
+    private fun thumbnailSample(width:Int,height:Int):Int?{
+        if(width<=0||height<=0||width.toLong()*height>100_000_000L)return null
+        var sample=1
+        while(maxOf(width,height)/sample>288)sample*=2
+        return sample
     }
     private fun decodeThumbnail(bytes:ByteArray):Bitmap?{
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if(bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
-            bounds.outWidth.toLong() * bounds.outHeight > 100_000_000L) return null
-        var sample = 1
-        while(maxOf(bounds.outWidth,bounds.outHeight)/sample > 288) sample *= 2
+        val sample=thumbnailSample(bounds.outWidth,bounds.outHeight)?:return null
         return BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})
     }
 
@@ -174,10 +203,10 @@ internal object PandoraArchiveBrowser {
         val wanted=(0 until paths.length()).map{paths.getString(it)}.distinct()
         val result=linkedMapOf<String,String>()
         fun image(path:String)=path.substringAfterLast('.', "").lowercase() in setOf("jpg","jpeg","png","webp","bmp","gif","heic","heif","avif")
-        fun encode(path:String,bytes:ByteArray){
+        fun encode(path:String,decode:()->Bitmap?){
             if(!image(path))return
             try{
-                decodeThumbnail(bytes)?.let{bitmap->
+                decode()?.let{bitmap->
                     try{
                         val out=ByteArrayOutputStream()
                         // WebP lossy avoids large PNG/base64 payloads for photographs.
@@ -188,13 +217,13 @@ internal object PandoraArchiveBrowser {
             }catch(_:Exception){}catch(_:OutOfMemoryError){}
         }
         if(PandoraArchiveFormats.special(file)){
-            PandoraArchiveFormats.thumbnailBatch(file,wanted.filter{image(it)},IMAGE_LIMIT){path,bytes->encode(path,bytes)}
+            PandoraArchiveFormats.thumbnailBatch(file,wanted.filter{image(it)},IMAGE_LIMIT){path,bytes->encode(path){decodeThumbnail(bytes)}}
         }else{
             ZipFile(file,PandoraArchiveEncoding.charset(file)).use{zip->
                 for(path in wanted){
                     if(Thread.currentThread().isInterrupted)break
                     if(!image(path))continue
-                    try{encode(path,readZipBounded(zip,path,IMAGE_LIMIT,false).first)}
+                    try{encode(path){decodeZipThumbnail(zip,path)}}
                     catch(_:Exception){}catch(_:OutOfMemoryError){}
                 }
             }
