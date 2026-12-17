@@ -3,17 +3,25 @@
 ## Continuidade 17/12/2026 — estado verificado nesta sessão
 
 - Base: `reconstrucao/pandora-0.39`. HEAD antes desta sessão: `4019272`.
-- Commits desta sessão, feitos pelo conector GitHub PAT com Workflows e Contents em leitura e escrita:
+- Escrita pelo conector GitHub PAT com Workflows e Contents em leitura e escrita. Commits desta sessão:
   - `34daa674`: `.github/scripts/test-upgrade.sh`. A verificação pós-instalação passa a esperar `version 86`.
   - `c0b4bb2`: este arquivo, com o estado verificado de 17/12.
   - `ae68b2de`: `.github/workflows/android-release.yml`. A checagem de identidade passa a exigir `versionCode='86' versionName='0.40'`, somente para a branch de reconstrução.
-  - `da19019`: `BatchRename.kt` e novo `BatchRenameTest.kt`. A numeração em lote passa a seguir ordenação natural (IMG_2 antes de IMG_10). Antes, a ordenação era lexicográfica e embaralhava sequências com mais de um dígito.
-- Bloqueio resolvido: a permissão de escrita em workflows foi concedida ao token. Depois, a credencial armazenada no conector precisou ser refeita pelo usuário.
+  - `da19019`: `BatchRename.kt` e novo `BatchRenameTest.kt`. A numeração em lote segue ordenação natural (IMG_2 antes de IMG_10). Antes, era lexicográfica.
+  - `ef9f702`: atualização deste arquivo.
+  - `33930ce`, `f203cdb`, `31504a5`, `8f51cc1`, `f57b5da`, `9ba5813`, `f8c2bbf`, `089535b`: remoção do protótipo `web-preview/hatchable/` (grupo 5). A API do GitHub apaga um arquivo por commit, por isso são oito commits.
+  - Este commit: atualização deste arquivo com o grupo 5.
+- Protótipo Hatchable removido: `web-preview/hatchable/` (README, app.js, formats.js, image-viewer.js, index.html, manifest.webmanifest, style.css e tests/visual-regression.cjs). Verificado antes da remoção: nenhum workflow (`android-release.yml`, `android-debug.yml`, `android-upgrade.yml`), nenhum script de teste (`app/src/test/js/visual-regression.cjs`) e nenhum `build.gradle.kts` apontava para esse diretório. A fonte da interface é `app/src/main/assets/pandora` (app.js 183.816 bytes, style.css 127.061 bytes), que é mais recente que o protótipo (178 KB e 117 KB).
+- Referências ao Hatchable ainda não tratadas: `docs/HATCHABLE_ANDROID_INTEGRACAO.md` (guia de um fluxo obsoleto) e menções históricas em documentos de release, que serão mantidas como histórico. `app/src/test/js/android-ui.cjs` não foi lido quanto a caminhos do protótipo; ele não é executado pelo CI atual.
 - Versão alvo: 0.40, versionCode 86 (confirmado pelo usuário). A alteração de `app/build.gradle.kts` (`versionCode = 86`, `versionName = "0.40"`) fica por último, pois dispara o workflow de release assinado nesta branch.
-- Problemas identificados e ainda não corrigidos, por exigirem teste em aparelho ou leitura de arquivos grandes:
-  - `FileTransferEngine.kt`: mover pastas é recusado ("use Copiar"). Exige remoção recursiva segura em SAF.
-  - `FileTransferEngine.kt`: a verificação SHA-256 relê o destino inteiro, o que dobra o I/O da cópia. A verificação foi mantida por integridade. Qualquer otimização precisa de medição no Moto E7.
-- Ainda não implementado: correções e melhorias do TXT (EX, Galeria, Biblioteca, música, iTag, desempenho de carregamento, miniaturas, menus padronizados), bloqueio de Android 10 (API 29) sem logcat nem captura de tela, e validação em aparelho.
+- Grupos ainda não implementados nesta sessão, com os arquivos que cada um exige:
+  - Grupo 1 (gerenciador e desempenho): `LocalExplorerActivity.kt` (60,9 KB), `LocalFileOperations.kt`, `FileTransferEngine.kt`. Pendências conhecidas: mover pastas é recusado; a verificação SHA-256 relê o destino inteiro e dobra o I/O da cópia, mantida por integridade até medição no Moto E7; confirmação de exclusão do explorador legado lista nomes.
+  - Grupo 2 (galeria e visualizadores): `PandoraMediaActivity.kt` (147 KB), `PandoraImageEdit.kt`, `PandoraVideoGestures.kt`, `PandoraPanoramaView.kt`.
+  - Grupo 3 (biblioteca e leitores): `PandoraDocumentActivity.kt` (60,8 KB), `PandoraBookReader.kt`, `PandoraArchiveBrowser.kt`, `PandoraArchiveCache.kt`.
+  - Grupo 4 (música e tags): `PandoraPlaybackService.kt`, `PandoraMusicTags.kt`, `PandoraArchiveEditor.kt`.
+  - Grupo 5 (menus, avisos, configurações e integração): parcial, somente a remoção do Hatchable. `PandoraNativeBridge.kt` (118 KB) e `app.js` concentram menus e avisos.
+  - Grupo 6 (validação e APK): depende dos grupos anteriores e da versão 0.40.
+- Bloqueio de Android 10 (API 29), ainda sem logcat nem captura de tela da execução `49707157074`.
 - Referências conferidas nos arquivos reais em 17/12: EX File Manager 1.6.2 (`com.ace.ex.file.manager`); Comic Reader 1.0.122 (`ru.androidtools.comic_book_magazine_reader_cbr_cbz`, o TXT cita 1.0.121); Galeria 6.28.1 (`com.simplemobiletools.gallery.pro`); iTag 3.2.1 (`mobi.infolife.itag`, o TXT cita 3.1.1); Música 4.6.0 (APK, o TXT cita 4.5.1; o nome do pacote não foi lido sem `aapt`).
 - SDKs de publicidade nas referências, fora do escopo: Comic (AdMob); EX (AppLovin, Mintegral e billing); iTag (AdMob); Música (AppLovin, AdMob, Audience Network, InMobi, IronSource, Mintegral e Vungle). Não foi encontrado SDK de anúncios na Galeria.
 - Ambiente: sem Android SDK, Gradle, `aapt` ou `apksigner`, e sem rede no shell. Compilação e assinatura só pelo GitHub Actions.
