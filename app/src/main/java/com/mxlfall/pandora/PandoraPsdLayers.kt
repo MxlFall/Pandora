@@ -170,10 +170,29 @@ internal object PandoraPsdLayers {
     fun render(doc:Document,visible:Set<Int>,forward:Boolean,w:Int,h:Int):IntArray{
         require(w in 1..doc.width&&h in 1..doc.height&&w.toLong()*h<=16_000_000L&&visible.all{it in doc.layers.indices})
         require(w.toLong()*h*visible.size<=MAX_WORK){"Muitas camadas para esta resolução."}
+        return renderBand(doc,visible,forward,w,h,0,h)
+    }
+
+    /** Original-resolution export uses bounded strips, not a full canvas bitmap.
+     * Keep the global sampling coordinates so joining strips never creates seams. */
+    fun renderBands(doc:Document,visible:Set<Int>,forward:Boolean,w:Int,h:Int,maxBandPixels:Int=524288,
+                    consume:(Int,Int,IntArray)->Unit){
+        require(w in 1..doc.width&&h in 1..doc.height&&w.toLong()*h<=MAX_PIXELS)
+        require(visible.all{it in doc.layers.indices}&&maxBandPixels in w..2_097_152)
+        val rows=(maxBandPixels/w).coerceAtLeast(1)
+        var y=0
+        while(y<h){
+            interrupted()
+            val n=minOf(rows,h-y)
+            consume(y,n,renderBand(doc,visible,forward,w,h,y,n))
+            y+=n
+        }
+    }
+    private fun renderBand(doc:Document,visible:Set<Int>,forward:Boolean,w:Int,h:Int,start:Int,rows:Int):IntArray{
         require(doc.file.length()==doc.length&&doc.file.lastModified()==doc.modified){"Documento alterado. Abra novamente."}
-        val result=IntArray(w*h)
+        val result=IntArray(w*rows)
         val xs=IntArray(w){(it.toLong()*doc.width/w).toInt()}
-        val ys=IntArray(h){(it.toLong()*doc.height/h).toInt()}
+        val ys=IntArray(rows){((start+it).toLong()*doc.height/h).toInt()}
         RandomAccessFile(doc.file,"r").use{r->
             val indices=if(forward)doc.layers.indices else doc.layers.indices.reversed()
             for(i in indices){
@@ -182,7 +201,7 @@ internal object PandoraPsdLayers {
                 val x0=xs.indexOfFirst{it>=layer.left};val y0=ys.indexOfFirst{it>=layer.top}
                 if(x0<0||y0<0)continue
                 val x1=xs.indexOfFirst{it>=layer.right}.let{if(it<0)w else it}
-                val y1=ys.indexOfFirst{it>=layer.bottom}.let{if(it<0)h else it}
+                val y1=ys.indexOfFirst{it>=layer.bottom}.let{if(it<0)rows else it}
                 if(x1<=x0||y1<=y0)continue
                 val lw=layer.right-layer.left;val lh=layer.bottom-layer.top
                 val offsets=layer.channels.map{rowOffsets(r,it,lw,lh,doc.version)}

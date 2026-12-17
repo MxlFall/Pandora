@@ -41,6 +41,9 @@ class PandoraPsdLayersTest {
                 assertEquals(0xff0000ff.toInt(),PandoraPsdLayers.render(d,setOf(0,1),true,1,1)[0])
                 assertEquals(0xffff0000.toInt(),PandoraPsdLayers.render(d,setOf(0,1),false,1,1)[0])
                 assertEquals(0,PandoraPsdLayers.render(d,emptySet(),true,1,1)[0])
+                val bands=mutableListOf<Int>()
+                PandoraPsdLayers.renderBands(d,setOf(0,1),true,1,1,1){y,n,p->assertEquals(0,y);assertEquals(1,n);bands.addAll(p.toList())}
+                assertEquals(listOf(0xff0000ff.toInt()),bands)
                 val thumb=PandoraPsdLayers.thumbnail(d,1)
                 assertEquals(1,thumb.width);assertEquals(1,thumb.height)
                 assertEquals(0xff0000ff.toInt(),thumb.pixels[0])
