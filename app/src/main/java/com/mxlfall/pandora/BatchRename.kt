@@ -7,6 +7,36 @@ internal enum class RenameMode { NAME_NUMBER, PREFIX_ORIGINAL }
 
 internal data class RenamePlan(val source: File, val target: File)
 
+/**
+ * Ordenação natural: sequências de dígitos são comparadas pelo valor numérico,
+ * de forma que IMG_2 venha antes de IMG_10. Espaços e maiúsculas são ignorados.
+ */
+internal fun naturalCompare(left: String, right: String): Int {
+    var i = 0
+    var j = 0
+    while (i < left.length && j < right.length) {
+        val a = left[i]
+        val b = right[j]
+        if (a in '0'..'9' && b in '0'..'9') {
+            val startA = i
+            while (i < left.length && left[i] in '0'..'9') i++
+            val startB = j
+            while (j < right.length && right[j] in '0'..'9') j++
+            val digitsA = left.substring(startA, i).trimStart('0')
+            val digitsB = right.substring(startB, j).trimStart('0')
+            if (digitsA.length != digitsB.length) return digitsA.length.compareTo(digitsB.length)
+            val compared = digitsA.compareTo(digitsB)
+            if (compared != 0) return compared
+        } else {
+            val compared = a.lowercaseChar().compareTo(b.lowercaseChar())
+            if (compared != 0) return compared
+            i++
+            j++
+        }
+    }
+    return (left.length - i).compareTo(right.length - j)
+}
+
 internal object BatchRename {
     private fun validate(text: String) {
         require(text.isNotBlank() && '/' !in text && '\\' !in text &&
@@ -20,7 +50,8 @@ internal object BatchRename {
         require(files.size <= 5000) { "Selecione no máximo 5.000 itens por operação." }
         val paths = files.map { it.canonicalPath }.toSet()
         require(paths.size == files.size) { "Seleção duplicada." }
-        val proposed = files.sortedBy { it.name.lowercase() }.mapIndexed { index, source ->
+        val ordered = files.sortedWith(Comparator<File> { a, b -> naturalCompare(a.name, b.name) })
+        val proposed = ordered.mapIndexed { index, source ->
             val extension = if (source.isFile && source.name.lastIndexOf('.') > 0)
                 source.name.substring(source.name.lastIndexOf('.')) else ""
             val newName = when (mode) {
