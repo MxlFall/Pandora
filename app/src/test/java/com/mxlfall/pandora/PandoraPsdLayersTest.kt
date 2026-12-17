@@ -80,4 +80,22 @@ class PandoraPsdLayersTest {
             assertEquals(.5,PandoraPsdLayers.blendChannel(.5,.5,"lLit"),.0001)
         }finally{f.delete()}
     }
+
+    @Test fun rasterMaskAffectsAlphaAndCanBeDisabled(){
+        val f=fixture()
+        try{
+            val base=PandoraPsdLayers.read(f)
+            val at=f.length()
+            f.appendBytes(byteArrayOf(128.toByte()))
+            val layer=base.layers[0]
+            val mask=PandoraPsdLayers.Mask(0,0,1,1,0,false)
+            val masked=layer.copy(mask=mask,channels=layer.channels+PandoraPsdLayers.Channel(-2,at,at+1,0))
+            val d=base.copy(length=f.length(),modified=f.lastModified(),layers=listOf(masked))
+            assertEquals(0x80ff0000.toInt(),PandoraPsdLayers.render(d,setOf(0),true,1,1)[0])
+            val disabled=d.copy(layers=listOf(masked.copy(mask=mask.copy(disabled=true))))
+            assertEquals(0xffff0000.toInt(),PandoraPsdLayers.render(disabled,setOf(0),true,1,1)[0])
+            val outside=d.copy(layers=listOf(masked.copy(mask=mask.copy(left=1,right=2))))
+            assertEquals(0,PandoraPsdLayers.render(outside,setOf(0),true,1,1)[0])
+        }finally{f.delete()}
+    }
 }

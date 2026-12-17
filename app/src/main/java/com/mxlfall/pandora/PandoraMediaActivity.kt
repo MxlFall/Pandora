@@ -763,9 +763,14 @@ class PandoraMediaActivity:ComponentActivity(){
         }
     }
     private fun layerPanel(doc:PandoraPsdLayers.Document,forward:Boolean){
-        val original=doc.layers.indices.filter{doc.layers[it].visible}.toSet()
+        val nodes=PandoraPsdLayers.hierarchy(doc,forward)
+        val byIndex=nodes.associateBy{it.index}
+        val original=nodes.filter{doc.layers[it.index].visible}.map{it.index}.toSet()
         val visible=original.toMutableSet()
-        val order=if(forward)doc.layers.indices.reversed()else doc.layers.indices
+        val all=nodes.map{it.index}.toSet()
+        val rasterCount=nodes.count{doc.layers[it.index].section==0}
+        val collapsed=mutableSetOf<Int>()
+        fun effectiveCount(selection:Set<Int>)=PandoraPsdLayers.effective(doc,selection,forward).size
         val (w,h)=PandoraPsdLayers.dimensions(doc,350_000L,720)
         val panel=row(false).apply{setPadding(dp(10),dp(4),dp(10),dp(4))}
         val preview=ImageView(this).apply{
@@ -782,7 +787,7 @@ class PandoraMediaActivity:ComponentActivity(){
         var thumbJob:java.util.concurrent.Future<*>?=null
         var thumbRevision=0;var start=0
         val thumbs=mutableListOf<Bitmap>()
-        val ordered=order.toList()
+        var ordered=nodes.map{it.index}
         val pageSize=12
         val scroller=ScrollView(this).apply{addView(list)}
         var updating=false;var closed=false;var revision=0
@@ -793,7 +798,7 @@ class PandoraMediaActivity:ComponentActivity(){
             val token=++revision;val selection=visible.toSet()
             layerJob?.cancel(true);rendered=false
             dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled=false
-            status.text="${selection.size} / ${doc.layers.size} visíveis · Atualizando…"
+            status.text="${effectiveCount(selection)} / $rasterCount visíveis · Atualizando…"
             layerJob=executor.submit{
                 val bitmap=try{Bitmap.createBitmap(PandoraPsdLayers.render(doc,selection,forward,w,h),w,h,Bitmap.Config.ARGB_8888)}
                 catch(_:Exception){null}catch(_:OutOfMemoryError){null}
@@ -801,7 +806,7 @@ class PandoraMediaActivity:ComponentActivity(){
                     if(dead||closed||token!=revision){bitmap?.recycle();return@runOnUiThread}
                     if(bitmap==null){status.text="Não foi possível compor a seleção.";return@runOnUiThread}
                     preview.setImageBitmap(bitmap);shown?.recycle();shown=bitmap
-                    status.text="${selection.size} / ${doc.layers.size} visíveis · ${doc.width} × ${doc.height}"
+                    status.text="${effectiveCount(selection)} / $rasterCount visíveis · ${doc.width} × ${doc.height}"
                     rendered=true;dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled=true
                 }
             }
@@ -810,7 +815,7 @@ class PandoraMediaActivity:ComponentActivity(){
             visible.clear();visible.addAll(values);updating=true
             checks.forEach{(i,check)->check.isChecked=i in visible};updating=false;refresh()
         }
-        tools.addView(button("Todas"){select(doc.layers.indices.toSet())},LinearLayout.LayoutParams(0,dp(44),1f))
+        tools.addView(button("Todas"){select(all)},LinearLayout.LayoutParams(0,dp(44),1f))
         tools.addView(button("Nenhuma"){select(emptySet())},LinearLayout.LayoutParams(0,dp(44),1f))
         tools.addView(button("Restaurar"){select(original)},LinearLayout.LayoutParams(0,dp(44),1f))
         panel.addView(tools)
@@ -831,20 +836,28 @@ class PandoraMediaActivity:ComponentActivity(){
         fun showGroup(){
             clearThumbs()
             val token=thumbRevision
+            ordered=nodes.filter{node->node.parents.none{it in collapsed}}.map{it.index}
+            start=start.coerceAtMost(((ordered.size-1).coerceAtLeast(0)/pageSize)*pageSize)
             val end=minOf(start+pageSize,ordered.size)
             pageLabel.text=(start+1).toString()+"–"+end+" / "+ordered.size
             back.isEnabled=start>0;next.isEnabled=end<ordered.size
             val positions=ordered.subList(start,end).toList()
             val images=positions.map{i->
                 val layer=doc.layers[i]
-                val item=row(true)
+                val node=byIndex.getValue(i)
+                val isGroup=layer.section in 1..2
+                val item=row(true).apply{setPadding(dp(minOf(3,node.depth)*10),0,0,0)}
                 val image=ImageView(this).apply{
                     scaleType=ImageView.ScaleType.FIT_CENTER;background=CheckerBackground(dp(5))
                     setImageResource(R.drawable.mv_image)
-                    contentDescription="Miniatura de "+layer.name
+                    contentDescription=if(isGroup)(if(i in collapsed)"Expandir "else "Recolher ")+layer.name else "Miniatura de "+layer.name
+                    if(isGroup){
+                        setImageResource(R.drawable.mv_folder)
+                        setOnClickListener{if(!collapsed.add(i))collapsed.remove(i);showGroup()}
+                    }
                 }
                 item.addView(image,LinearLayout.LayoutParams(dp(44),dp(44)))
-                val check=CheckBox(this).apply{isChecked=i in visible;text=layer.name;setTextColor(palette.ink);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
+                val check=CheckBox(this).apply{isChecked=i in visible;text=(if(isGroup)(if(i in collapsed)"› "else "⌄ ")else "")+layer.name;setTextColor(palette.ink);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
                 check.setOnCheckedChangeListener{_,checked->
                     if(!updating){if(checked)visible.add(i)else visible.remove(i);refresh()}
                 }
@@ -855,7 +868,11 @@ class PandoraMediaActivity:ComponentActivity(){
                 }
                 checks[i]=check
                 item.addView(check,LinearLayout.LayoutParams(0,dp(48),1f))
-                item.addView(button("Isolar","Isolar "+layer.name){select(setOf(i))},LinearLayout.LayoutParams(dp(72),dp(44)))
+                item.addView(button("Isolar","Isolar "+layer.name){
+                    val chosen=(node.parents+ i).toMutableSet()
+                    if(isGroup)nodes.filter{i in it.parents}.forEach{chosen.add(it.index)}
+                    select(chosen)
+                },LinearLayout.LayoutParams(dp(72),dp(44)))
                 list.addView(item)
                 image
             }
@@ -863,6 +880,7 @@ class PandoraMediaActivity:ComponentActivity(){
             thumbJob=thumbWorker.submit{
                 for((j,i) in positions.withIndex()){
                     if(Thread.currentThread().isInterrupted)break
+                    if(doc.layers[i].section!=0)continue
                     val bitmap=try{
                         val thumb=PandoraPsdLayers.thumbnail(doc,i)
                         Bitmap.createBitmap(thumb.pixels,thumb.width,thumb.height,Bitmap.Config.ARGB_8888)
@@ -879,7 +897,7 @@ class PandoraMediaActivity:ComponentActivity(){
         }
         back.setOnClickListener{start=(start-pageSize).coerceAtLeast(0);showGroup()}
         next.setOnClickListener{if(start+pageSize<ordered.size){start+=pageSize;showGroup()}}
-        dialog=AlertDialog.Builder(this).setTitle("Camadas · "+doc.layers.size).setView(ScrollView(this).apply{addView(panel)})
+        dialog=AlertDialog.Builder(this).setTitle("Camadas · "+rasterCount).setView(ScrollView(this).apply{addView(panel)})
             .setNegativeButton("Voltar",null).setPositiveButton("Exportar PNG",null).create()
         dialog.setOnDismissListener{
             closed=true;++revision;layerJob?.cancel(true);layerJob=null;preview.setImageDrawable(null);shown?.recycle()
@@ -895,7 +913,7 @@ class PandoraMediaActivity:ComponentActivity(){
             val sizes=listOf(full,reduced).distinct()
             val labels=sizes.mapIndexed{i,(w,h)->(if(i==0)"Original"else "Reduzida")+" · "+w+" × "+h}
             var selected=0
-            AlertDialog.Builder(this).setTitle("Resolução do PNG · "+selection.size+" camadas")
+            AlertDialog.Builder(this).setTitle("Resolução do PNG · "+effectiveCount(selection)+" camadas")
                 .setSingleChoiceItems(labels.toTypedArray(),0){_,which->selected=which}
                 .setNegativeButton("Cancelar",null).setPositiveButton("Salvar"){_,_->
                     val (ew,eh)=sizes[selected]
