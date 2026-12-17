@@ -82,7 +82,7 @@ internal object PandoraMediaIndex {
                 .put("cached", true).put("truncated", stored.optBoolean("truncated"))
             return registerAll(preview, roots, thumbnailUrl).toString()
         }
-        return scan(context, roots, thumbnailUrl, PREVIEW_RESULTS, save = false)
+        return scan(context, roots, thumbnailUrl, PREVIEW_RESULTS, save = false).toString()
     }
 
     fun full(context: Context, roots: Map<String, File>,
@@ -96,14 +96,14 @@ internal object PandoraMediaIndex {
             stored.put("partial", false).put("cached", true)
             return registerAll(stored, roots, thumbnailUrl).toString()
         }
-        return scan(context, roots, thumbnailUrl, MAX_RESULTS, save = true)
+        return scan(context, roots, thumbnailUrl, MAX_RESULTS, save = true).toString()
     }
 
     fun progressive(context: Context, roots: Map<String,File>,
                     thumbnailUrl: (File,Long,Long)->String, publish:(JSONArray)->Unit):String {
         // Always reconcile actual readable storage. The first small filesystem
         // batch is published even if the MediaProvider is slow.
-        val result=JSONObject(scan(context,roots,thumbnailUrl,MAX_RESULTS,save=true,publish=publish,quick=true))
+        val result=scan(context,roots,thumbnailUrl,MAX_RESULTS,save=true,publish=publish,quick=true)
         return JSONObject().put("ok",true).put("count",result.getJSONArray("items").length())
             .put("truncated",result.optBoolean("truncated")).toString()
     }
@@ -196,7 +196,7 @@ internal object PandoraMediaIndex {
     private fun scan(context: Context, roots: Map<String, File>,
                      thumbnailUrl: (File, Long, Long) -> String,
                      limit: Int, save: Boolean,
-                     publish:(JSONArray)->Unit = {}, quick:Boolean=false): String {
+                     publish:(JSONArray)->Unit = {}, quick:Boolean=false): JSONObject {
         val locations = roots.map { (alias, dir) -> alias to dir.canonicalPath }
             .sortedByDescending { it.second.length }
         val entries = JSONArray()
@@ -309,6 +309,6 @@ internal object PandoraMediaIndex {
                 // A cache failure should never stop the Gallery from opening.
             }
         }
-        return response.toString()
+        return response
     }
 }

@@ -575,7 +575,7 @@
   };
   window.PandoraFilePreview = (file, tab) => {
     const apk=file.type==='app'&&/\.(apk|xapk)$/i.test(file.name);
-    const book=file.type!=='folder'&&/\.(pdf|cbz|cbr|cb7|cbt)$/i.test(file.name);
+    const book=file.type!=='folder'&&/\.(pdf|cbz|cbr|cb7|cbt|epub|docx)$/i.test(file.name);
     const audio=file.type==='audio'&&/\.(mp3|m4a|flac|ogg|opus)$/i.test(file.name);
     if ((!isNativeFolder(tab.path)&&tab.path[0]!=='Lixeira') ||
         (!['image','video'].includes(file.type)&&!apk&&!book&&!audio)) return iconFor(file.type);
@@ -2839,8 +2839,9 @@
   function loadGalleryThumb(img){
     if(!img.hasAttribute('data-gallery-thumb'))return img.dataset.gifStatic||img.getAttribute('src')||'';
     const key=img.dataset.galleryThumb;img.removeAttribute('data-gallery-thumb');
-    let src='';
-    try{
+    let src=img.dataset.galleryThumbUrl||'';
+    img.removeAttribute('data-gallery-thumb-url');
+    if(!src)try{
       const parts=JSON.parse(key);
       if(Array.isArray(parts)&&parts.length>=2)src=thumbnailFor({path:parts.slice(0,-1),name:parts[parts.length-1]})||'';
     }catch(_){}

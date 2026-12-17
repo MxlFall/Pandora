@@ -439,7 +439,7 @@ function galleryCover(f,eager=false,format=false,animate=false,defer=false){
  const gif=animate&&f&&/\.gif$/i.test(f.name)&&f.size>0&&f.size<=2097152&&(src||deferred)&&typeof window.PandoraAnimatedGifSource==='function';
  const gifAttrs=gif?' data-gallery-gif="'+esc(galleryFileKey(f))+'"'+(src?' data-gif-static="'+esc(src)+'"':''):'';
  const placeholder=icon((f == null ? void 0 : f.type)==='video'?'video':f?'image':'folder');
- return (deferred?'<img class="gallery-pending-thumb" data-gallery-thumb="'+esc(galleryFileKey(f))+'" alt="" decoding="async"'+gifAttrs+'>'+placeholder:src?'<img src="'+esc(src)+'" alt="" decoding="async" loading="'+(eager?'eager':'lazy')+'"'+gifAttrs+'>':placeholder)+(f&&(src||deferred||f.type==='video')?thumbnailTypeBadge(f.type,f.name):'')+(format&&f?thumbnailFormatBadge(f.type,f.name):'');
+ return (deferred?'<img class="gallery-pending-thumb" data-gallery-thumb="'+esc(galleryFileKey(f))+'"'+(f.thumbUrl?' data-gallery-thumb-url="'+esc(f.thumbUrl)+'"':'')+' alt="" decoding="async"'+gifAttrs+'>'+placeholder:src?'<img src="'+esc(src)+'" alt="" decoding="async" loading="'+(eager?'eager':'lazy')+'"'+gifAttrs+'>':placeholder)+(f&&(src||deferred||f.type==='video')?thumbnailTypeBadge(f.type,f.name):'')+(format&&f?thumbnailFormatBadge(f.type,f.name):'');
 }
 function galleryHTML(t,query=''){
  const p=galleryPrefs(t),data=galleryMedia(t),flat=Boolean(t.galleryFlat),q=searchKey(query),inAlbum=t.path.length>0;
