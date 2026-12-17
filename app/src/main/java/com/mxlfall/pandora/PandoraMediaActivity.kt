@@ -890,13 +890,17 @@ class PandoraMediaActivity:ComponentActivity(){
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
             if(!rendered)return@setOnClickListener
             val selection=visible.toSet()
-            val cap=(PandoraMediaBudget.imagePixels(mediaMemory.memoryClass,mediaMemory.isLowRamDevice).toLong()/2)
-            val (ew,eh)=PandoraPsdLayers.exportDimensions(doc,cap,selection.size)
-            AlertDialog.Builder(this).setTitle("Exportar PNG")
-                .setMessage("Camadas visíveis: "+selection.size+"\nResolução: "+ew+" × "+eh+
-                    (if(ew!=doc.width||eh!=doc.height)"\nReduzida para respeitar memória e processamento."else "\nResolução original.")+
-                    "\nO arquivo original não será alterado.")
-                .setNegativeButton("Cancelar",null).setPositiveButton("Salvar"){_,_->dialog.dismiss();exportPsdLayers(doc,selection,forward,ew,eh)}.show()
+            val reduced=PandoraPsdLayers.dimensions(doc,3_000_000L,2048)
+            val full=doc.width to doc.height
+            val sizes=listOf(full,reduced).distinct()
+            val labels=sizes.mapIndexed{i,(w,h)->(if(i==0)"Original"else "Reduzida")+" · "+w+" × "+h}
+            var selected=0
+            AlertDialog.Builder(this).setTitle("Resolução do PNG · "+selection.size+" camadas")
+                .setSingleChoiceItems(labels.toTypedArray(),0){_,which->selected=which}
+                .setNegativeButton("Cancelar",null).setPositiveButton("Salvar"){_,_->
+                    val (ew,eh)=sizes[selected]
+                    dialog.dismiss();exportPsdLayers(doc,selection,forward,ew,eh)
+                }.show()
         }
         refresh()
     }
@@ -910,11 +914,24 @@ class PandoraMediaActivity:ComponentActivity(){
                 var target=File(folder,name)
                 for(i in 1..10000){if(!target.exists())break;target=File(folder,PandoraConflictNames.candidate(name,false,i))}
                 require(!target.exists()){"Nome de saída indisponível."}
-                PandoraStorageErrors.requireSpace(folder,w.toLong()*h*4+65536)
+                val raw=w.toLong()*h*4+h
+                PandoraStorageErrors.requireSpace(folder,raw+raw/100+1_048_576)
                 val temp=File.createTempFile(".pandora-layers-",".part",folder)
                 try{
-                    val bitmap=Bitmap.createBitmap(PandoraPsdLayers.render(doc,visible,forward,w,h),w,h,Bitmap.Config.ARGB_8888)
-                    try{temp.outputStream().use{out->require(bitmap.compress(Bitmap.CompressFormat.PNG,100,out));out.fd.sync()}}finally{bitmap.recycle()}
+                    temp.outputStream().use{out->
+                        var lastPercent=-1
+                        PandoraStreamingPng.write(out,w,h){emit->
+                            PandoraPsdLayers.renderBands(doc,visible,forward,w,h){start,rows,pixels->
+                                emit(start,rows,pixels)
+                                val percent=(start+rows)*100/h
+                                if(percent!=lastPercent){
+                                    lastPercent=percent
+                                    runOnUiThread{if(!dead&&busy)setStatus("Exportando camadas… "+percent+"%")}
+                                }
+                            }
+                        }
+                        out.fd.sync()
+                    }
                     val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true};BitmapFactory.decodeFile(temp.path,bounds)
                     require(bounds.outWidth==w&&bounds.outHeight==h&&temp.length()>0){"PNG inválido."}
                     require(doc.file.length()==doc.length&&doc.file.lastModified()==doc.modified){"Documento alterado."}
