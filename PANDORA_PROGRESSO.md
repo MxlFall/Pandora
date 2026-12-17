@@ -9,6 +9,7 @@
 - Adicionados testes de regressão JVM para rollback, colisão externa, operação sem alterações e ordenação; verificação de título no teste JS. Ainda não executados no CI Android. Nenhuma alteração de versão, assinatura ou workflow; nenhum APK gerado.
 - Listagem principal: uma consulta de atributos por item quando suportada, reaproveitada na classificação e no registro de miniaturas; propriedades reutilizam modelo de formato; pesquisa evita recompilar regex e consultar tamanho de itens não correspondentes. Novo teste JVM para metadados de arquivos, pastas e ausentes.
 - Cópia local: reutiliza buffer entre gravação e verificação; mantém SHA-256 e todas as barreiras de integridade. Não há medição de ganho em aparelho.
+- Validação isolada: 9 cenários passaram em Kotlin/JVM 1.9 (ordenação/numeração, troca de nomes, rollback, colisão externa, operação sem alterações, alvos duplicados, metadados de arquivo/pasta/ausente e ordenação do explorador). Os quatro arquivos Kotlin utilizados foram conferidos por SHA de blob com o GitHub; apenas a classe de preferências Android recebeu um stub local não incluído no projeto. A sintaxe dos dois JS alterados e do teste JS também passou no parser; não houve execução de UI ou Android CI. Commits de implementação: `b49d36bb` e `eb2d6a0a`.
 - Pendências: completar Grupo 1 (transferências, miniaturas, menus e testes em aparelho), grupos 2–5, diagnóstico da API 29 e validação final 0.40. Consultar `docs/ORDEM_DE_TRABALHO_0.40.md`.
 
 

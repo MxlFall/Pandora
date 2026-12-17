@@ -83,4 +83,32 @@ class BatchRenameTest {
             assertEquals("original", a.readText())
         } finally { dir.deleteRecursively() }
     }
+
+    @Test
+    fun successfulSwapPreservesBothContents() {
+        val dir = Files.createTempDirectory("pandora-swap").toFile()
+        try {
+            val a = File(dir, "a.txt").apply { writeText("original A") }
+            val b = File(dir, "b.txt").apply { writeText("original B") }
+            assertTrue(BatchRename.apply(listOf(RenamePlan(a, b), RenamePlan(b, a))).startsWith("2"))
+            assertEquals("original B", a.readText())
+            assertEquals("original A", b.readText())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun duplicateTargetsAreRejectedBeforeMovingAnything() {
+        val dir = Files.createTempDirectory("pandora-duplicate").toFile()
+        try {
+            val a = File(dir, "a.txt").apply { writeText("original A") }
+            val b = File(dir, "b.txt").apply { writeText("original B") }
+            val c = File(dir, "c.txt")
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                BatchRename.apply(listOf(RenamePlan(a, c), RenamePlan(b, c)))
+            }
+            assertEquals("original A", a.readText())
+            assertEquals("original B", b.readText())
+            assertTrue(!c.exists())
+        } finally { dir.deleteRecursively() }
+    }
 }
