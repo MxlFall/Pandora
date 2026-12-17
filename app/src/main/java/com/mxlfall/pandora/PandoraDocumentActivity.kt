@@ -68,13 +68,15 @@ class PandoraDocumentActivity:ComponentActivity(){
     private lateinit var audioPanel:LinearLayout
     private lateinit var audioSeek:SeekBar
     private lateinit var audioTime:TextView
+    private lateinit var audioDuration:TextView
+    private lateinit var audioTrackPosition:TextView
     private lateinit var play:ImageButton
     private lateinit var audioName:TextView
     private lateinit var audioArtist:TextView
     private lateinit var artwork:ImageView
     private lateinit var lyricsScroll:ScrollView
     private lateinit var lyricsText:TextView
-    private lateinit var lyricsToggle:Button
+    private lateinit var lyricsToggle:ImageButton
     private var lyricsVisible=false
     private var lyricsRequest=0
     private var lyricsDocument:PandoraLyrics.Document?=null
@@ -219,7 +221,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         root=row(true).apply{setBackgroundColor(surface)}
         val header=row().apply{setPadding(dp(5),dp(3),dp(5),dp(3));setBackgroundColor(card)}
         header.addView(button("‹","Voltar"){finish()},LinearLayout.LayoutParams(dp(44),dp(48)))
-        title=label(file.name,15f).apply{isSingleLine=true;ellipsize=android.text.TextUtils.TruncateAt.END;setPadding(dp(8),0,dp(5),0)}
+        title=label(if(session.kind=="audio")"Reproduzindo"else file.name,15f).apply{isSingleLine=true;ellipsize=android.text.TextUtils.TruncateAt.END;setPadding(dp(8),0,dp(5),0)}
         header.addView(title,LinearLayout.LayoutParams(0,dp(48),1f).apply{gravity=Gravity.CENTER_VERTICAL})
         header.addView(button("ⓘ","Propriedades"){info()},LinearLayout.LayoutParams(dp(44),dp(48)))
         header.addView(button("⋮","Mais opções"){menu()},LinearLayout.LayoutParams(dp(44),dp(48)))
@@ -234,27 +236,38 @@ class PandoraDocumentActivity:ComponentActivity(){
         stage.addView(pageImage,FrameLayout.LayoutParams(-1,-1))
         neighborPage=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_CENTER;visibility=View.GONE;setBackgroundColor(surface)}
         stage.addView(neighborPage,FrameLayout.LayoutParams(-1,-1))
-        audioPanel=row(true).apply{gravity=Gravity.CENTER;setPadding(dp(20),dp(12),dp(20),dp(12));visibility=View.GONE}
+        audioPanel=row(true).apply{gravity=Gravity.CENTER;setPadding(dp(12),dp(8),dp(12),dp(8));visibility=View.GONE}
         artwork=ImageView(this).apply{setImageResource(android.R.drawable.ic_media_play);setColorFilter(accent);scaleType=ImageView.ScaleType.FIT_CENTER;setBackgroundColor(card);contentDescription="Capa do álbum"}
         val artworkStage=FrameLayout(this)
         artworkStage.addView(artwork,FrameLayout.LayoutParams(-1,-1))
         lyricsText=label("",17f).apply{gravity=Gravity.CENTER_HORIZONTAL;setPadding(dp(12),dp(16),dp(12),dp(16));setLineSpacing(dp(8).toFloat(),1.1f)}
         lyricsScroll=ScrollView(this).apply{visibility=View.GONE;setBackgroundColor(card);isFillViewport=true;addView(lyricsText,FrameLayout.LayoutParams(-1,-2))}
         artworkStage.addView(lyricsScroll,FrameLayout.LayoutParams(-1,-1))
-        audioPanel.addView(artworkStage,LinearLayout.LayoutParams(-1,0,1f).apply{setMargins(0,0,0,dp(16))})
-        audioName=label("",21f).apply{gravity=Gravity.CENTER;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END;typeface=Typeface.DEFAULT_BOLD}
-        audioPanel.addView(audioName,LinearLayout.LayoutParams(-1,-2))
-        audioArtist=label("",14f).apply{gravity=Gravity.CENTER;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END;setPadding(0,dp(4),0,0)}
-        audioPanel.addView(audioArtist,LinearLayout.LayoutParams(-1,-2))
-        audioTime=label("0:00 / 0:00",13f).apply{gravity=Gravity.CENTER;setPadding(0,dp(14),0,0)}
-        audioPanel.addView(audioTime)
+        artworkStage.background=GradientDrawable().apply{setColor(card);cornerRadius=dp(8).toFloat()}
+        artworkStage.clipToOutline=true
+        audioPanel.addView(artworkStage,LinearLayout.LayoutParams(-1,0,1f).apply{bottomMargin=dp(10)})
+        val playbackControls=row(true).apply{gravity=Gravity.CENTER;setPadding(dp(4),0,dp(4),0)}
+        audioTrackPosition=label("",11f).apply{gravity=Gravity.CENTER;setTextColor(accent);setPadding(0,0,0,dp(4))}
+        playbackControls.addView(audioTrackPosition,LinearLayout.LayoutParams(-1,-2))
+        audioName=label("",19f).apply{gravity=Gravity.CENTER;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END;typeface=Typeface.DEFAULT_BOLD}
+        playbackControls.addView(audioName,LinearLayout.LayoutParams(-1,-2))
+        audioArtist=label("",13f).apply{gravity=Gravity.CENTER;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END;setPadding(0,dp(3),0,0)}
+        playbackControls.addView(audioArtist,LinearLayout.LayoutParams(-1,-2))
+        val times=row().apply{setPadding(dp(7),0,dp(7),dp(2))}
+        audioTime=label("0:00",12f).apply{gravity=Gravity.START}
+        audioDuration=label("0:00",12f).apply{gravity=Gravity.END}
+        times.addView(audioTime,LinearLayout.LayoutParams(0,-2,1f))
+        times.addView(audioDuration,LinearLayout.LayoutParams(0,-2,1f))
         audioSeek=SeekBar(this).apply{max=1000;progressTintList=android.content.res.ColorStateList.valueOf(accent);contentDescription="Posição do áudio"
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
                 override fun onStartTrackingTouch(bar:SeekBar){changingSeek=true}
-                override fun onProgressChanged(bar:SeekBar,value:Int,fromUser:Boolean){}
+                override fun onProgressChanged(bar:SeekBar,value:Int,fromUser:Boolean){
+                    if(fromUser)player?.let{p->if(p.duration>0)audioTime.text=time(p.duration*value/1000)}
+                }
                 override fun onStopTrackingTouch(bar:SeekBar){player?.let{if(it.duration>0&&it.isCurrentMediaItemSeekable)it.seekTo(it.duration*bar.progress/1000)};changingSeek=false}
             })}
-        audioPanel.addView(audioSeek,LinearLayout.LayoutParams(-1,dp(42)))
+        playbackControls.addView(audioSeek,LinearLayout.LayoutParams(-1,dp(36)).apply{topMargin=dp(5)})
+        playbackControls.addView(times,LinearLayout.LayoutParams(-1,-2))
         val transport=row()
         shuffle=transportButton(R.drawable.mv_shuffle,"Aleatório"){
             player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled;playbackPrefs.edit().putBoolean("musicShuffle",it.shuffleModeEnabled).apply()}
@@ -285,15 +298,31 @@ class PandoraDocumentActivity:ComponentActivity(){
         transport.addView(play,LinearLayout.LayoutParams(dp(56),dp(56)))
         transport.addWeighted(transportButton(R.drawable.mv_next,"Próxima faixa"){move(1)},52)
         transport.addWeighted(repeat,52)
-        audioPanel.addView(transport,LinearLayout.LayoutParams(-1,-2))
+        playbackControls.addView(transport,LinearLayout.LayoutParams(-1,-2))
         val extras=row()
         extras.addWeighted(transportButton(R.drawable.mv_list,"Fila de reprodução"){audioQueue()})
-        lyricsToggle=button("Letras"){toggleLyrics()}
+        lyricsToggle=transportButton(R.drawable.mv_lyrics,"Exibir letras"){toggleLyrics()}
         extras.addWeighted(lyricsToggle)
         extras.addWeighted(transportButton(R.drawable.mv_rewind,"Voltar 10 segundos"){player?.seekBack()})
         extras.addWeighted(transportButton(R.drawable.mv_forward,"Avançar 10 segundos"){player?.seekForward()})
         extras.addWeighted(transportButton(R.drawable.mv_audio_background,"Segundo plano"){continueMusic()})
-        audioPanel.addView(extras)
+        playbackControls.addView(extras,LinearLayout.LayoutParams(-1,-2))
+        audioPanel.addView(playbackControls,LinearLayout.LayoutParams(-1,-2))
+        // Reuse the same controls and player when the available viewport changes.
+        // Side-by-side arrangement avoids squeezing the cover to zero height in landscape.
+        var widePlayer=false
+        audioPanel.addOnLayoutChangeListener{_,left,top,right,bottom,_,_,_,_->
+            val width=right-left;val height=bottom-top
+            if(width<=0||height<=0)return@addOnLayoutChangeListener
+            val wide=width>=dp(560)&&width>height
+            if(wide==widePlayer)return@addOnLayoutChangeListener
+            widePlayer=wide
+            audioPanel.orientation=if(wide)LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            artworkStage.layoutParams=if(wide)LinearLayout.LayoutParams(0,-1,1f).apply{rightMargin=dp(12)}
+                else LinearLayout.LayoutParams(-1,0,1f).apply{bottomMargin=dp(10)}
+            playbackControls.layoutParams=if(wide)LinearLayout.LayoutParams(0,-2,1f)
+                else LinearLayout.LayoutParams(-1,-2)
+        }
         stage.addView(audioPanel,FrameLayout.LayoutParams(-1,-1))
         message=label("",14f).apply{gravity=Gravity.CENTER;setPadding(dp(16),dp(10),dp(16),dp(10));setBackgroundColor(card);visibility=View.GONE}
         stage.addView(message,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
@@ -341,6 +370,10 @@ class PandoraDocumentActivity:ComponentActivity(){
         val position=if(audio)(player?.currentMediaItemIndex?:index).toLong()else page
         val count=if(audio)audioCount().toLong()else pages
         counter.text=(position+1).toString()+" / "+count
+        if(audio&&::audioTrackPosition.isInitialized){
+            val caption="Faixa "+(position+1)+" de "+count
+            if(audioTrackPosition.text.toString()!=caption)audioTrackPosition.text=caption
+        }
         previous.isEnabled=if(audio)player?.hasPreviousMediaItem()==true else position>0;next.isEnabled=if(audio)player?.hasNextMediaItem()==true else position+1<count
         action.isEnabled=count>1
     }
@@ -799,8 +832,10 @@ class PandoraDocumentActivity:ComponentActivity(){
 
     private fun toggleLyrics(){
         lyricsVisible=!lyricsVisible
-        lyricsToggle.text=if(lyricsVisible)"Capa" else "Letras"
+        lyricsToggle.setImageResource(if(lyricsVisible)R.drawable.mv_image else R.drawable.mv_lyrics)
+        lyricsToggle.setColorFilter(if(lyricsVisible)accent else ink)
         lyricsToggle.contentDescription=if(lyricsVisible)"Exibir capa" else "Exibir letras"
+        lyricsToggle.tooltipText=lyricsToggle.contentDescription
         lyricsScroll.visibility=if(lyricsVisible)View.VISIBLE else View.GONE
         artwork.visibility=if(lyricsVisible)View.GONE else View.VISIBLE
         if(lyricsVisible)loadLyrics()else{++lyricsRequest;lyricsDocument=null;lyricsHighlight=null;lyricsText.text=""}
@@ -869,7 +904,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         }
     }
     private fun openAudio(){
-        val source=file;title.text=source.name;audioName.text=source.nameWithoutExtension;audioPanel.visibility=View.VISIBLE;status("")
+        val source=file;title.text="Reproduzindo";audioName.text=source.nameWithoutExtension;audioPanel.visibility=View.VISIBLE;status("")
         try{
             val resumed=if(session.resumeMusic)PandoraPlaybackService.claimMusic(session.files)else null
             if(resumed==null)PandoraPlaybackService.stopExisting(this)
@@ -884,7 +919,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                 override fun onPlayerError(error:PlaybackException){if(player===p)status("Áudio indisponível: "+error.errorCodeName)}
                 override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){
                     if(player!==p)return
-                    index=p.currentMediaItemIndex.coerceIn(0,(p.mediaItemCount-1).coerceAtLeast(0));title.text=file.name;status("");audioMetadata(p.mediaMetadata);nav();if(lyricsVisible)loadLyrics()
+                    index=p.currentMediaItemIndex.coerceIn(0,(p.mediaItemCount-1).coerceAtLeast(0));status("");audioMetadata(p.mediaMetadata);nav();if(lyricsVisible)loadLyrics()
                 }
                 override fun onTimelineChanged(timeline:androidx.media3.common.Timeline,reason:Int){
                     if(player===p&&p.mediaItemCount>0){index=p.currentMediaItemIndex.coerceIn(0,p.mediaItemCount-1);nav()}
@@ -901,7 +936,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                 p.repeatMode=playbackPrefs.getInt("musicRepeat",Player.REPEAT_MODE_OFF).coerceIn(0,2)
                 p.setPlaybackSpeed(playbackPrefs.getFloat("musicSpeed",1f).coerceIn(.5f,2f))
                 p.prepare();p.playWhenReady=true
-            }else{index=p.currentMediaItemIndex.coerceIn(session.files.indices);title.text=file.name;audioMetadata(p.mediaMetadata)}
+            }else{index=p.currentMediaItemIndex.coerceIn(session.files.indices);audioMetadata(p.mediaMetadata)}
             PandoraAudioEffects.open(p,playbackPrefs)
             audioModes()
             if(backgroundMusic&&backgroundAllowed())PandoraPlaybackService.arm(this,p,"music")
@@ -936,9 +971,15 @@ class PandoraDocumentActivity:ComponentActivity(){
         override fun run(){if(dead)return
             player?.let{p->
                 val duration=p.duration.coerceAtLeast(0)
-                audioTime.text=time(p.currentPosition)+" / "+time(duration)
-                updateLyrics(p.currentPosition)
-                if(!changingSeek)audioSeek.progress=if(duration>0)(p.currentPosition.coerceIn(0,duration)*1000/duration).toInt()else 0
+                val position=p.currentPosition
+                val totalText=time(duration)
+                if(audioDuration.text.toString()!=totalText)audioDuration.text=totalText
+                updateLyrics(position)
+                if(!changingSeek){
+                    val elapsed=time(position)
+                    if(audioTime.text.toString()!=elapsed)audioTime.text=elapsed
+                    audioSeek.progress=if(duration>0)(position.coerceIn(0,duration)*1000/duration).toInt()else 0
+                }
                 audioSeek.isEnabled=duration>0&&p.isCurrentMediaItemSeekable
                 val playing=p.isPlaying
                 val caption=if(playing)"Pausar"else "Reproduzir"
