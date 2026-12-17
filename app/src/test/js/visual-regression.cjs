@@ -59,3 +59,16 @@ assert.equal(allFav([{path:['root'],name:'a.jpg'}]),true);
 assert.equal(allFav([{path:['root'],name:'b.jpg'}]),false);
 assert.equal(allFav([]),false);
 assert.equal(allFav([{path:['root'],name:'a.jpg'},{path:['root'],name:'b.jpg'}]),false);
+
+const albumStart=adapter.indexOf('  function buildGalleryAlbums('),albumEnd=adapter.indexOf('  galleryMedia=function(tab)',albumStart);
+assert.ok(albumStart>=0&&albumEnd>albumStart);
+const buildAlbums=new Function('pathKey',adapter.slice(albumStart,albumEnd)+';return buildGalleryAlbums')(JSON.stringify);
+const galleryRows=[{path:['SD','Fotos'],name:'a.jpg',size:10,modified:1},{path:['SD','Fotos'],name:'b.jpg',size:20,modified:3},{path:['SD','Fotos','Viagem'],name:'c.jpg',size:30,modified:2}];
+const albums=buildAlbums(galleryRows);
+assert.equal(albums.albums.length,2);
+assert.equal(albums.byFolder.get(JSON.stringify(['SD','Fotos'])).length,2);
+const parent=albums.hierarchy.find(x=>x.path.join('/')==='SD/Fotos');
+assert.equal(parent.count,3);assert.equal(parent.size,60);assert.equal(parent.cover.name,'b.jpg');
+assert.equal(albums.hierarchy.find(x=>x.path.join('/')==='SD').count,3);
+assert.deepEqual(buildAlbums([]).albums,[]);
+assert.doesNotMatch(source,/galleryMediaGroupKey|galleryGroupLabel/);

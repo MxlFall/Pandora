@@ -35,7 +35,9 @@ internal object PandoraMediaIndex {
                             publish: (JSONArray) -> Unit = {}): JSONObject {
         val output = JSONArray()
         val rows = json.getJSONArray("items")
+        val canonicalRoots = rootFiles.mapValues { (_, root) -> runCatching { root.canonicalPath }.getOrNull() }
         for (i in 0 until rows.length()) {
+            if(Thread.currentThread().isInterrupted)throw InterruptedException()
             val source = rows.getJSONArray(i)
             val parts = source.getJSONArray(0)
             val base = rootFiles[parts.getString(0)] ?: continue
@@ -43,12 +45,14 @@ internal object PandoraMediaIndex {
             val segments = (1 until parts.length()).map { parts.getString(it) }
             if (segments.isEmpty() || segments.any { runCatching { PandoraPathPolicy.validateSegment(it) }.isFailure }) continue
             for (segment in segments) file = File(file, segment)
-            val basePath = runCatching { base.canonicalPath }.getOrNull() ?: continue
+            val basePath = canonicalRoots[parts.getString(0)] ?: continue
             val filePath = runCatching { file.canonicalPath }.getOrNull() ?: continue
             if (PandoraPathPolicy.indexRelative(basePath, filePath) != segments ||
-                !file.isFile || !file.canRead() || java.nio.file.Files.isSymbolicLink(file.toPath())) continue
-            val size = file.length().coerceAtLeast(0L)
-            val modified = file.lastModified().coerceAtLeast(0L)
+                !file.canRead() || java.nio.file.Files.isSymbolicLink(file.toPath())) continue
+            val info = PandoraDirectoryInfo.read(file)
+            if (!info.regularFile) continue
+            val size = info.size.coerceAtLeast(0L)
+            val modified = info.modified.coerceAtLeast(0L)
             if(Thread.currentThread().isInterrupted)throw InterruptedException()
             val row=JSONArray().put(parts).put(source.getString(1)).put(size).put(modified)
                 .put(thumbnailUrl(file, modified, size))
@@ -252,15 +256,17 @@ internal object PandoraMediaIndex {
                 if (entries.length() >= limit || android.os.SystemClock.elapsedRealtime()>=providerDeadline) { truncated = true; break }
                 val path = cursor.getString(pi) ?: continue
                 val file = File(path)
-                if (!file.isFile || !file.canRead() || java.nio.file.Files.isSymbolicLink(file.toPath())) continue
+                if (!file.canRead() || java.nio.file.Files.isSymbolicLink(file.toPath())) continue
+                val info = PandoraDirectoryInfo.read(file)
+                if (!info.regularFile) continue
                 val canonical = runCatching { file.canonicalPath }.getOrNull() ?: continue
                 val volume = locations.firstOrNull { (_, root) -> PandoraPathPolicy.isChild(root, canonical) } ?: continue
                 val relative = PandoraPathPolicy.indexRelative(volume.second, canonical) ?: continue
                 if (!seen.add(canonical)) continue
                 val segments = JSONArray().put(volume.first)
                 relative.forEach { segments.put(it) }
-                val size = file.length().coerceAtLeast(0L)
-                val modified = file.lastModified().coerceAtLeast(0L)
+                val size = info.size.coerceAtLeast(0L)
+                val modified = info.modified.coerceAtLeast(0L)
                 val type = if (cursor.getInt(ti) ==
                     MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO) "video" else "image"
                 val row=JSONArray().put(segments).put(type).put(size).put(modified)

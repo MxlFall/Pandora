@@ -698,7 +698,7 @@
         if(scan.offset>=Number(batch.available||0))break;
       }
     }catch(e){scan.result={ok:false,message:'Falha na leitura da Galeria.'}}
-    if(changed&&!scan.keepOld)publishGalleryRows(scan.rows.slice(),'partial');
+    if(changed&&!scan.keepOld&&(!scan.result||!scan.result.ok||scan.offset<Number(scan.result.count||0)))publishGalleryRows(scan.rows.slice(),'partial');
     if(scan.result&&(!scan.result.ok||scan.offset>=Number(scan.result.count||0))){
       clearInterval(scan.timer);galleryScan=null;indexRequestPending=false;fullRefreshPending=false;
       galleryError=scan.result.ok?'':(scan.result.message||'Não foi possível concluir a indexação.');
@@ -725,6 +725,34 @@
       callbacks.delete(scan.id);scan.result={ok:false,message:'Falha ao iniciar a indexação.'};pollGalleryIndex(scan);
     }
   }
+  function buildGalleryAlbums(media){
+    const albumsByPath=new Map(),hierarchyByPath=new Map(),byFolder=new Map();
+    for(const f of media){
+      const parts=f.path,key=pathKey(parts);
+      let album=albumsByPath.get(key);
+      if(!album){
+        album={name:parts[parts.length-1],type:'folder',path:[...parts],count:0,size:0,cover:f,modified:f.modified,created:null};
+        albumsByPath.set(key,album);byFolder.set(key,[]);
+      }
+      byFolder.get(key).push(f);album.count++;album.size+=f.size;
+      if(f.modified>album.modified){album.modified=f.modified;album.cover=f}
+    }
+    // Aggregate ancestors once per distinct folder instead of once per media.
+    for(const album of albumsByPath.values()){
+      const parts=album.path;
+      for(let i=1;i<=parts.length;i++){
+        const parent=parts.slice(0,i),key=pathKey(parent);
+        let ancestor=hierarchyByPath.get(key);
+        if(!ancestor){
+          ancestor={name:parent[parent.length-1],type:'folder',path:parent,count:0,size:0,cover:album.cover,modified:album.modified,created:null};
+          hierarchyByPath.set(key,ancestor);
+        }
+        ancestor.count+=album.count;ancestor.size+=album.size;
+        if(album.modified>ancestor.modified){ancestor.modified=album.modified;ancestor.cover=album.cover}
+      }
+    }
+    return {media,byFolder,albums:[...albumsByPath.values()],hierarchy:[...hierarchyByPath.values()]};
+  }
   galleryMedia=function(tab) {
     if (mediaStatus==='loading' || mediaStatus==='failed')
       return {media:[],albums:[],hierarchy:[]};
@@ -736,33 +764,7 @@
     const media=indexedMedia.filter(f=>(p.hidden||(!f.name.startsWith('.')&&!f.path.some(n=>n.startsWith('.')))) &&
       galleryAllowed(f.name,f.type,f.path,filter) &&
       (tab.showModuleExcluded||!hiddenInModule('gallery',filePath(f.path,f.name))));
-    const albumsByPath=new Map(),hierarchyByPath=new Map(),byFolder=new Map();
-    for(const f of media) {
-      const parts=f.path,folderKey=pathKey(parts);
-      if(!byFolder.has(folderKey))byFolder.set(folderKey,[]);
-      byFolder.get(folderKey).push(f);
-      let album=albumsByPath.get(folderKey);
-      if(!album) {
-        album={name:parts.slice(-1)[0],type:'folder',path:[...parts],
-          count:0,size:0,cover:f,modified:f.modified,created:null};
-        albumsByPath.set(folderKey,album);
-      }
-      album.count++;
-      album.size+=f.size;
-      for(let i=1;i<=parts.length;i++) {
-        const parent=parts.slice(0,i),parentKey=pathKey(parent);
-        let ancestor=hierarchyByPath.get(parentKey);
-        if(!ancestor) {
-          ancestor={name:parent.slice(-1)[0],type:'folder',path:parent,
-            count:0,size:0,cover:f,modified:f.modified,created:null};
-          hierarchyByPath.set(parentKey,ancestor);
-        }
-        ancestor.count++;
-        ancestor.size+=f.size;
-      }
-    }
-    const result={media,byFolder,albums:[...albumsByPath.values()],
-      hierarchy:[...hierarchyByPath.values()]};
+    const result=buildGalleryAlbums(media);
     galleryCache.set(key,result);
     while(galleryCache.size>3)galleryCache.delete(galleryCache.keys().next().value);
     return result;
