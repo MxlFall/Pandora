@@ -113,10 +113,10 @@ internal object LocalFileOperations {
                 val sourceHash = MessageDigest.getInstance("SHA-256")
                 val expectedLength=source.length();val expectedModified=source.lastModified()
                 var copied = 0L
+                val buffer = ByteArray(65536)
                 source.inputStream().buffered().use { input ->
                     temp.outputStream().use { raw ->
                         val output=raw.buffered()
-                        val buffer = ByteArray(65536)
                         while (true) {
                             PandoraOperation.check()
                             val n = input.read(buffer)
@@ -134,7 +134,6 @@ internal object LocalFileOperations {
                 val destinationHash = MessageDigest.getInstance("SHA-256")
                 var verified = 0L
                 temp.inputStream().buffered().use { input ->
-                    val buffer = ByteArray(65536)
                     while (true) {
                         PandoraOperation.check()
                         val n = input.read(buffer)

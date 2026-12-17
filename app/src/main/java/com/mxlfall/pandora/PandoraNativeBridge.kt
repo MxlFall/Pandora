@@ -24,7 +24,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
- * Backend of the offline Hatchable layout. Only root-relative paths are accepted.
+ * Backend of the offline Pandora interface. Only root-relative paths are accepted.
  * It is deliberately NEVER available to arbitrary external web pages.
  */
 internal class PandoraNativeBridge(private val activity: ComponentActivityWithWeb) {
@@ -149,8 +149,9 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     @JavascriptInterface fun cancelFileSearch() { activeSearchId = "" }
 
     private fun searchFiles(id:String, request:JSONObject):String {
+        val combiningMarks=Regex("\\p{M}+")
         fun normalized(value:String)=java.text.Normalizer.normalize(value,java.text.Normalizer.Form.NFD)
-            .replace(Regex("\\p{M}+"),"").lowercase(java.util.Locale.ROOT).trim()
+            .replace(combiningMarks,"").lowercase(java.util.Locale.ROOT).trim()
         val query=normalized(request.getString("query"))
         require(query.isNotEmpty()&&query.length<=255){"Pesquisa inválida."}
         val includeHidden=request.optBoolean("hidden",false)
@@ -196,12 +197,16 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                         if(!file.canRead())continue
                         val name=normalized(file.name)
                         val matched=when(matchMode){"exact"->name==query;"starts"->name.startsWith(query);else->name.contains(query)}
-                        val size=if(dir)0L else file.length()
                         val kindMatches=kind=="all"||(kind=="folder"&&dir)||(kind=="file"&&!dir)
-                        val extMatches=extension.isEmpty()||(!dir&&file.name.lowercase(java.util.Locale.ROOT).endsWith("."+extension))
-                        if(matched&&kindMatches&&extMatches&&size>=minBytes)results.put(JSONObject().put("name",file.name)
-                            .put("type",if(dir)"folder" else fileType(file)).put("path",JSONArray(parts))
-                            .put("size",size).put("modified",file.lastModified()))
+                        if(matched&&kindMatches){
+                            val extMatches=extension.isEmpty()||(!dir&&file.name.lowercase(java.util.Locale.ROOT).endsWith("."+extension))
+                            if(extMatches){
+                                val size=if(dir)0L else file.length()
+                                if(size>=minBytes)results.put(JSONObject().put("name",file.name)
+                                    .put("type",formats.type(file.name,dir)).put("path",JSONArray(parts))
+                                    .put("size",size).put("modified",file.lastModified()))
+                            }
+                        }
                         if(dir&&parts.size<63&&pending.size<12000)pending.add(file to (parts+file.name))
                         else if(dir)limited=true
                     }
@@ -757,7 +762,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         JSONObject().put("ok", true).put("roots", list).toString()
     } catch (t: Exception) { failureJson(t) }
 
-    private fun supportsThumbnail(file:File):Boolean=file.isFile&&file.extension.lowercase().let{it in imageExtensions||it in videoExtensions||it in setOf("apk","xapk","pdf","cbz","cbr","cb7","cbt","mp3","m4a","flac","ogg","opus")}
+    private val otherThumbnailExtensions=setOf("apk","xapk","pdf","cbz","cbr","cb7","cbt","mp3","m4a","flac","ogg","opus")
+    private fun supportsThumbnail(file:File,regularFile:Boolean=file.isFile):Boolean=regularFile&&file.extension.lowercase().let{it in imageExtensions||it in videoExtensions||it in otherThumbnailExtensions}
     @JavascriptInterface
     fun listDirectory(pathJson: String): String = listDirectoryBounded(pathJson,3000)
     private fun listDirectoryBounded(pathJson:String,limit:Int):String=try{
@@ -765,14 +771,16 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         require(path.isDirectory && path.canRead()) { "Pasta inacessível." }
         val children = path.listFiles() ?: error("Não foi possível ler esta pasta.")
         val items = JSONArray()
-        children.take(limit).forEach { file ->
+        for(index in 0 until minOf(children.size,limit)){
             if(Thread.currentThread().isInterrupted)throw java.io.IOException("Leitura interrompida.")
+            val file=children[index]
+            val info=PandoraDirectoryInfo.read(file)
             items.put(JSONArray()
-                .put(file.name).put(fileType(file))
-                .put(if(file.isFile) file.length() else 0L)
-                .put(file.lastModified())
-                .put(if (supportsThumbnail(file))
-                    registerThumbnail(file) else JSONObject.NULL))
+                .put(file.name).put(formats.type(file.name,info.directory))
+                .put(info.size)
+                .put(info.modified)
+                .put(if (supportsThumbnail(file,info.regularFile))
+                    registerThumbnail(file,info.modified,info.size) else JSONObject.NULL))
         }
         JSONObject().put("ok", true)
             .put("items", items).put("count",children.size).put("truncated", children.size > limit).toString()
@@ -782,16 +790,18 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     fun metadata(pathJson: String): String = try {
         val file = readFile(JSONArray(pathJson))
         require(file.exists() && file.canRead()) { "Arquivo inacessível." }
+        val info=PandoraDirectoryInfo.read(file)
+        val model=if(info.directory)null else formats.recognize(file.name).firstOrNull()
         JSONObject().put("ok", true)
             .put("name", file.name)
-            .put("type", fileType(file))
-            .put("model", formats.describe(file)?.description ?: JSONObject.NULL)
-            .put("category", formats.describe(file)?.category ?: JSONObject.NULL)
-            .put("viewer", formats.describe(file)?.viewer ?: JSONObject.NULL)
-            .put("recognized", formats.describe(file) != null)
-            .put("size", if(file.isFile) file.length() else 0L)
+            .put("type", if(info.directory)"folder" else model?.type?:"file")
+            .put("model", model?.description ?: JSONObject.NULL)
+            .put("category", model?.category ?: JSONObject.NULL)
+            .put("viewer", model?.viewer ?: JSONObject.NULL)
+            .put("recognized", model != null)
+            .put("size", info.size)
             .put("created", JSONObject.NULL)
-            .put("modified", file.lastModified())
+            .put("modified", info.modified)
             .put("readable", file.canRead())
             .put("writable", file.canWrite())
             .toString()

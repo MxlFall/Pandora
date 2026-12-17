@@ -6,7 +6,7 @@ import java.io.File
 import java.util.Locale
 
 /**
- * Same formats as web-preview/hatchable/formats.js.
+ * Same formats as app/src/main/assets/pandora/formats.js.
  *
  * Gradle extracts the JSON model into assets/pandora/formats.json on every
  * Android build. Format recognition is NOT a promise of native decoding.
@@ -59,9 +59,11 @@ internal class PandoraFileCatalog(context: Context) {
         return extension?.let { byExtension[it] }.orEmpty()
     }
 
-    fun type(file: File): String =
-        if (file.isDirectory) "folder"
-        else recognize(file.name).firstOrNull()?.type ?: "file"
+    fun type(file: File): String = type(file.name, file.isDirectory)
+
+    fun type(name: String, directory: Boolean): String =
+        if (directory) "folder"
+        else recognize(name).firstOrNull()?.type ?: "file"
 
     fun describe(file: File): PandoraFileModel? =
         if (file.isDirectory) null else recognize(file.name).firstOrNull()
