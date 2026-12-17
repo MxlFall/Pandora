@@ -160,6 +160,7 @@ class PandoraDocumentActivity:ComponentActivity(){
     private var pageLoading=false
     private var rightToLeft=false
     private var verticalPages=false
+    private var cropComicMargins=false
     private lateinit var neighborPage:ImageView
     private var pageDragging=false
     private var pageSettling=false
@@ -213,6 +214,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         backgroundMusic=playbackPrefs.getBoolean("musicBackground",true)
         rightToLeft=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("rtl_"+session.kind,false)
         verticalPages=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("vertical_"+session.kind,false)
+        cropComicMargins=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("crop_comic_margins",false)
         if(bookKind){
             val prefs=getSharedPreferences("pandora.reading",MODE_PRIVATE)
             page=prefs.getLong(readingKey,0L).coerceAtLeast(0L);textSize=prefs.getFloat("font",16f).coerceIn(10f,30f)
@@ -391,7 +393,7 @@ class PandoraDocumentActivity:ComponentActivity(){
     }
     private data class Rendered(val count:Long,val text:String?=null,val bitmap:Bitmap?=null,val names:List<String>?=null)
     private fun load(){
-        val token=++generation;val target=page;val source=file;val kind=session.kind;val names=comicNames
+        val token=++generation;val target=page;val source=file;val kind=session.kind;val names=comicNames;val crop=cropComicMargins
         resetPageMotion()
         pageLoading=true
         if(visualPages){
@@ -409,7 +411,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                     Rendered(content.size.toLong(),content[target.coerceIn(0,content.lastIndex.toLong()).toInt()])
                 }
                 "pdf"->pdf(source,target)
-                "cbz"->comic(source,target,names)
+                "cbz"->comic(source,target,names,crop)
                 else->error("Formato indisponível.")
             })}catch(e:Exception){Result.failure(e)}catch(e:OutOfMemoryError){Result.failure(IllegalStateException("Página grande demais."))}
             if(dead||token!=generation){result.getOrNull()?.bitmap?.recycle();return@execute}
@@ -452,11 +454,11 @@ class PandoraDocumentActivity:ComponentActivity(){
         }
     }
     private fun prefetch(){
-        val token=generation;val current=displayedPage;val source=file;val kind=session.kind;val names=comicNames
+        val token=generation;val current=displayedPage;val source=file;val kind=session.kind;val names=comicNames;val crop=cropComicMargins
         val wanted=listOf(current+1,current-1).filter{it in 0 until pages&&!adjacent.containsKey(it)}
         for(position in wanted)worker.execute{
             if(dead||token!=generation)return@execute
-            val r=try{if(kind=="pdf")pdf(source,position)else comic(source,position,names)}
+            val r=try{if(kind=="pdf")pdf(source,position)else comic(source,position,names,crop)}
             catch(_:Exception){null}catch(_:OutOfMemoryError){null}
             if(r!=null&&(dead||token!=generation)){r.bitmap?.recycle();return@execute}
             if(r!=null)ui.post{
@@ -480,8 +482,26 @@ class PandoraDocumentActivity:ComponentActivity(){
             }
         }
     }
-    private fun comic(source:File,index:Long,known:List<String>?):Rendered{
-        if(source.extension.lowercase() !in setOf("cbr","cb7","cbt"))return zipComic(source,index,known)
+    private fun trimComicPage(rendered:Rendered,enabled:Boolean):Rendered{
+        val original=rendered.bitmap?:return rendered
+        if(!enabled)return rendered
+        return try{
+            val row=IntArray(original.width);val column=IntArray(original.height)
+            val crop=PandoraComicMargins.find(original.width,original.height,{y->
+                original.getPixels(row,0,row.size,0,y,row.size,1)
+                row.all(PandoraComicMargins::white)
+            },{x->
+                original.getPixels(column,0,1,x,0,1,column.size)
+                column.all(PandoraComicMargins::white)
+            })?:return rendered
+            val cropped=Bitmap.createBitmap(original,crop.left,crop.top,crop.right-crop.left,crop.bottom-crop.top)
+            if(cropped!==original)original.recycle()
+            rendered.copy(bitmap=cropped)
+        }catch(_:Exception){rendered}catch(_:OutOfMemoryError){rendered}
+    }
+
+    private fun comic(source:File,index:Long,known:List<String>?,crop:Boolean):Rendered{
+        if(source.extension.lowercase() !in setOf("cbr","cb7","cbt"))return trimComicPage(zipComic(source,index,known),crop)
         val names=known?:PandoraArchiveFormats.allItems(source)
             .filter{!it.folder && PandoraDocumentFormats.comicPage(it.path)}
             .map{it.path}.sortedWith(PandoraDocumentFormats.pageOrder)
@@ -496,7 +516,7 @@ class PandoraDocumentActivity:ComponentActivity(){
             var sample=1
             while(bounds.outWidth.toLong()*bounds.outHeight/(sample.toLong()*sample)>pagePixels||max(bounds.outWidth,bounds.outHeight)/sample>2200)sample*=2
             val image=BitmapFactory.decodeFile(temp.path, BitmapFactory.Options().apply{inSampleSize=sample})?:error("Imagem incompatível.")
-            return Rendered(names.size.toLong(),bitmap=image,names=names)
+            return trimComicPage(Rendered(names.size.toLong(),bitmap=image,names=names),crop)
         }finally{temp.delete()}
     }
     private fun zipComic(source:File,index:Long,known:List<String>?):Rendered=ZipFile(source).use{zip->
@@ -641,6 +661,16 @@ class PandoraDocumentActivity:ComponentActivity(){
             }else{page=saved[which-1];load()}
         }.show()
     }
+    private fun toggleComicMargins(){
+        if(pageLoading||displayedPage<0||pageSettling){toast("Aguarde a página.");return}
+        cropComicMargins=!cropComicMargins
+        getSharedPreferences("pandora.reading",MODE_PRIVATE).edit().putBoolean("crop_comic_margins",cropComicMargins).apply()
+        resetPageMotion()
+        adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear()
+        page=displayedPage
+        load()
+    }
+
     private fun pageDirection(){
         AlertDialog.Builder(this).setTitle("Direção das páginas")
             .setSingleChoiceItems(arrayOf("Ocidental • esquerda para direita","Vertical","Mangá • direita para esquerda"),if(verticalPages)1 else if(rightToLeft)2 else 0){dialog,which->
@@ -1091,7 +1121,12 @@ class PandoraDocumentActivity:ComponentActivity(){
             actions["Orientação"]={orientationMenu()}
         }
         if(visualPages||bookKind||session.kind=="text")actions["Marcadores"]={bookmarks()}
-        if(visualPages){actions["Direção das páginas"]={pageDirection()};actions["Guardar imagem"]={savePageImage()};actions["Restaurar zoom"]={resetZoom()}}
+        if(visualPages){
+            actions["Direção das páginas"]={pageDirection()}
+            if(session.kind=="cbz")actions[if(cropComicMargins)"Mostrar margens originais"else "Recortar margens brancas"]={toggleComicMargins()}
+            actions[if(session.kind=="cbz"&&cropComicMargins)"Guardar imagem exibida"else "Guardar imagem"]={savePageImage()}
+            actions["Restaurar zoom"]={resetZoom()}
+        }
         if(session.kind=="pdf"){
             actions["Extrair páginas"]={choosePdfPages(false)}
             actions["Cortar páginas"]={choosePdfPages(true)}
