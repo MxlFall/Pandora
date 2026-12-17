@@ -12,14 +12,15 @@ internal object PandoraPsdLayers {
     private const val MAX_SIDE=30000
     private const val MAX_PIXELS=300_000_000L
     private const val MAX_WORK=160_000_000L
-    private val modes=setOf("norm","mul ","scrn","dark","lite","lbrn","lddg","over","hLit","sLit","diff")
+    private val modes=setOf("norm","mul ","scrn","dark","lite","lbrn","lddg","over","hLit","sLit","diff","smud","div ","idiv","lLit","pLit","vLit","hMix")
+    data class Mask(val left:Int,val top:Int,val right:Int,val bottom:Int,val default:Int,val disabled:Boolean)
     data class Channel(val id:Int,val start:Long,val end:Long,val compression:Int)
     data class Layer(val name:String,val left:Int,val top:Int,val right:Int,val bottom:Int,
-        val opacity:Int,val visible:Boolean,val mode:String,val channels:List<Channel>)
+        val opacity:Int,val visible:Boolean,val mode:String,val channels:List<Channel>,val section:Int=0,val mask:Mask?=null)
     data class Document(val file:File,val length:Long,val modified:Long,val version:Int,val width:Int,
         val height:Int,val color:Int,val layers:List<Layer>,val composite:Long,val compositeChannels:Int)
     private data class Pending(val name:String,val left:Int,val top:Int,val right:Int,val bottom:Int,
-        val opacity:Int,val visible:Boolean,val mode:String,val channels:List<Pair<Int,Long>>)
+        val opacity:Int,val visible:Boolean,val mode:String,val channels:List<Pair<Int,Long>>,val section:Int,val mask:Mask?)
     private fun RandomAccessFile.check(n:Long,end:Long=length()){
         require(n>=0&&filePointer<=end&&n<=end-filePointer){"PSD truncado ou seção inválida."}
     }
@@ -48,17 +49,28 @@ internal object PandoraPsdLayers {
             val top=r.readInt();val left=r.readInt();val bottom=r.readInt();val right=r.readInt()
             val w=right.toLong()-left;val h=bottom.toLong()-top
             require(w in 0L..MAX_SIDE.toLong()&&h in 0L..MAX_SIDE.toLong()&&w*h<=MAX_PIXELS){"Dimensões de camada inválidas."}
-            val n=r.readUnsignedShort();require(n in 0..4)
+            val n=r.readUnsignedShort();require(n in 0..5)
             val ids=ArrayList<Pair<Int,Long>>(n)
             repeat(n){r.check(if(version==2)10 else 6,info);val id=r.readShort().toInt();val len=if(version==2)r.readLong()else r.u32()
-                require(id in (if(color==3)setOf(-1,0,1,2)else setOf(-1,0))&&len>=2&&ids.none{it.first==id}){"Canal ou máscara não suportado."}
+                require(id in (if(color==3)setOf(-2,-1,0,1,2)else setOf(-2,-1,0))&&len>=2&&ids.none{it.first==id}){"Canal ou máscara não suportado."}
                 ids.add(id to len)
             }
             r.check(16,info);require(r.ascii(4)=="8BIM")
             val mode=r.ascii(4);val opacity=r.readUnsignedByte();val clipping=r.readUnsignedByte();val flags=r.readUnsignedByte();r.readUnsignedByte()
-            require(mode in modes&&clipping==0&&flags and 16==0){"Modo, recorte ou camada especial não suportado."}
+            require((mode in modes||mode=="pass")&&clipping==0){"Modo ou recorte não suportado."}
             val extra=r.bound(r.u32(),info)
-            r.check(4,extra);val mask=r.u32();require(mask==0L){"Máscaras de camada ainda não suportadas."}
+            r.check(4,extra);val maskSize=r.u32()
+            val mask=if(maskSize==0L)null else{
+                require(maskSize==20L){"Máscara com parâmetros avançados não suportada."}
+                val end=r.bound(maskSize,extra)
+                val mt=r.readInt();val ml=r.readInt();val mb=r.readInt();val mr=r.readInt()
+                val mw=mr.toLong()-ml;val mh=mb.toLong()-mt
+                require(mw in 1..MAX_SIDE.toLong()&&mh in 1..MAX_SIDE.toLong()&&mw*mh<=MAX_PIXELS)
+                val default=r.readUnsignedByte();val mf=r.readUnsignedByte()
+                require(default in setOf(0,255)&&mf in setOf(0,2)){"Máscara relativa ou com parâmetros especiais não suportada."}
+                r.seek(end);Mask(ml,mt,mr,mb,default,mf==2)
+            }
+            require((mask==null)==ids.none{it.first==-2}){"Canal de máscara ausente ou inválido."}
             r.check(4,extra);val ranges=r.u32()
             require(ranges<=64L&&ranges%8==0L){"Intervalos de mesclagem não suportados."}
             r.check(ranges,extra)
@@ -66,6 +78,7 @@ internal object PandoraPsdLayers {
             r.check(1,extra);val length=r.readUnsignedByte();r.check(length.toLong(),extra)
             var name=String(ByteArray(length).also{r.readFully(it)},Charsets.ISO_8859_1)
             r.skip(((4-(length+1)%4)%4).toLong(),extra)
+            var sectionType=0;var groupMode=mode
             while(extra-r.filePointer>=12){
                 val signature=r.ascii(4);val key=r.ascii(4)
                 require(signature=="8BIM"){"Bloco de camada especial não suportado."}
@@ -73,13 +86,25 @@ internal object PandoraPsdLayers {
                 when(key){
                     "luni"->{r.check(4,end);val chars=r.u32();require(chars<=4096&&chars*2<=end-r.filePointer);name=String(ByteArray((chars*2).toInt()).also{r.readFully(it)},Charsets.UTF_16BE).trimEnd('\u0000')}
                     "lyid","lspf","lclr"->Unit
+                    "lsct","lsdk"->{
+                        require(len==4L||len==12L||len==16L){"Grupo inválido."}
+                        sectionType=r.readInt();require(sectionType in 0..3)
+                        if(len>=12){require(r.ascii(4)=="8BIM");groupMode=r.ascii(4)}
+                        if(len==16L)require(r.readInt()==0){"Grupo de montagem não suportado."}
+                    }
                     else->error("Recurso de camada não suportado: "+key)
                 }
                 r.seek(end);if(len%2==1L)r.skip(1,extra)
             }
             r.seek(extra)
-            if(w>0&&h>0)require(ids.any{it.first==0}&&(color==1||ids.any{it.first==1}&&ids.any{it.first==2})){"Canais de cor ausentes."}
-            pending.add(Pending(name.ifBlank{"Camada "+(index+1)},left,top,right,bottom,opacity,flags and 2==0,mode,ids))
+            if(sectionType==0){
+                require(mode in modes&&flags and 16==0){"Camada especial não suportada."}
+                if(w>0&&h>0)require(ids.any{it.first==0}&&(color==1||ids.any{it.first==1}&&ids.any{it.first==2})){"Canais de cor ausentes."}
+            }else{
+                require((w==0L||h==0L)&&mask==null){"Grupo com pixels ou máscara não suportado."}
+                if(sectionType in 1..2)require(groupMode=="pass"&&opacity==255){"Grupo isolado ou com opacidade própria não suportado."}
+            }
+            pending.add(Pending(name.ifBlank{"Camada "+(index+1)},left,top,right,bottom,opacity,flags and 2==0,mode,ids,sectionType,mask))
         }
         val layers=pending.map{p->
             val cs=p.channels.map{(id,len)->
@@ -87,11 +112,28 @@ internal object PandoraPsdLayers {
                 val compression=r.readUnsignedShort();require(compression in 0..1){"Compressão de camada não suportada (RAW/RLE)."}
                 r.seek(end);Channel(id,start+2,end,compression)
             }
-            Layer(p.name,p.left,p.top,p.right,p.bottom,p.opacity,p.visible,p.mode,cs)
+            Layer(p.name,p.left,p.top,p.right,p.bottom,p.opacity,p.visible,p.mode,cs,p.section,p.mask)
         }
         require(layers.any{it.right>it.left&&it.bottom>it.top})
         Document(file,r.length(),file.lastModified(),version,width,height,color,layers,section,channels)
     }
+    data class Node(val index:Int,val depth:Int,val parents:List<Int>)
+    /** Photoshop stores group header, children, divider in display order. */
+    fun hierarchy(doc:Document,forward:Boolean):List<Node>{
+        val result=mutableListOf<Node>();val parents=mutableListOf<Int>()
+        val order=if(forward)doc.layers.indices.reversed()else doc.layers.indices
+        for(i in order){
+            when(doc.layers[i].section){
+                3->{require(parents.isNotEmpty()){"Hierarquia inválida."};parents.removeAt(parents.lastIndex)}
+                1,2->{result.add(Node(i,parents.size,parents.toList()));require(parents.size<16){"Grupos aninhados demais."};parents.add(i)}
+                else->result.add(Node(i,parents.size,parents.toList()))
+            }
+        }
+        require(parents.isEmpty()){"Hierarquia incompleta."}
+        return result
+    }
+    fun effective(doc:Document,visible:Set<Int>,forward:Boolean):Set<Int> =
+        hierarchy(doc,forward).filter{doc.layers[it.index].section==0&&it.index in visible&&it.parents.all{p->p in visible}}.map{it.index}.toSet()
     private fun packbits(data:ByteArray,width:Int):ByteArray{
         val out=ByteArray(width);var i=0;var j=0
         while(i<data.size&&j<width){
@@ -141,7 +183,13 @@ internal object PandoraPsdLayers {
         "over"->if(b<=.5)2*b*s else 1-2*(1-b)*(1-s)
         "hLit"->if(s<=.5)2*b*s else 1-2*(1-b)*(1-s)
         "sLit"->if(s<=.5)b-(1-2*s)*b*(1-b) else b+(2*s-1)*((if(b<=.25)((16*b-12)*b+4)*b else sqrt(b))-b)
-        "diff"->abs(b-s)
+        "diff"->abs(b-s);"smud"->b+s-2*b*s
+        "div "->if(b==0.0)0.0 else if(s>=1.0)1.0 else min(1.0,b/(1-s))
+        "idiv"->if(b>=1.0)1.0 else if(s==0.0)0.0 else 1-min(1.0,(1-b)/s)
+        "lLit"->(b+2*s-1).coerceIn(0.0,1.0)
+        "pLit"->if(s<.5)min(b,2*s)else max(b,2*s-1)
+        "vLit"->if(s<.5)blendChannel(b,2*s,"idiv")else blendChannel(b,2*s-1,"div ")
+        "hMix"->if(blendChannel(b,s,"vLit")<.5)0.0 else 1.0
         else->s
     }
     internal fun blend(dst:Int,src:Int,opacity:Int,mode:String):Int{
@@ -190,6 +238,7 @@ internal object PandoraPsdLayers {
     }
     private fun renderBand(doc:Document,visible:Set<Int>,forward:Boolean,w:Int,h:Int,start:Int,rows:Int):IntArray{
         require(doc.file.length()==doc.length&&doc.file.lastModified()==doc.modified){"Documento alterado. Abra novamente."}
+        val effective=effective(doc,visible,forward)
         val result=IntArray(w*rows)
         val xs=IntArray(w){(it.toLong()*doc.width/w).toInt()}
         val ys=IntArray(rows){((start+it).toLong()*doc.height/h).toInt()}
@@ -197,14 +246,18 @@ internal object PandoraPsdLayers {
             val indices=if(forward)doc.layers.indices else doc.layers.indices.reversed()
             for(i in indices){
                 interrupted()
-                val layer=doc.layers[i];if(i !in visible||layer.opacity==0)continue
+                val layer=doc.layers[i];if(i !in effective||layer.opacity==0)continue
                 val x0=xs.indexOfFirst{it>=layer.left};val y0=ys.indexOfFirst{it>=layer.top}
                 if(x0<0||y0<0)continue
                 val x1=xs.indexOfFirst{it>=layer.right}.let{if(it<0)w else it}
                 val y1=ys.indexOfFirst{it>=layer.bottom}.let{if(it<0)rows else it}
                 if(x1<=x0||y1<=y0)continue
                 val lw=layer.right-layer.left;val lh=layer.bottom-layer.top
-                val offsets=layer.channels.map{rowOffsets(r,it,lw,lh,doc.version)}
+                val channels=layer.channels.filter{it.id!=-2}
+                val offsets=channels.map{rowOffsets(r,it,lw,lh,doc.version)}
+                val mask=layer.mask?.takeUnless{it.disabled}
+                val maskChannel=if(mask!=null)layer.channels.single{it.id==-2}else null
+                val maskOffsets=if(mask!=null&&maskChannel!=null)rowOffsets(r,maskChannel,mask.right-mask.left,mask.bottom-mask.top,doc.version)else null
                 val pixels=IntArray(x1-x0)
                 var last=-1
                 for(y in y0 until y1){
@@ -212,9 +265,16 @@ internal object PandoraPsdLayers {
                     val ly=ys[y]-layer.top
                     if(ly!=last){
                         pixels.fill(0xff000000.toInt())
-                        for((j,c) in layer.channels.withIndex()){
+                        for((j,c) in channels.withIndex()){
                             val bytes=row(r,c,offsets[j],ly,lw)
                             for(x in x0 until x1)pixels[x-x0]=put(pixels[x-x0],c.id,bytes[xs[x]-layer.left].toInt() and 255,doc.color)
+                        }
+                        if(mask!=null&&maskChannel!=null&&maskOffsets!=null){
+                            val maskRow=if(ys[y] in mask.top until mask.bottom)row(r,maskChannel,maskOffsets,ys[y]-mask.top,mask.right-mask.left)else null
+                            for(x in x0 until x1){
+                                val value=if(maskRow!=null&&xs[x] in mask.left until mask.right)maskRow[xs[x]-mask.left].toInt() and 255 else mask.default
+                                val p=pixels[x-x0];pixels[x-x0]=(p and 0xffffff) or ((((p ushr 24)*value+127)/255) shl 24)
+                            }
                         }
                         last=ly
                     }
@@ -240,11 +300,12 @@ internal object PandoraPsdLayers {
         val pixels=IntArray(w*h){0xff000000.toInt()}
         val xs=IntArray(w){(it.toLong()*width/w).toInt()}
         RandomAccessFile(doc.file,"r").use{r->
-            val offsets=layer.channels.map{rowOffsets(r,it,width,height,doc.version)}
+            val channels=layer.channels.filter{it.id!=-2}
+            val offsets=channels.map{rowOffsets(r,it,width,height,doc.version)}
             for(y in 0 until h){
                 interrupted()
                 val ly=(y.toLong()*height/h).toInt()
-                for((j,c) in layer.channels.withIndex()){
+                for((j,c) in channels.withIndex()){
                     val bytes=row(r,c,offsets[j],ly,width)
                     for(x in 0 until w){
                         val at=y*w+x
@@ -274,7 +335,11 @@ internal object PandoraPsdLayers {
             }
             return sum/(pixels.size*4)
         }
-        val forward=error(render(doc,visible,true,w,h));val reverse=error(render(doc,visible,false,w,h))
+        fun candidate(forward:Boolean):Double{
+            if(runCatching{hierarchy(doc,forward)}.isFailure)return Double.POSITIVE_INFINITY
+            return error(render(doc,visible,forward,w,h))
+        }
+        val forward=candidate(true);val reverse=candidate(false)
         require(min(forward,reverse)<=3.0){"A composição das camadas não corresponde à prévia original."}
         return forward<reverse
     }

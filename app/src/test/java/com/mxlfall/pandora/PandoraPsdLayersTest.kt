@@ -61,4 +61,23 @@ class PandoraPsdLayersTest {
         assertEquals(.5,PandoraPsdLayers.blendChannel(.5,.5,"sLit"),.0001)
         assertEquals(0x80ff0000.toInt(),PandoraPsdLayers.blend(0,0xffff0000.toInt(),128,"norm"))
     }
+
+    @Test fun nestedPassThroughVisibilityAndModes(){
+        val f=fixture()
+        try{
+            val base=PandoraPsdLayers.read(f)
+            val a=base.layers[0];val b=base.layers[1]
+            val group=a.copy(name="Grupo",right=0,bottom=0,channels=emptyList(),section=1)
+            val end=group.copy(section=3)
+            val d=base.copy(layers=listOf(group,a,b,end))
+            assertEquals(listOf(0,1,2),PandoraPsdLayers.hierarchy(d,false).map{it.index})
+            assertEquals(listOf(0,1,1),PandoraPsdLayers.hierarchy(d,false).map{it.depth})
+            assertEquals(setOf(1,2),PandoraPsdLayers.effective(d,setOf(0,1,2),false))
+            assertTrue(PandoraPsdLayers.effective(d,setOf(1,2),false).isEmpty())
+            assertTrue(runCatching{PandoraPsdLayers.hierarchy(d,true)}.isFailure)
+            assertEquals(0xffff0000.toInt(),PandoraPsdLayers.render(d,setOf(0,1,2),false,1,1)[0])
+            assertEquals(.5,PandoraPsdLayers.blendChannel(.5,.5,"smud"),.0001)
+            assertEquals(.5,PandoraPsdLayers.blendChannel(.5,.5,"lLit"),.0001)
+        }finally{f.delete()}
+    }
 }
