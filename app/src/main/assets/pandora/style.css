@@ -957,3 +957,19 @@ body,button,input,select,textarea{font-family:Roboto,system-ui,sans-serif}
  .music-tag-form>label{display:block;margin-bottom:10px}
  #modalBody .delete-check input[type=checkbox]{margin-right:8px}
 }
+
+/* Native deferred thumbnails keep a square placeholder until decoding succeeds.
+   Avoid relying on :has() or aspect-ratio on older Android WebViews. */
+.gallery-cover .gallery-pending-thumb{visibility:hidden;position:absolute;inset:0}
+.gallery-cover.has-preview>.p-icon{display:none}
+@supports selector(:has(img)){.gallery-original.gallery-grade .media-tile .gallery-cover:has(img:not(.gallery-pending-thumb)){aspect-ratio:auto}}
+@supports not (aspect-ratio:1){
+ .gallery-cover{height:0;padding-top:100%;display:block}
+ .gallery-cover>img{position:absolute;top:0;left:0;width:100%;height:100%}
+ .gallery-cover>.p-icon{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)}
+ .gallery-lista .gallery-cover{height:46px;padding-top:0}
+ .gallery-lista.gallery-size-large .gallery-cover{height:54px}
+ .gallery-lista.gallery-size-small .gallery-cover,.gallery-compactar .gallery-cover{height:30px;padding-top:0}
+ .gallery-original.gallery-grade .media-tile .gallery-cover.has-preview{height:auto;padding-top:0}
+ .gallery-original.gallery-grade .media-tile .gallery-cover.has-preview>img{position:relative;height:auto}
+}

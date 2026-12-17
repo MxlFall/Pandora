@@ -2832,6 +2832,46 @@
       };
     });
   }
+  // Resolve native thumbnail URLs only near the viewport. This also works on
+  // Android 10 WebViews that do not implement native lazy image loading.
+  window.PandoraDeferredGalleryPreview=f=>isNativeFolder(f.path)&&['image','video'].includes(f.type);
+  let galleryThumbObserver=null,galleryThumbGeneration=0;
+  function loadGalleryThumb(img){
+    if(!img.hasAttribute('data-gallery-thumb'))return img.dataset.gifStatic||img.getAttribute('src')||'';
+    const key=img.dataset.galleryThumb;img.removeAttribute('data-gallery-thumb');
+    let src='';
+    try{
+      const parts=JSON.parse(key);
+      if(Array.isArray(parts)&&parts.length>=2)src=thumbnailFor({path:parts.slice(0,-1),name:parts[parts.length-1]})||'';
+    }catch(_){}
+    if(!src)return '';
+    if(img.hasAttribute('data-gallery-gif'))img.dataset.gifStatic=src;
+    img.addEventListener('load',()=>{
+      if(!img.isConnected)return;
+      img.classList.remove('gallery-pending-thumb');
+      const cover=img.closest('.gallery-cover');if(cover)cover.classList.add('has-preview');
+    });
+    img.addEventListener('error',()=>{
+      if(gifPlaying.has(img))return; // animated GIF handler will restore the static preview
+      img.classList.add('gallery-pending-thumb');
+      const cover=img.closest('.gallery-cover');if(cover)cover.classList.remove('has-preview');
+    });
+    img.src=src;
+    return src;
+  }
+  function refreshGalleryThumbnails(){
+    if(galleryThumbObserver)galleryThumbObserver.disconnect();galleryThumbObserver=null;
+    const generation=++galleryThumbGeneration;
+    const t=current();if(document.hidden||!t||t.kind!=='gallery')return;
+    const page=$('pages').querySelector('[data-page="'+t.id+'"]');if(!page)return;
+    const pending=page.querySelectorAll('[data-gallery-thumb]');
+    if(typeof IntersectionObserver==='undefined'){pending.forEach(loadGalleryThumb);return}
+    galleryThumbObserver=new IntersectionObserver((entries,observer)=>{
+      if(generation!==galleryThumbGeneration)return;
+      for(const e of entries)if(e.isIntersecting){observer.unobserve(e.target);loadGalleryThumb(e.target)}
+    },{root:page,rootMargin:'180px'});
+    pending.forEach(img=>galleryThumbObserver.observe(img));
+  }
   // GIFs: opt-in, limited to four visible small animations. Offscreen images revert to static cache.
   window.PandoraAnimatedGifSource=path=>{try{return android.galleryGifUrl(JSON.stringify(path))||''}catch(_){return ''}};
   let gifObserver=null,gifVisible=new Set(),gifPlaying=new Map(),gifGeneration=0;
@@ -2852,8 +2892,10 @@
         if(gifPlaying.size>=4)break;
         if(gifPlaying.has(img)||img.dataset.gifFailed==='true')continue;
         try{
+          const fallback=loadGalleryThumb(img);
+          if(!fallback){img.dataset.gifFailed='true';continue}
           const path=JSON.parse(img.dataset.galleryGif),src=window.PandoraAnimatedGifSource(path);
-          if(src){const fallback=img.dataset.gifStatic;gifPlaying.set(img,fallback);img.src=src;
+          if(src){gifPlaying.set(img,fallback);img.src=src;
             img.addEventListener('error',()=>{if(gifPlaying.has(img)){gifPlaying.delete(img);img.dataset.gifFailed='true';img.src=fallback}},{once:true});
           }else img.dataset.gifFailed='true';
         }catch(_){img.dataset.gifFailed='true'}
@@ -2862,8 +2904,8 @@
     page.querySelectorAll('[data-gallery-gif]').forEach(img=>gifObserver.observe(img));
   }
   const gifRender=render;
-  render=function(...args){const result=gifRender(...args);refreshGalleryGifs();return result};
-  document.addEventListener('visibilitychange',refreshGalleryGifs);
+  render=function(...args){const result=gifRender(...args);refreshGalleryThumbnails();refreshGalleryGifs();return result};
+  document.addEventListener('visibilitychange',()=>{refreshGalleryThumbnails();refreshGalleryGifs()});
   // Background session mini-player: only visible while service owns a video.
   const videoMini=document.createElement('div');videoMini.className='background-video-mini hidden';videoMini.setAttribute('aria-label','Vídeo em segundo plano');$('normalBottom').before(videoMini);
   let miniSignature='',miniKind='video';

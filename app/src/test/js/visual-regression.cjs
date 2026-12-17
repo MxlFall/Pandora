@@ -100,3 +100,11 @@ assert.deepEqual(normalizeGallery({portraitColumns:5,landscapeColumns:8,animateG
 assert.equal(normalizeGallery({columns:20}).columns,8);
 assert.equal(normalizeGallery({columns:2.6}).columns,3);
 assert.equal(normalizeGallery({showNames:false,originalRatio:true}).showNames,false);
+
+const galleryCoverStart=source.indexOf('function galleryCover('),galleryCoverEnd=source.indexOf('function galleryHTML(',galleryCoverStart);
+assert.ok(galleryCoverStart>=0&&galleryCoverEnd>galleryCoverStart);
+const cover=new Function('window','galleryPreview','galleryFileKey','esc','icon','thumbnailTypeBadge','thumbnailFormatBadge',source.slice(galleryCoverStart,galleryCoverEnd)+';return galleryCover')({PandoraDeferredGalleryPreview:()=>true,PandoraAnimatedGifSource:()=>''},()=>{throw Error('premature thumbnail request')},f=>JSON.stringify([...f.path,f.name]),s=>String(s),n=>'<i>'+n+'</i>',()=>'',()=> '');
+const deferredCover=cover({name:'a.gif',path:['root'],type:'image',size:100},false,true,true,true);
+assert.match(deferredCover,/data-gallery-thumb=/);
+assert.match(deferredCover,/data-gallery-gif=/);
+assert.doesNotMatch(deferredCover,/ src=/);
