@@ -146,6 +146,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
     private val workers = Executors.newSingleThreadExecutor()
     private val directoryReader = Executors.newSingleThreadExecutor()
+    private val statisticsReader = Executors.newSingleThreadExecutor()
     private val searchWorker = Executors.newSingleThreadExecutor()
     @Volatile private var activeSearchId = ""
     @JavascriptInterface fun cancelFileSearch() { activeSearchId = "" }
@@ -292,6 +293,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         // Process-owned file tasks are independent of this WebView.
         workers.shutdownNow()
         directoryReader.shutdownNow()
+        statisticsReader.shutdownNow()
         activeSearchId=""
         searchWorker.shutdownNow()
         archiveReader.shutdownNow()
@@ -597,6 +599,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             command in setOf("mediaIndex","mediaIndexFull","mediaIndexProgressive")->mediaWorker
             command=="moduleIndex"||command=="moduleMetadata"->catalogueWorker
             command in setOf("directoryList","folderCounts")->directoryReader
+            command in setOf("selectionStats","selectionDetails")->statisticsReader
             command=="archiveThumbnails"->archiveThumbWorker
             command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveNested","archiveEncoding","archiveUnlock","archiveProperties","archiveSearch","archiveOpen")->archiveReader
             else->workers
@@ -824,6 +827,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val stats = FileStatistics.calculate(files)
         JSONObject().put("ok", true)
             .put("bytes", stats.bytes).put("folders", stats.folders)
+            .put("selectedFolders",files.count{it.isDirectory})
             .put("files", stats.files).put("inaccessible", stats.inaccessible)
             .put("truncated", stats.truncated).toString()
     } catch (t: Exception) { failureJson(t) }
@@ -1213,6 +1217,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         return try {
         when (command) {
             "selectionStats"->properties(request.getJSONArray("paths").toString())
+            "selectionDetails"->{
+                val paths=request.getJSONArray("paths")
+                val result=JSONObject(properties(paths.toString()))
+                if(result.optBoolean("ok")&&paths.length()==1){
+                    result.put("metadata",JSONObject(metadata(paths.getJSONArray(0).toString())))
+                }
+                result.toString()
+            }
             "moduleIndex"->{
                 val scanId=request.getString("scanId")
                 require(scanId.matches(Regex("[a-zA-Z0-9_-]{1,40}"))){"Identificador inválido."}

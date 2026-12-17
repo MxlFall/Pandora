@@ -999,14 +999,44 @@
   };
 
   const baseDetail=detail;
+  function nativePropertyStats(response,includeRoots){
+    if(!response.ok)return {files:'Indisponível',folders:'Indisponível',bytes:'Indisponível'};
+    const prefix=response.inaccessible||response.truncated?'≥ ':'';
+    return {files:prefix+response.files,folders:prefix+(Number(response.folders)+(includeRoots?Number(response.selectedFolders||0):0)),
+      bytes:prefix+formatBytes(Number(response.bytes)||0)};
+  }
   detail=function(){
-    const t=current();if(t.path[0]!=='Lixeira')return baseDetail();
+    const t=current(),inTrash=t.path[0]==='Lixeira';
+    if(!inTrash&&!isNativeFolder(t.path))return baseDetail();
     const items=chosenItems(t);if(!items.length)return;
+    const folder=[...t.path],single=items.length===1,name=items[0][0],type=items[0][1];
+    const paths=items.map(([n])=>inTrash?trashNativePath([...folder,n]):[...folder,n]);
+    if(paths.some(path=>!path)){toast('Item indisponível.');return}
     const row=(label,value)=>'<div class="property-row"><span>'+esc(label)+':</span><span>'+esc(String(value))+'</span></div>';
-    const stats=aggregate(items,true),single=items.length===1;
-    let body=row('Selecionados',items.length)+row('Arquivos',stats.unknown?'Indisponível':(stats.partial?'≥ ':'')+stats.files)+row('Pastas',stats.unknown?'Indisponível':(stats.partial?'≥ ':'')+stats.folders)+row('Tamanho',stats.unknown?'Indisponível':(stats.partial?'≥ ':'')+formatBytes(stats.bytes));
-    if(single){const name=items[0][0],record=trashIds.get(t.path[1]||name),m=meta(name,items[0][1],t.path);body=row('Nome',m.originalName||name)+body;if(record){body+=row('Origem',record.original+[...t.path.slice(2),...(t.path.length>1?[name]:[])].map(p=>'/'+p).join(''))+row('Excluído em',dateLabel(record.date))}}
-    modal('Propriedades',body);
+    let summary=single?row('Nome',name)+row('Caminho',displayPath(folder)):row('Selecionados',items.length)+row('Caminho',displayPath(folder));
+    if(inTrash&&single){
+      const record=trashIds.get(folder[1]||name),m=meta(name,type,folder);
+      if(record)summary=row('Nome',m.originalName||name)+row('Origem',record.original+[...folder.slice(2),...(folder.length>1?[name]:[])].map(p=>'/'+p).join(''))+row('Excluído em',dateLabel(record.date));
+    }
+    modal('Propriedades',summary+'<div data-native-properties aria-live="polite"><p class="note">Calculando propriedades…</p></div><div class="dialog-actions"><button class="action" data-modal-action="close">OK</button></div>');
+    const panel=$('modalBody').querySelector('[data-native-properties]'),id=sessionPrefix+(++counter);
+    callbacks.set(id,r=>{
+      if(!panel.isConnected||$('modal').classList.contains('hidden'))return;
+      const stats=nativePropertyStats(r,!single||inTrash),m=r.metadata;
+      let content=row('Arquivos',stats.files)+row('Pastas',stats.folders)+row('Tamanho',stats.bytes);
+      if(!r.ok)content+='<p class="note">'+esc(r.message||'Não foi possível consultar os dados.')+'</p>';
+      if(r.truncated||r.inaccessible)content+='<p class="note">Contagem parcial. Alguns itens não puderam ser conferidos.</p>';
+      if(single&&m&&m.ok){
+        const yesNo=v=>v===true?'Sim':v===false?'Não':'Indisponível';
+        content=row('Tipo',m.type==='folder'?'Pasta':m.model||'Arquivo')+(m.category?row('Categoria',m.category):'')+content+
+          row('Data de criação',m.created?dateLabel(m.created):'Indisponível')+
+          row('Modificado em',m.modified?dateLabel(m.modified):'Indisponível')+
+          row('Legível',yesNo(m.readable))+row('Gravável',yesNo(m.writable))+row('Escondido',name.startsWith('.')?'Sim':'Não');
+      }
+      panel.innerHTML=content;
+    });
+    try{android.submit(id,'selectionDetails',JSON.stringify({paths}))}
+    catch(e){callbacks.delete(id);panel.textContent='Não foi possível consultar as propriedades.'}
   };
   let chooserContext=null;
   function chooserDialog(payload){

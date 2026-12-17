@@ -44,3 +44,11 @@ assert.deepEqual(range(['a','b','c','d'],'d','b'),['b','c','d']);
 assert.deepEqual(range(['a','b','c','d'],'c','c'),['c']);
 assert.deepEqual(range(['a','b','c','d'],'x','c'),[]);
 console.log('Pandora numbering and range selection checks OK');
+
+const propsStart=adapter.indexOf('  function nativePropertyStats('),propsEnd=adapter.indexOf('  detail=function(){',propsStart);
+assert.ok(propsStart>=0&&propsEnd>propsStart);
+const propertyStats=new Function('formatBytes',adapter.slice(propsStart,propsEnd)+';return nativePropertyStats')(n=>n+' B');
+assert.deepEqual(propertyStats({ok:true,files:2,folders:3,selectedFolders:1,bytes:700},true),{files:'2',folders:'4',bytes:'700 B'});
+assert.deepEqual(propertyStats({ok:true,files:2,folders:3,selectedFolders:1,bytes:700,truncated:true},false),{files:'≥ 2',folders:'≥ 3',bytes:'≥ 700 B'});
+assert.deepEqual(propertyStats({ok:false},true),{files:'Indisponível',folders:'Indisponível',bytes:'Indisponível'});
+assert.match(source,/Renomear em lote','Apagar/);
