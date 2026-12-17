@@ -166,3 +166,5 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
 - Testar música com tela bloqueada, minirreprodutor, botão de fechar, equalização e mudança de saída por Bluetooth, além de vídeo em PIP, legendas, edição, gestos e rotação. Conferir a mesma mídia por Arquivos e pelo módulo correspondente.
 - Confirmar a fluidez e a memória no Moto E7 com PDFs, arquivos de quadrinhos grandes, RAR de diferentes versões, SD e operações simultâneas. Verificar os conversores com arquivos reais, os resultados de edição e a atualização do catálogo entre os módulos. Não houve validação física de todos os fluxos.
 - A paridade visual e funcional continua parcial. Conferir eventuais referências adicionais e substituir a marca vetorial adaptada quando os PNGs originais estiverem disponíveis. A publicação estável continua fora desta entrega.
+
+- CI verde no run 50138780583 (editor de imagens, a61d35ac). Escopo adicional solicitado registrado na ordem 0.40: ícones XAPK, exploração APK/XAPK, abertura externa Android, reprodução manual por padrão e nuvens nativas multicontas. Implementação e testes ainda pendentes; sem APK.

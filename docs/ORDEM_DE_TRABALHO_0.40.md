@@ -81,6 +81,13 @@ Aceite: SHA-256 do áudio decodificado inalterado após editar só as tags.
 
 Aceite: nenhum aviso de beta visível; Voltar retorna à origem com o contexto preservado.
 
+## Escopo adicional obrigatório antes do APK 0.40 (17/12/2026)
+
+- APK/XAPK: miniatura do ícone real, cache e fallback; XAPK lê APK base interno com limites de tamanho, sem instalar. Explorar ambos como ZIP em modo de leitura, copiar/extrair entradas com validação de caminhos; instalação separada. Não modificar pacote assinado implicitamente.
+- Integração Android: ACTION_VIEW com MIME e extensões adequadas para imagens, vídeos, áudio, PDF, EPUB, DOCX, quadrinhos, ZIP/RAR/7Z, APK/XAPK. Aceitar content URI com concessão de leitura, sem exigir caminho físico; usar motor compartilhado, preservar original, cache limitado e limpar temporários. Testar abertura externa e retorno à origem nas APIs 29/35; escolha de padrão depende do Android.
+- Reprodução: música e vídeo com preferências independentes, padrão manual (sem continuar após sair do player); botão de fones ativa segundo plano para sessão. Modo automático opt-in. Testar Home, Voltar, troca de módulo, tela bloqueada, notificação X e ausência de serviço residual.
+- Nuvens: seção recolhível na Home, contas múltiplas por provedor, nomes personalizados, navegação nativa de pastas, listar/pesquisar/criar/renomear/excluir/copiar/mover quando suportado, upload/download com progresso/cancelamento, abrir mídia/documentos nos motores internos. Drive e MEGA prioritários; TeraBox (antigo DuBox) depende de API autorizada; OneDrive, Dropbox e WebDAV adicionais propostos. Autenticação oficial, tokens protegidos, sem senhas em logs, sem segredos no APK, revogação e isolamento por conta. Não substituir integração por link externo; OAuth pode usar navegador de autorização e retornar ao app. Backup existente é independente do explorador remoto. Validar operações reais e permissões de cada provedor; não declarar suporte sem teste. Dependências de credenciais, aprovação OAuth, SDK/API ou disponibilidade devem ser explicitadas antes da release.
+
 ## Grupo 6 · Validação, compatibilidade e APK
 
 Ordem obrigatória:
