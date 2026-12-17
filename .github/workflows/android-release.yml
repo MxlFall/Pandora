@@ -79,7 +79,7 @@ jobs:
           grep -Fx "sdkVersion:'29'" "$RUNNER_TEMP/badging.txt"
           grep -Fx "targetSdkVersion:'35'" "$RUNNER_TEMP/badging.txt"
           if [[ "$GITHUB_REF_NAME" == reconstrucao/pandora-0.39 ]]; then
-            grep -F "versionCode='85' versionName='0.39'" "$RUNNER_TEMP/badging.txt"
+            grep -F "versionCode='86' versionName='0.40'" "$RUNNER_TEMP/badging.txt"
           fi
           echo "Certificate SHA-256 $digest" >> "$GITHUB_STEP_SUMMARY"
           sha256sum "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
