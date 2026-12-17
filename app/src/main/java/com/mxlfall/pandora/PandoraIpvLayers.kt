@@ -42,6 +42,10 @@ internal object PandoraIpvLayers {
         val total = rasters.values.sumOf { it.width.toLong()*it.height*4 }
         val packed = rasters.values.maxOf { it.packedWidth.toLong()*it.packedHeight*4 }
         require(total+packed <= CACHE_LIMIT) { "Camadas IPV excedem o limite de cache de 256 MiB." }
+        require(rasters.values.sumOf { it.width.toLong()*8 } <= 8L*1024*1024 &&
+            meta.width.toLong()*meta.height <= 100_000_000L) {
+            "Camadas IPV excedem o orçamento de leitura."
+        }
         require(cacheDir.isDirectory && cacheDir.usableSpace >= total+packed+4*1024*1024) {
             "Espaço insuficiente para ler as camadas IPV."
         }
@@ -136,11 +140,20 @@ internal object PandoraIpvLayers {
                 val r = layer.raster
                 if (sourceY < r.top || sourceY >= r.top+r.height) continue
                 val pixels = reader.at(sourceY-r.top)
-                for (i in xs.indices) {
-                    val x = xs[i]-r.left
-                    if (x in pixels.indices) result[i] = over(result[i],pixels[x],layer.meta.opacity)
-                }
+                val first = lowerBound(xs,r.left)
+                val end = lowerBound(xs,r.left+r.width)
+                for (i in first until end)
+                    result[i] = over(result[i],pixels[xs[i]-r.left],layer.meta.opacity)
             }
+        }
+        private fun lowerBound(values: IntArray, value: Int): Int {
+            var lo = 0
+            var hi = values.size
+            while (lo < hi) {
+                val mid = (lo+hi)/2
+                if (values[mid] < value) lo = mid+1 else hi = mid
+            }
+            return lo
         }
         override fun close() { rows.forEach { runCatching { it.second.close() } };rows.clear() }
     }
