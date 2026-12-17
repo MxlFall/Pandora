@@ -1,0 +1,57 @@
+package com.mxlfall.pandora
+
+import java.io.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class PandoraPsdLayersTest {
+    private fun block(write:DataOutputStream.()->Unit):ByteArray{
+        val b=ByteArrayOutputStream();DataOutputStream(b).use{it.write()};return b.toByteArray()
+    }
+    private fun fixture(version:Int=1,rle:Boolean=false):File{
+        val info=block{
+            writeShort(2)
+            for(i in 0..1){
+                writeInt(0);writeInt(0);writeInt(1);writeInt(1);writeShort(4)
+                for(id in listOf(-1,0,1,2)){writeShort(id);val n=if(rle)(if(version==2)8 else 6)else 3;if(version==2)writeLong(n.toLong())else writeInt(n)}
+                writeBytes("8BIMnorm");writeByte(255);writeByte(0);writeByte(if(i==0)0 else 2);writeByte(0)
+                val extra=block{writeInt(0);writeInt(0);writeByte(1);writeByte(65+i);writeShort(0)}
+                writeInt(extra.size);write(extra)
+            }
+            for(i in 0..1)for(v in listOf(255,if(i==0)255 else 0,0,if(i==1)255 else 0)){
+                writeShort(if(rle)1 else 0)
+                if(rle){if(version==2)writeInt(2)else writeShort(2);writeByte(0)}
+                writeByte(v)
+            }
+        }
+        val section=block{if(version==2)writeLong(info.size.toLong())else writeInt(info.size);write(info)}
+        return File.createTempFile("layers",".psd").apply{writeBytes(block{
+            writeBytes("8BPS");writeShort(version);write(ByteArray(6));writeShort(4);writeInt(1);writeInt(1);writeShort(8);writeShort(3)
+            writeInt(0);writeInt(0);if(version==2)writeLong(section.size.toLong())else writeInt(section.size);write(section)
+        })}
+    }
+    @Test fun rawAndRlePsdAndPsb(){
+        for(version in 1..2)for(rle in listOf(false,true)){
+            val f=fixture(version,rle)
+            try{
+                val d=PandoraPsdLayers.read(f)
+                assertEquals(listOf("A","B"),d.layers.map{it.name})
+                assertEquals(listOf(true,false),d.layers.map{it.visible})
+                assertEquals(0xffff0000.toInt(),PandoraPsdLayers.render(d,setOf(0),true,1,1)[0])
+                assertEquals(0xff0000ff.toInt(),PandoraPsdLayers.render(d,setOf(0,1),true,1,1)[0])
+                assertEquals(0xffff0000.toInt(),PandoraPsdLayers.render(d,setOf(0,1),false,1,1)[0])
+                assertEquals(0,PandoraPsdLayers.render(d,emptySet(),true,1,1)[0])
+                assertTrue(runCatching{PandoraPsdLayers.chooseOrder(d,intArrayOf(0xff00ff00.toInt()),1,1)}.isFailure)
+                f.appendBytes(byteArrayOf(0))
+                assertTrue(runCatching{PandoraPsdLayers.render(d,setOf(0),true,1,1)}.isFailure)
+            }finally{f.delete()}
+        }
+    }
+    @Test fun blendingAndOpacity(){
+        assertEquals(.25,PandoraPsdLayers.blendChannel(.5,.5,"mul "),.0001)
+        assertEquals(.25,PandoraPsdLayers.blendChannel(.75,.5,"lbrn"),.0001)
+        assertEquals(.75,PandoraPsdLayers.blendChannel(.5,.75,"hLit"),.0001)
+        assertEquals(.5,PandoraPsdLayers.blendChannel(.5,.5,"sLit"),.0001)
+        assertEquals(0x80ff0000.toInt(),PandoraPsdLayers.blend(0,0xffff0000.toInt(),128,"norm"))
+    }
+}
