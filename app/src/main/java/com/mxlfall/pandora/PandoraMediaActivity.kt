@@ -1826,7 +1826,7 @@ class PandoraMediaActivity:ComponentActivity(){
             check(imageGestures,"Zoom com um dedo",imageOneFingerZoom){imageOneFingerZoom=it;image.oneFingerEnabled=it;playbackPrefs.edit().putBoolean("imageOneFingerZoom",it).apply()}
             check(imageGestures,"Rotação com dois dedos",imageRotationGesture){imageRotationGesture=it;image.rotationEnabled=it;playbackPrefs.edit().putBoolean("imageRotationGesture",it).apply()}
             check(imageGestures,"Brilho na lateral esquerda",imageBrightnessGesture){imageBrightnessGesture=it;playbackPrefs.edit().putBoolean("imageBrightnessGesture",it).apply()}
-            check(imageGestures,"Deslizar para cima ou para baixo para fechar",imageDismissGesture){imageDismissGesture=it;playbackPrefs.edit().putBoolean("imageDismissGesture",it).apply()}
+            check(imageGestures,"Deslizar para cima para fechar",imageDismissGesture){imageDismissGesture=it;playbackPrefs.edit().putBoolean("imageDismissGesture",it).apply()}
             val zoom=group(improvements,"Zoom")
             item(zoom,"Zoom 1:1 (pixels da imagem)",R.drawable.mv_image){image.zoomOneToOne()}
             item(zoom,"Ajustar à tela",R.drawable.mv_image){image.resetZoom()}
@@ -1952,8 +1952,8 @@ class PandoraMediaActivity:ComponentActivity(){
                     val x=e.rawX-startX;val y=e.rawY-startY
                     val threshold=max(dp(12).toFloat(),android.view.ViewConfiguration.get(this).scaledTouchSlop.toFloat())
                     if(!isVideo&&imageDismissDrag){
-                        image.translationY=y
-                        image.alpha=(1f-abs(y)/stage.height.coerceAtLeast(1)*.75f).coerceIn(.25f,1f)
+                        image.translationY=PandoraImageGestures.dismissTranslation(y)
+                        image.alpha=(1f-abs(image.translationY)/stage.height.coerceAtLeast(1)*.75f).coerceIn(.25f,1f)
                         return true
                     }
                     if(!isVideo&&swipe&&!gestureConsumed&&!pageDragging&&!verticalGesture&&abs(y)>threshold&&abs(y)>abs(x)*1.5f){
@@ -1961,10 +1961,10 @@ class PandoraMediaActivity:ComponentActivity(){
                         if(edge&&imageBrightnessGesture){
                             val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle()
                             gestureConsumed=true;beginVertical(startRelativeX);verticalBrightness=true
-                        }else if(!edge&&!image.zoomed&&imageDismissGesture){
+                        }else if(!edge&&imageDismissGesture&&PandoraImageGestures.canStartDismiss(x,y,threshold,image.zoomed)){
                             val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle()
                             gestureConsumed=true;imageDismissDrag=true
-                            image.translationY=y
+                            image.translationY=PandoraImageGestures.dismissTranslation(y)
                             return true
                         }
                     }
@@ -2012,7 +2012,7 @@ class PandoraMediaActivity:ComponentActivity(){
                 }
                 MotionEvent.ACTION_UP->{
                     if(!isVideo&&imageDismissDrag){
-                        val close=!image.zoomed&&abs(e.rawY-startY)>max(dp(90).toFloat(),stage.height*.20f)
+                        val close=PandoraImageGestures.shouldDismiss(e.rawY-startY,max(dp(90).toFloat(),stage.height*.20f),image.zoomed)
                         cancelMediaGesture()
                         if(close)finish()
                         return true

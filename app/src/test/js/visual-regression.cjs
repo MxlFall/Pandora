@@ -52,3 +52,10 @@ assert.deepEqual(propertyStats({ok:true,files:2,folders:3,selectedFolders:1,byte
 assert.deepEqual(propertyStats({ok:true,files:2,folders:3,selectedFolders:1,bytes:700,truncated:true},false),{files:'≥ 2',folders:'≥ 3',bytes:'≥ 700 B'});
 assert.deepEqual(propertyStats({ok:false},true),{files:'Indisponível',folders:'Indisponível',bytes:'Indisponível'});
 assert.match(source,/Renomear em lote','Apagar/);
+
+const favoriteCode=extract('function galleryAllFavorites(','function gallerySelectionAction(');
+const allFav=new Function('favorites','pathKey','galleryFileKey',favoriteCode+';return galleryAllFavorites')([['root','a.jpg']],JSON.stringify,f=>JSON.stringify([...f.path,f.name]));
+assert.equal(allFav([{path:['root'],name:'a.jpg'}]),true);
+assert.equal(allFav([{path:['root'],name:'b.jpg'}]),false);
+assert.equal(allFav([]),false);
+assert.equal(allFav([{path:['root'],name:'a.jpg'},{path:['root'],name:'b.jpg'}]),false);
