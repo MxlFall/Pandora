@@ -39,4 +39,29 @@ class PandoraMusicTagsTest {
         finally{PandoraOperation.current.remove()}
         assertEquals(listOf(src),temp.root.listFiles()!!.toList())
     }
+
+    @Test fun extendedFieldsRoundTripAndPreserveOriginalAudio(){
+        val source=temp.newFile("extended.mp3").apply{writeBytes(payload)}
+        val fields=mapOf("disc" to "2/3","composer" to "Compositor","copyright" to "© 2026",
+            "comment" to "Comentário\nsegunda linha","lyrics" to "Primeira linha\nSegunda 😀")
+        val first=PandoraMusicTags.copy(source,temp.root,fields,null)
+        assertEquals(fields,PandoraMusicTags.editableFields(first))
+        val second=PandoraMusicTags.copy(first,temp.root,mapOf("title" to "Nova","lyrics" to ""),null)
+        val read=PandoraMusicTags.editableFields(second)
+        assertEquals("Nova",read["title"])
+        assertEquals(fields["comment"],read["comment"])
+        assertEquals("2/3",read["disc"])
+        assertFalse(read.containsKey("lyrics"))
+        assertArrayEquals(payload,source.readBytes())
+        assertArrayEquals(payload,second.readBytes().takeLast(payload.size).toByteArray())
+    }
+
+    @Test fun lyricsHaveIndependentSizeLimit(){
+        val source=temp.newFile("lyrics.mp3").apply{writeBytes(payload)}
+        val lyrics="L".repeat(1024)
+        val saved=PandoraMusicTags.copy(source,temp.root,mapOf("lyrics" to lyrics),null)
+        assertEquals(lyrics,PandoraMusicTags.editableFields(saved)["lyrics"])
+        assertTrue(runCatching{PandoraMusicTags.copy(source,temp.root,mapOf("lyrics" to "x".repeat(32769)),null)}.isFailure)
+        assertEquals(2,temp.root.listFiles()!!.size)
+    }
 }

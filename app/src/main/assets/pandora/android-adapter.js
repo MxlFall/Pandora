@@ -2140,33 +2140,36 @@
     };
   }
 
-  const tagFields={title:'Título',artist:'Artista',album:'Álbum',albumArtist:'Artista do álbum',track:'Faixa',year:'Ano',genre:'Gênero'};
+  const tagFields={title:'Título',artist:'Artista',album:'Álbum',albumArtist:'Artista do álbum',track:'Faixa',disc:'Disco',year:'Ano',genre:'Gênero',composer:'Compositor',copyright:'Direitos autorais',comment:'Comentário',lyrics:'Letra incorporada'};
   function editTags(row){
     const path=row.path;
     modal('Editar MP3','<div class="music-tag-form"><p role="status">Lendo metadados…</p></div>');
     const form=$('modalBody').querySelector('.music-tag-form');
-    if(!perform('moduleMetadata',{paths:[path]},response=>{
+    if(!perform('moduleMetadata',{paths:[path],editableTags:true},response=>{
       if(!form.isConnected||$('modal').classList.contains('hidden'))return;
       const metadata=((()=>{var _response$items; return (_response$items = response.items) == null || (_response$items = _response$items[0]) == null ? void 0 : _response$items.metadata})());
       if(!metadata){form.textContent='Não foi possível ler os metadados desta faixa.';return}
-      form.innerHTML='<div class="tag-cover">'+(row.thumb?'<img alt="Capa atual" src="'+esc(row.thumb)+'">':icon('music'))+
+      form.innerHTML='<div class="tag-cover"><img alt="Capa" '+(row.thumb?'src="'+esc(row.thumb)+'"':'hidden')+'><span data-cover-placeholder '+(row.thumb?'hidden':'')+'>'+icon('music')+'</span>'+
         '<div><label class="tag-pick">Escolher capa<input type="file" accept="image/png,image/jpeg"></label>'+
         '<label class="delete-check"><input type="checkbox" data-remove-cover>Retirar capas</label></div></div>'+
-        Object.entries(tagFields).map(([key,label])=>'<label>'+label+'<input maxlength="512" data-tag="'+key+'" value="'+esc(metadata[key]||'')+'"></label>').join('')+
-        '<p class="note">Salva em Documents/Pandora/Músicas Editadas sem alterar o original. Uma nova imagem substitui todas as capas.</p>'+
+        Object.entries(tagFields).map(([key,label])=>'<label>'+label+(['comment','lyrics'].includes(key)?
+          '<textarea rows="'+(key==='lyrics'?6:3)+'" maxlength="'+(key==='lyrics'?32768:2048)+'" data-tag="'+key+'" style="width:100%;resize:vertical;box-sizing:border-box">'+esc(metadata[key]||'')+'</textarea>':
+          '<input maxlength="512" data-tag="'+key+'" value="'+esc(metadata[key]||'')+'">')+'</label>').join('')+
+        '<p class="note">Salva em Documents/Pandora/Músicas Editadas sem alterar o original. Uma nova imagem substitui todas as capas. Alterar comentário ou letra substitui os respectivos quadros ID3; não altera o áudio.</p>'+
         '<div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-save-mp3>Salvar cópia</button></div>';
       const picker=form.querySelector('[type=file]'),remove=form.querySelector('[data-remove-cover]'),save=form.querySelector('[data-save-mp3]');
       let cover;
-      const preview=form.querySelector('img');
-      if(preview)preview.onerror=()=>preview.hidden=true;
-      remove.onchange=()=>{picker.disabled=remove.checked;if(preview)preview.hidden=remove.checked};
+      const preview=form.querySelector('img'),placeholder=form.querySelector('[data-cover-placeholder]');
+      const showCover=visible=>{preview.hidden=!visible;placeholder.hidden=visible};
+      preview.onerror=()=>showCover(false);
+      remove.onchange=()=>{picker.disabled=remove.checked;showCover(!remove.checked&&!!preview.getAttribute('src'))};
       picker.onchange=()=>{
         const file=picker.files[0];if(!file)return;
         if(file.size>2097152||!['image/jpeg','image/png'].includes(file.type)){toast('Use JPEG ou PNG de até 2 MB.');picker.value='';return}
         const reader=new FileReader();save.disabled=true;
         reader.onload=()=>{
           cover=reader.result.split(',')[1];save.disabled=false;
-          if(preview){preview.hidden=false;preview.src=reader.result}
+          preview.src=reader.result;showCover(!remove.checked);
         };
         reader.onerror=()=>{save.disabled=false;toast('Erro ao ler capa.')};
         reader.readAsDataURL(file);

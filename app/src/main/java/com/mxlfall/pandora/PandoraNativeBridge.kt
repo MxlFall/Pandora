@@ -1241,7 +1241,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     val metadata=runCatching{
                         val file=resolve(path)
                         require(file.isFile&&file.canRead()&&fileType(file) in setOf("audio","video"))
-                        PandoraModuleIndex.inspect(file)
+                        val details=PandoraModuleIndex.inspect(file)
+                        if(request.optBoolean("editableTags")&&file.extension.equals("mp3",true)){
+                            PandoraMusicTags.editableFields(file).forEach{(key,value)->details.put(key,value)}
+                        }
+                        details
                     }.getOrNull()
                     result.put(JSONObject().put("path",path).put("metadata",metadata?:JSONObject.NULL))
                 }

@@ -11,7 +11,8 @@ internal object PandoraMusicTags {
     private const val MAX_TAG = 8 * 1024 * 1024
     private const val MAX_COVER = 2 * 1024 * 1024
     private val fields = mapOf("title" to "TIT2", "artist" to "TPE1", "album" to "TALB",
-        "albumArtist" to "TPE2", "genre" to "TCON", "track" to "TRCK", "year" to "TYER")
+        "albumArtist" to "TPE2", "genre" to "TCON", "track" to "TRCK", "year" to "TYER",
+        "disc" to "TPOS", "composer" to "TCOM", "copyright" to "TCOP", "comment" to "COMM", "lyrics" to "USLT")
     private val frameName = Regex("[A-Z0-9]{4}")
 
     private fun size(bytes:ByteArray, start:Int, sync:Boolean):Int {
@@ -31,7 +32,7 @@ internal object PandoraMusicTags {
         return ByteArray(4) { ((n ushr (bits*(3-it))) and ((1 shl bits)-1)).toByte() }
     }
 
-    private fun header(input:RandomAccessFile, changes:Map<String,String>, cover:ByteArray?):ByteArray {
+    private fun readTag(input:RandomAccessFile):Pair<Int,ByteArray> {
         val head=ByteArray(10)
         input.readFully(head)
         val tagged=String(head,0,3,Charsets.US_ASCII)=="ID3"
@@ -41,6 +42,69 @@ internal object PandoraMusicTags {
         }
         val original=if(tagged) ByteArray(size(head,6,true)).also{input.readFully(it)}
             else ByteArray(0).also{input.seek(0)}
+        return version to original
+    }
+
+    private fun frameId(key:String,version:Int):String =
+        if(key=="year" && version==4) "TDRC" else fields[key]?:error("Campo de música não suportado.")
+
+    private fun decodeText(bytes:ByteArray,start:Int,end:Int,encoding:Int):String {
+        require(start<=end)
+        val charset=when(encoding){
+            0->Charsets.ISO_8859_1
+            1->Charsets.UTF_16
+            2->Charsets.UTF_16BE
+            3->Charsets.UTF_8
+            else->error("Codificação ID3 não suportada.")
+        }
+        return String(bytes,start,end-start,charset).trimEnd('\u0000')
+    }
+
+    private fun decodeField(bytes:ByteArray,start:Int,end:Int,id:String):String? {
+        if(start>=end)return null
+        val encoding=bytes[start].toInt() and 255
+        if(encoding !in 0..3)return null
+        var from=start+1
+        if(id=="COMM"||id=="USLT"){
+            if(end-from<3)return null
+            from+=3 // language; skip the terminated description
+            val wide=encoding==1||encoding==2
+            val step=if(wide)2 else 1
+            while(from+step<=end){
+                if(bytes[from].toInt()==0&&(!wide||bytes[from+1].toInt()==0)){
+                    from+=step
+                    return decodeText(bytes,from,end,encoding)
+                }
+                from+=step
+            }
+            return null
+        }
+        return decodeText(bytes,from,end,encoding).substringBefore('\u0000')
+    }
+
+    /** Read supported plain ID3 frames without reading or decoding the audio. */
+    fun editableFields(source:File):Map<String,String> = RandomAccessFile(source,"r").use { input ->
+        val (version,body)=readTag(input)
+        val keys=fields.keys.associateBy{frameId(it,version)}
+        val result=linkedMapOf<String,String>()
+        var offset=0
+        while(offset<body.size&&body[offset].toInt()!=0){
+            require(offset+10<=body.size){"Cabeçalho ID3 incompleto."}
+            val id=String(body,offset,4,Charsets.US_ASCII)
+            val end=offset+10+size(body,offset+4,version==4)
+            require(id.matches(frameName)&&end<=body.size){"Quadro ID3 inválido."}
+            val key=keys[id]
+            if(key!=null&&key !in result&&body[offset+8].toInt()==0&&body[offset+9].toInt()==0){
+                decodeField(body,offset+10,end,id)?.let{result[key]=it}
+            }
+            offset=end
+        }
+        for(i in offset until body.size)require(body[i].toInt()==0){"Preenchimento ID3 inválido."}
+        result
+    }
+
+    private fun header(input:RandomAccessFile, changes:Map<String,String>, cover:ByteArray?):ByteArray {
+        val (version,original)=readTag(input)
         val start=input.filePointer
         val sync=input.read()
         val flags=input.read()
@@ -48,9 +112,7 @@ internal object PandoraMusicTags {
         require(sync==255 && flags>=0 && flags and 0xe6==0xe2 && flags and 0x18!=8 &&
             rate>=0 && rate and 0xf0!=0xf0 && rate and 0x0c!=0x0c) { "Fluxo MP3 não reconhecido." }
         input.seek(start)
-        val edits=changes.mapKeys{ (key,_) ->
-            if(key=="year" && version==4) "TDRC" else fields.getValue(key)
-        }
+        val edits=changes.mapKeys{ (key,_) -> frameId(key,version) }
         val body=ByteArrayOutputStream()
         var offset=0
         while(offset<original.size && original[offset].toInt()!=0) {
@@ -59,6 +121,9 @@ internal object PandoraMusicTags {
             val end=offset+10+size(original,offset+4,version==4)
             require(id.matches(frameName) && end<=original.size) { "Quadro ID3 inválido." }
             if(id !in edits && !(id=="APIC" && cover!=null))body.write(original,offset,end-offset)
+            else require(original[offset+8].toInt()==0&&original[offset+9].toInt()==0){
+                "Quadro ID3 protegido ou especial. O original foi preservado."
+            }
             offset=end
         }
         for(i in offset until original.size)require(original[i].toInt()==0){"Preenchimento ID3 inválido."}
@@ -70,8 +135,15 @@ internal object PandoraMusicTags {
         }
         for((id,raw) in edits) {
             val text=raw.trim()
-            require(text.length<=512 && '\u0000' !in text){"Campo de música inválido."}
-            if(text.isNotEmpty())appendFrame(id,byteArrayOf(1)+text.toByteArray(Charsets.UTF_16))
+            val maxLength=when(id){"USLT"->32768;"COMM"->2048;else->512}
+            require(text.length<=maxLength && '\u0000' !in text){"Campo de música inválido."}
+            if(text.isNotEmpty()){
+                val encoded=text.toByteArray(Charsets.UTF_16)
+                val value=if(id=="COMM"||id=="USLT")
+                    byteArrayOf(1,117,110,100,-2,-1,0,0)+encoded // UTF-16, und, empty description
+                else byteArrayOf(1)+encoded
+                appendFrame(id,value)
+            }
         }
         if(cover!=null && cover.isNotEmpty()) {
             require(cover.size in 8..MAX_COVER) { "Use uma capa de até 2 MB." }
