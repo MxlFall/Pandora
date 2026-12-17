@@ -57,6 +57,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
     private val workers = Executors.newSingleThreadExecutor()
+    private val archiveReader = Executors.newSingleThreadExecutor()
     // Large gallery indexing must never block real file operations or opening.
     private val mediaWorker = Executors.newSingleThreadExecutor()
     @Volatile private var responder: ((String, String) -> Unit)? = null
@@ -68,6 +69,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     internal fun close() {
         responder = null
         workers.shutdownNow()
+        archiveReader.shutdownNow()
         mediaWorker.shutdownNow()
         mediaFiles.clear()
         rpgSessionKeys.clear()
@@ -98,8 +100,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     @JavascriptInterface
     fun submit(id: String, command: String, requestJson: String) {
         if (!id.matches(Regex("[a-zA-Z0-9_-]{1,40}"))) return
-        val queue = if (command == "mediaIndex" || command == "mediaIndexFull")
-            mediaWorker else workers
+        val queue = when (command) {
+            "mediaIndex", "mediaIndexFull" -> mediaWorker
+            "archiveBrowse", "archivePreview" -> archiveReader
+            else -> workers
+        }
         queue.execute {
             val answer = action(command, requestJson)
             activity.runOnUiThread { responder?.invoke(id, answer) }
@@ -521,6 +526,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 PandoraRpgImage.decode(file, keyValue)
                 rpgSessionKeys[rpgKeyScope(file)] = keyValue
                 success("Chave autorizada para as imagens deste projeto durante a sessão.")
+            }
+            "archiveBrowse" -> {
+                PandoraArchiveBrowser.list(resolve(request.getJSONArray("path")),
+                    request.optString("folder", ""), request.optInt("offset", 0)).toString()
+            }
+            "archivePreview" -> {
+                PandoraArchiveBrowser.preview(resolve(request.getJSONArray("path")),
+                    request.getString("entry")).toString()
             }
             "archiveCreate" -> {
                 val inputs = selected(request)

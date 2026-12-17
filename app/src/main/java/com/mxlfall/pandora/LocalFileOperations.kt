@@ -1,6 +1,7 @@
 package com.mxlfall.pandora
 
 import java.io.File
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -31,8 +32,9 @@ internal object LocalFileOperations {
                 }
                 val target = File(destination, source.name)
                 require(!target.exists()) { "Nome já existente no destino." }
-                if (move && source.isDirectory && source.renameTo(target)) {
-                    // Same-volume rename is atomic and does not touch file contents.
+                // Same-filesystem moves need not copy or hash the file contents.
+                // No REPLACE_EXISTING: never overwrite a conflicting destination.
+                if (move && tryLocalMove(source, target)) {
                     complete++
                     continue
                 }
@@ -47,6 +49,21 @@ internal object LocalFileOperations {
             }
         }
         return Report(complete, errors)
+    }
+
+    private fun tryLocalMove(source: File, target: File): Boolean {
+        val sameStore = runCatching {
+            Files.getFileStore(source.toPath()) == Files.getFileStore(target.parentFile.toPath())
+        }.getOrDefault(false)
+        if (!sameStore) return false
+        return try {
+            Files.move(source.toPath(), target.toPath())
+            true
+        } catch (e: java.io.IOException) {
+            // Fall back only if the failed operation did not alter either path.
+            if (!source.exists() || target.exists()) throw e
+            false
+        }
     }
 
     private fun copyChecked(source: File, target: File, depth: Int) {
