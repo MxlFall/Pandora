@@ -770,7 +770,7 @@ class PandoraMediaActivity:ComponentActivity(){
         val panel=row(false).apply{setPadding(dp(10),dp(4),dp(10),dp(4))}
         val preview=ImageView(this).apply{
             scaleType=ImageView.ScaleType.FIT_CENTER
-            setBackgroundColor(palette.surface);contentDescription="Composição das camadas visíveis"
+            background=CheckerBackground(dp(12));contentDescription="Composição das camadas visíveis"
         }
         panel.addView(preview,LinearLayout.LayoutParams(-1,dp(200)))
         val status=label("",12f).apply{setTextColor(palette.ink)}
@@ -778,6 +778,13 @@ class PandoraMediaActivity:ComponentActivity(){
         val tools=row(true)
         val list=row(false)
         val checks=linkedMapOf<Int,CheckBox>()
+        val thumbWorker=Executors.newSingleThreadExecutor()
+        var thumbJob:java.util.concurrent.Future<*>?=null
+        var thumbRevision=0;var start=0
+        val thumbs=mutableListOf<Bitmap>()
+        val ordered=order.toList()
+        val pageSize=12
+        val scroller=ScrollView(this).apply{addView(list)}
         var updating=false;var closed=false;var revision=0
         var shown:Bitmap?=null;var rendered=false
         lateinit var dialog:AlertDialog
@@ -807,26 +814,79 @@ class PandoraMediaActivity:ComponentActivity(){
         tools.addView(button("Nenhuma"){select(emptySet())},LinearLayout.LayoutParams(0,dp(44),1f))
         tools.addView(button("Restaurar"){select(original)},LinearLayout.LayoutParams(0,dp(44),1f))
         panel.addView(tools)
-        for(i in order){
-            val layer=doc.layers[i]
-            val item=row(true)
-            val check=CheckBox(this).apply{isChecked=i in visible;text=layer.name;setTextColor(palette.ink);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
-            check.setOnCheckedChangeListener{_,checked->
-                if(!updating){if(checked)visible.add(i)else visible.remove(i);refresh()}
-            }
-            checks[i]=check
-            item.addView(check,LinearLayout.LayoutParams(0,dp(44),1f))
-            item.addView(button("Isolar","Isolar "+layer.name){select(setOf(i))},LinearLayout.LayoutParams(dp(80),dp(44)))
-            list.addView(item)
+        val pager=row(true)
+        val pageLabel=label("",12f).apply{gravity=Gravity.CENTER;setTextColor(palette.ink)}
+        val back=button("‹","Camadas anteriores"){}
+        val next=button("›","Próximas camadas"){}
+        pager.addView(back,LinearLayout.LayoutParams(dp(44),dp(40)))
+        pager.addView(pageLabel,LinearLayout.LayoutParams(0,dp(40),1f))
+        pager.addView(next,LinearLayout.LayoutParams(dp(44),dp(40)))
+        panel.addView(pager)
+        panel.addView(scroller,LinearLayout.LayoutParams(-1,dp(220)))
+        fun clearThumbs(){
+            ++thumbRevision;thumbJob?.cancel(true);thumbJob=null
+            list.removeAllViews();checks.clear()
+            thumbs.forEach{it.recycle()};thumbs.clear()
         }
-        panel.addView(ScrollView(this).apply{addView(list)},LinearLayout.LayoutParams(-1,dp(220)))
+        fun showGroup(){
+            clearThumbs()
+            val token=thumbRevision
+            val end=minOf(start+pageSize,ordered.size)
+            pageLabel.text=(start+1).toString()+"–"+end+" / "+ordered.size
+            back.isEnabled=start>0;next.isEnabled=end<ordered.size
+            val positions=ordered.subList(start,end).toList()
+            val images=positions.map{i->
+                val layer=doc.layers[i]
+                val item=row(true)
+                val image=ImageView(this).apply{
+                    scaleType=ImageView.ScaleType.FIT_CENTER;background=CheckerBackground(dp(5))
+                    setImageResource(R.drawable.mv_image)
+                    contentDescription="Miniatura de "+layer.name
+                }
+                item.addView(image,LinearLayout.LayoutParams(dp(44),dp(44)))
+                val check=CheckBox(this).apply{isChecked=i in visible;text=layer.name;setTextColor(palette.ink);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
+                check.setOnCheckedChangeListener{_,checked->
+                    if(!updating){if(checked)visible.add(i)else visible.remove(i);refresh()}
+                }
+                check.setOnLongClickListener{
+                    AlertDialog.Builder(this).setTitle(layer.name)
+                        .setMessage("Opacidade: "+(layer.opacity*100/255)+"%\nModo: "+layer.mode.trim())
+                        .setPositiveButton("Voltar",null).show();true
+                }
+                checks[i]=check
+                item.addView(check,LinearLayout.LayoutParams(0,dp(48),1f))
+                item.addView(button("Isolar","Isolar "+layer.name){select(setOf(i))},LinearLayout.LayoutParams(dp(72),dp(44)))
+                list.addView(item)
+                image
+            }
+            scroller.scrollTo(0,0)
+            thumbJob=thumbWorker.submit{
+                for((j,i) in positions.withIndex()){
+                    if(Thread.currentThread().isInterrupted)break
+                    val bitmap=try{
+                        val thumb=PandoraPsdLayers.thumbnail(doc,i)
+                        Bitmap.createBitmap(thumb.pixels,thumb.width,thumb.height,Bitmap.Config.ARGB_8888)
+                    }catch(_:Exception){null}catch(_:OutOfMemoryError){null}
+                    if(bitmap!=null){
+                        if(Thread.currentThread().isInterrupted){bitmap.recycle();break}
+                        runOnUiThread{
+                            if(dead||closed||token!=thumbRevision){bitmap.recycle();return@runOnUiThread}
+                            thumbs.add(bitmap);images[j].setImageBitmap(bitmap)
+                        }
+                    }
+                }
+            }
+        }
+        back.setOnClickListener{start=(start-pageSize).coerceAtLeast(0);showGroup()}
+        next.setOnClickListener{if(start+pageSize<ordered.size){start+=pageSize;showGroup()}}
         dialog=AlertDialog.Builder(this).setTitle("Camadas · "+doc.layers.size).setView(ScrollView(this).apply{addView(panel)})
             .setNegativeButton("Voltar",null).setPositiveButton("Exportar PNG",null).create()
         dialog.setOnDismissListener{
             closed=true;++revision;layerJob?.cancel(true);layerJob=null;preview.setImageDrawable(null);shown?.recycle()
+            clearThumbs();thumbWorker.shutdownNow()
             if(layerDialog===dialog)layerDialog=null
         }
-        layerDialog=dialog;dialog.show()
+        layerDialog=dialog;dialog.show();showGroup()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
             if(!rendered)return@setOnClickListener
             val selection=visible.toSet()
