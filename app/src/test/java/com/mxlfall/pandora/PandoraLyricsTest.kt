@@ -1,0 +1,60 @@
+package com.mxlfall.pandora
+
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class PandoraLyricsTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    @Test fun sortsMultipleTimestampsAndAppliesOffset(){
+        val lyrics=PandoraLyrics.parse("[ar:Artista]\n[00:05.2][00:01.05]Refrão\n[00:03]Verso\n[offset:+200]")!!
+        assertEquals(listOf(1250L,3200L,5400L),lyrics.cues.map{it.timeMs})
+        assertEquals("Refrão\nVerso\nRefrão",lyrics.text)
+        assertEquals(listOf(0,7,13),lyrics.starts)
+        assertEquals(-1,lyrics.activeAt(1249))
+        assertEquals(0,lyrics.activeAt(1250))
+        assertEquals(1,lyrics.activeAt(5399))
+        assertEquals(2,lyrics.activeAt(5400))
+        assertEquals(0,lyrics.activeAt(1500)) // backwards seek
+    }
+
+    @Test fun groupsSimultaneousLinesAndKeepsBlankCues(){
+        val lyrics=PandoraLyrics.parse("[00:02]A\n[00:02]B\n[00:02]A\n[00:03]\n[offset:-3000]")!!
+        assertEquals(1,lyrics.cues.size)
+        assertEquals(0L,lyrics.cues[0].timeMs)
+        assertEquals("A\nB\n",lyrics.text)
+        val blank=PandoraLyrics.parse("[00:01]A\n[00:02]")!!
+        assertEquals(1,blank.activeAt(2000))
+        assertEquals("",blank.cues[1].text)
+    }
+
+    @Test fun readsUntimedLyricsAndUtf16Sidecars(){
+        val audio=temp.newFile("song.mp3")
+        File(temp.root,"song.LRC").writeBytes(byteArrayOf(-1,-2)+
+            "[ti:Song]\n[00:01.123]Olá 😀".toByteArray(Charsets.UTF_16LE))
+        val doc=PandoraLyrics.sidecar(audio)!!
+        assertEquals("Olá 😀",doc.text)
+        assertEquals(1123L,doc.cues.single().timeMs)
+        assertEquals("Linha 1\nLinha 2",PandoraLyrics.parse("[ar:Artist]\nLinha 1\nLinha 2")!!.text)
+        assertNull(PandoraLyrics.parse("[ti:Song]\n"))
+    }
+
+    @Test fun boundsInputAndExpandedTimestamps(){
+        assertThrows(IllegalArgumentException::class.java){PandoraLyrics.parse("x".repeat(262145))}
+        assertThrows(IllegalArgumentException::class.java){PandoraLyrics.parse("[00:01]".repeat(5001)+"x")}
+        assertThrows(IllegalArgumentException::class.java){PandoraLyrics.parse("[00:01]".repeat(400)+"x".repeat(1000))}
+    }
+
+    @Test fun fallsBackToEmbeddedMp3LyricsWithoutChangingSource(){
+        val audio=temp.newFile("source.mp3").apply{writeBytes(byteArrayOf(-1,-5,0x10,0)+ByteArray(100))}
+        val original=audio.readBytes()
+        val saved=PandoraMusicTags.copy(audio,temp.root,mapOf("lyrics" to "Letra\nLocal"),null)
+        assertEquals("Letra\nLocal",PandoraLyrics.load(saved)!!.text)
+        assertArrayEquals(original,audio.readBytes())
+        File(temp.root,saved.nameWithoutExtension+".lrc").writeText("[00:01]Sincronizada")
+        assertEquals("Sincronizada",PandoraLyrics.load(saved)!!.text)
+    }
+}

@@ -65,6 +65,14 @@ class PandoraDocumentActivity:ComponentActivity(){
     private lateinit var audioName:TextView
     private lateinit var audioArtist:TextView
     private lateinit var artwork:ImageView
+    private lateinit var lyricsScroll:ScrollView
+    private lateinit var lyricsText:TextView
+    private lateinit var lyricsToggle:Button
+    private var lyricsVisible=false
+    private var lyricsRequest=0
+    private var lyricsDocument:PandoraLyrics.Document?=null
+    private var lyricsActive=-2
+    private var lyricsHighlight:android.text.style.ForegroundColorSpan?=null
     private lateinit var shuffle:ImageButton
     private lateinit var repeat:ImageButton
     private var player:ExoPlayer?=null
@@ -181,7 +189,12 @@ class PandoraDocumentActivity:ComponentActivity(){
         stage.addView(neighborPage,FrameLayout.LayoutParams(-1,-1))
         audioPanel=row(true).apply{gravity=Gravity.CENTER;setPadding(dp(20),dp(12),dp(20),dp(12));visibility=View.GONE}
         artwork=ImageView(this).apply{setImageResource(android.R.drawable.ic_media_play);setColorFilter(accent);scaleType=ImageView.ScaleType.FIT_CENTER;setBackgroundColor(card);contentDescription="Capa do álbum"}
-        audioPanel.addView(artwork,LinearLayout.LayoutParams(-1,0,1f).apply{setMargins(0,0,0,dp(16))})
+        val artworkStage=FrameLayout(this)
+        artworkStage.addView(artwork,FrameLayout.LayoutParams(-1,-1))
+        lyricsText=label("",17f).apply{gravity=Gravity.CENTER_HORIZONTAL;setPadding(dp(12),dp(16),dp(12),dp(16));setLineSpacing(dp(8).toFloat(),1.1f)}
+        lyricsScroll=ScrollView(this).apply{visibility=View.GONE;setBackgroundColor(card);isFillViewport=true;addView(lyricsText,FrameLayout.LayoutParams(-1,-2))}
+        artworkStage.addView(lyricsScroll,FrameLayout.LayoutParams(-1,-1))
+        audioPanel.addView(artworkStage,LinearLayout.LayoutParams(-1,0,1f).apply{setMargins(0,0,0,dp(16))})
         audioName=label("",21f).apply{gravity=Gravity.CENTER;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END;typeface=Typeface.DEFAULT_BOLD}
         audioPanel.addView(audioName,LinearLayout.LayoutParams(-1,-2))
         audioArtist=label("",14f).apply{gravity=Gravity.CENTER;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END;setPadding(0,dp(4),0,0)}
@@ -228,6 +241,8 @@ class PandoraDocumentActivity:ComponentActivity(){
         audioPanel.addView(transport,LinearLayout.LayoutParams(-1,-2))
         val extras=row()
         extras.addWeighted(transportButton(R.drawable.mv_list,"Fila de reprodução"){audioQueue()})
+        lyricsToggle=button("Letras"){toggleLyrics()}
+        extras.addWeighted(lyricsToggle)
         extras.addWeighted(transportButton(R.drawable.mv_rewind,"Voltar 10 segundos"){player?.seekBack()})
         extras.addWeighted(transportButton(R.drawable.mv_forward,"Avançar 10 segundos"){player?.seekForward()})
         extras.addWeighted(transportButton(R.drawable.mv_audio_background,"Segundo plano"){continueMusic()})
@@ -647,6 +662,62 @@ class PandoraDocumentActivity:ComponentActivity(){
             .setSingleChoiceItems(session.files.map{it.nameWithoutExtension}.toTypedArray(),p.currentMediaItemIndex){dialog,i->p.seekTo(i,0L);dialog.dismiss()}
             .setNegativeButton("Voltar",null).show()
     }
+    private fun toggleLyrics(){
+        lyricsVisible=!lyricsVisible
+        lyricsToggle.text=if(lyricsVisible)"Capa" else "Letras"
+        lyricsToggle.contentDescription=if(lyricsVisible)"Exibir capa" else "Exibir letras"
+        lyricsScroll.visibility=if(lyricsVisible)View.VISIBLE else View.GONE
+        artwork.visibility=if(lyricsVisible)View.GONE else View.VISIBLE
+        if(lyricsVisible)loadLyrics()else{++lyricsRequest;lyricsDocument=null;lyricsHighlight=null;lyricsText.text=""}
+    }
+
+    private fun loadLyrics(){
+        if(!lyricsVisible||dead)return
+        val request=++lyricsRequest
+        val source=file
+        lyricsDocument=null;lyricsHighlight=null;lyricsActive=-2
+        lyricsText.text="Lendo letras…";lyricsScroll.scrollTo(0,0)
+        worker.execute{
+            val result=runCatching{PandoraLyrics.load(source)}
+            ui.post{
+                if(dead||!lyricsVisible||request!=lyricsRequest||file!=source)return@post
+                result.onSuccess{doc->
+                    lyricsDocument=doc
+                    if(doc==null)lyricsText.text="Nenhuma letra disponível. Coloque um arquivo LRC com o mesmo nome da música na mesma pasta ou adicione uma letra incorporada pelo editor MP3."
+                    else{
+                        lyricsText.setText(SpannableString(doc.text),TextView.BufferType.SPANNABLE)
+                        updateLyrics(player?.currentPosition?:0L)
+                    }
+                }.onFailure{lyricsText.text="Não foi possível ler a letra. Use um LRC em UTF-8 ou UTF-16, de até 256 KiB."}
+            }
+        }
+    }
+
+    private fun updateLyrics(position:Long){
+        if(!lyricsVisible)return
+        val doc=lyricsDocument?:return
+        if(doc.cues.isEmpty())return
+        val active=doc.activeAt(position)
+        if(active==lyricsActive)return
+        val display=lyricsText.text as? android.text.Spannable?:return
+        lyricsActive=active
+        lyricsHighlight?.let{display.removeSpan(it)};lyricsHighlight=null
+        if(active<0){lyricsScroll.scrollTo(0,0);return}
+        val start=doc.starts[active]
+        val end=start+doc.cues[active].text.length
+        if(end>start){
+            val span=android.text.style.ForegroundColorSpan(accent)
+            display.setSpan(span,start,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);lyricsHighlight=span
+        }
+        lyricsText.post{
+            if(!lyricsVisible||lyricsDocument!==doc||lyricsActive!=active)return@post
+            val layout=lyricsText.layout?:return@post
+            val line=layout.getLineForOffset(start.coerceAtMost(display.length))
+            val y=layout.getLineTop(line)+lyricsText.paddingTop-lyricsScroll.height/3
+            lyricsScroll.smoothScrollTo(0,y.coerceAtLeast(0))
+        }
+    }
+
     private fun audioMetadata(metadata:androidx.media3.common.MediaMetadata){
         audioName.text=metadata.title?.toString()?.takeIf{it.isNotBlank()}?:file.nameWithoutExtension
         audioArtist.text=listOfNotNull(metadata.artist?.toString(),metadata.albumTitle?.toString(),(metadata.recordingYear?:metadata.releaseYear)?.toString()).filter{it.isNotBlank()}.distinct().joinToString(" · ").ifBlank{file.extension.uppercase()}
@@ -678,7 +749,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                 override fun onPlayerError(error:PlaybackException){if(player===p)status("Áudio indisponível: "+error.errorCodeName)}
                 override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){
                     if(player!==p)return
-                    index=p.currentMediaItemIndex.coerceIn(session.files.indices);title.text=file.name;status("");audioMetadata(p.mediaMetadata);nav()
+                    index=p.currentMediaItemIndex.coerceIn(session.files.indices);title.text=file.name;status("");audioMetadata(p.mediaMetadata);nav();if(lyricsVisible)loadLyrics()
                 }
                 override fun onMediaMetadataChanged(mediaMetadata:androidx.media3.common.MediaMetadata){if(player===p)audioMetadata(mediaMetadata)}
                 override fun onShuffleModeEnabledChanged(shuffleModeEnabled:Boolean){audioModes()}
@@ -728,6 +799,7 @@ class PandoraDocumentActivity:ComponentActivity(){
             player?.let{p->
                 val duration=p.duration.coerceAtLeast(0)
                 audioTime.text=time(p.currentPosition)+" / "+time(duration)
+                updateLyrics(p.currentPosition)
                 if(!changingSeek)audioSeek.progress=if(duration>0)(p.currentPosition.coerceIn(0,duration)*1000/duration).toInt()else 0
                 audioSeek.isEnabled=duration>0&&p.isCurrentMediaItemSeekable
                 val playing=p.isPlaying
@@ -846,6 +918,7 @@ class PandoraDocumentActivity:ComponentActivity(){
             actions["Cortar páginas"]={choosePdfPages(true)}
         }
         if(session.kind=="audio"){
+            actions[if(lyricsVisible)"Exibir capa"else "Exibir letras"]={toggleLyrics()}
             actions["Saída de áudio"]={chooseOutput()}
             actions["Equalizador"]={equalizer()}
             actions["Velocidade"]={
