@@ -300,7 +300,7 @@
 .gallery-filter .extension-choice input{padding:0}
 /* v28 — controles de álbum e apresentação */
 .gallery-grid.gallery-original.gallery-grade{align-items:start}
-.gallery-original.gallery-grade .media-tile .gallery-cover:has(img){aspect-ratio:auto}
+.gallery-original.gallery-grade .media-tile .gallery-cover.has-preview{aspect-ratio:auto}
 .gallery-original.gallery-grade .media-tile .gallery-cover img{width:100%;height:auto;object-fit:contain}
 .gallery-slide-form>label{display:block;font:13px Arial,sans-serif;margin:6px 0}
 .slide-interval{display:flex;align-items:center;gap:9px;margin-bottom:10px;font:12px Arial,sans-serif}
@@ -855,8 +855,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .storage-duplicate-group{border:1px solid var(--line);padding:5px;border-radius:5px}
 
 /* v0.34: album preferences, grouping and orientation-aware grid. */
-.gallery-grid.gallery-grade{grid-template-columns:repeat(var(--gallery-portrait,5),minmax(0,1fr));gap:calc(var(--gallery-gap,5px) + 4px) var(--gallery-gap,5px)}
-@media(orientation:landscape){.gallery-grid.gallery-grade{grid-template-columns:repeat(var(--gallery-landscape,5),minmax(0,1fr))}}
+.gallery-grid.gallery-grade{grid-template-columns:repeat(var(--gallery-columns,3),minmax(0,1fr));gap:calc(var(--gallery-gap,5px) + 4px) var(--gallery-gap,5px)}
 .gallery-group-heading{grid-column:1/-1;text-align:left;font:600 calc(12px * var(--ui-scale))/1.4 Arial,sans-serif;padding:5px 2px 3px;color:var(--ink);border-bottom:1px solid var(--line)}
 .gallery-pin-marker{position:absolute;top:2px;right:2px;background:var(--card);color:var(--accent);padding:3px;border-radius:4px;display:flex}
 .gallery-pin-marker>.p-icon{width:12px;height:12px}

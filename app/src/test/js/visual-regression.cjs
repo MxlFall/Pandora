@@ -92,3 +92,11 @@ assert.deepEqual(updateCollection(['a','outside'],['a','b'],['b']),['outside','b
 assert.deepEqual(updateCollection(['a','outside'],['a','b'],['a','b']),['a','outside','b']);
 assert.deepEqual(updateCollection(['a','outside'],['a','b'],[]),['outside']);
 assert.deepEqual(updateCollection(['a','a'],['a'],['a']),['a']);
+
+const galleryPrefStart=source.indexOf('function normalizeGalleryPrefs('),galleryPrefEnd=source.indexOf('let galleryGlobalPrefs=',galleryPrefStart);
+assert.ok(galleryPrefStart>=0&&galleryPrefEnd>galleryPrefStart);
+const normalizeGallery=new Function('galleryDefaults',source.slice(galleryPrefStart,galleryPrefEnd)+';return normalizeGalleryPrefs')({columns:3,showNames:true,originalRatio:false,animateGifs:false});
+assert.deepEqual(normalizeGallery({portraitColumns:5,landscapeColumns:8,animateGifs:'false'}),{columns:5,showNames:true,originalRatio:false,animateGifs:false});
+assert.equal(normalizeGallery({columns:20}).columns,8);
+assert.equal(normalizeGallery({columns:2.6}).columns,3);
+assert.equal(normalizeGallery({showNames:false,originalRatio:true}).showNames,false);
