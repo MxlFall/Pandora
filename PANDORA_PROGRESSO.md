@@ -2,15 +2,22 @@
 
 ## Continuidade 17/12/2026 — estado verificado nesta sessão
 
-- Base: `reconstrucao/pandora-0.39`. HEAD antes desta sessão: `4019272`. Commit desta sessão: `34daa674` (`.github/scripts/test-upgrade.sh`: verificação pós-instalação passa a esperar `version 86`).
-- Escrita pelo conector GitHub PAT: funcionou para arquivos fora de `.github/workflows/`. Recusada em `.github/workflows/android-release.yml` com 403 "Resource not accessible by personal access token", indicando que o token não tem o escopo `workflow`.
-- Versão alvo: 0.40, versionCode 86, confirmado pelo usuário. Não há versão superior distribuída.
-- Bump de versão pendente, nesta ordem: (1) em `android-release.yml`, trocar `versionCode='85' versionName='0.39'` por `versionCode='86' versionName='0.40'`, o que exige escopo `workflow`; (2) em `app/build.gradle.kts`, `versionCode = 86` e `versionName = "0.40"`. O push desse arquivo dispara o workflow de release assinado nesta branch. Não fazer (2) antes de (1), porque a checagem de identidade falharia.
-- Ainda não implementado nesta sessão: correções e melhorias do TXT (EX, Galeria, Biblioteca, música, iTag, desempenho de carregamento, cópia, movimentação, renomeação e miniaturas, além da padronização de menus, avisos e opções), o bloqueio de Android 10 (API 29) sem logcat nem captura de tela, e a validação em aparelho.
+- Base: `reconstrucao/pandora-0.39`. HEAD antes desta sessão: `4019272`.
+- Commits desta sessão, feitos pelo conector GitHub PAT com Workflows e Contents em leitura e escrita:
+  - `34daa674`: `.github/scripts/test-upgrade.sh`. A verificação pós-instalação passa a esperar `version 86`.
+  - `c0b4bb2`: este arquivo, com o estado verificado de 17/12.
+  - `ae68b2de`: `.github/workflows/android-release.yml`. A checagem de identidade passa a exigir `versionCode='86' versionName='0.40'`, somente para a branch de reconstrução.
+  - `da19019`: `BatchRename.kt` e novo `BatchRenameTest.kt`. A numeração em lote passa a seguir ordenação natural (IMG_2 antes de IMG_10). Antes, a ordenação era lexicográfica e embaralhava sequências com mais de um dígito.
+- Bloqueio resolvido: a permissão de escrita em workflows foi concedida ao token. Depois, a credencial armazenada no conector precisou ser refeita pelo usuário.
+- Versão alvo: 0.40, versionCode 86 (confirmado pelo usuário). A alteração de `app/build.gradle.kts` (`versionCode = 86`, `versionName = "0.40"`) fica por último, pois dispara o workflow de release assinado nesta branch.
+- Problemas identificados e ainda não corrigidos, por exigirem teste em aparelho ou leitura de arquivos grandes:
+  - `FileTransferEngine.kt`: mover pastas é recusado ("use Copiar"). Exige remoção recursiva segura em SAF.
+  - `FileTransferEngine.kt`: a verificação SHA-256 relê o destino inteiro, o que dobra o I/O da cópia. A verificação foi mantida por integridade. Qualquer otimização precisa de medição no Moto E7.
+- Ainda não implementado: correções e melhorias do TXT (EX, Galeria, Biblioteca, música, iTag, desempenho de carregamento, miniaturas, menus padronizados), bloqueio de Android 10 (API 29) sem logcat nem captura de tela, e validação em aparelho.
 - Referências conferidas nos arquivos reais em 17/12: EX File Manager 1.6.2 (`com.ace.ex.file.manager`); Comic Reader 1.0.122 (`ru.androidtools.comic_book_magazine_reader_cbr_cbz`, o TXT cita 1.0.121); Galeria 6.28.1 (`com.simplemobiletools.gallery.pro`); iTag 3.2.1 (`mobi.infolife.itag`, o TXT cita 3.1.1); Música 4.6.0 (APK, o TXT cita 4.5.1; o nome do pacote não foi lido sem `aapt`).
-- SDKs de publicidade encontrados nas referências, fora do escopo do Pandora: Comic (AdMob); EX (AppLovin, Mintegral e billing); iTag (AdMob); Música (AppLovin, AdMob, Audience Network, InMobi, IronSource, Mintegral e Vungle). Não foi encontrado SDK de anúncios na Galeria.
-- Ambiente de desenvolvimento desta sessão: sem Android SDK, Gradle, `aapt` ou `apksigner`, e sem rede no shell. Compilação e assinatura só pelo GitHub Actions.
-- Gatilhos de CI nesta branch: `android-release.yml` roda em push que altera `app/build.gradle.kts`. Depois dele, `android-upgrade.yml` instala a 0.38 (84) e atualiza para a versão assinada, com verificação de `version 86` no script de upgrade.
+- SDKs de publicidade nas referências, fora do escopo: Comic (AdMob); EX (AppLovin, Mintegral e billing); iTag (AdMob); Música (AppLovin, AdMob, Audience Network, InMobi, IronSource, Mintegral e Vungle). Não foi encontrado SDK de anúncios na Galeria.
+- Ambiente: sem Android SDK, Gradle, `aapt` ou `apksigner`, e sem rede no shell. Compilação e assinatura só pelo GitHub Actions.
+- Gatilhos de CI: `android-release.yml` roda em push que altera `app/build.gradle.kts` na branch de reconstrução. Pushes que não alteram esse arquivo não compilam. Depois do release, `android-upgrade.yml` instala a 0.38 (84) e atualiza para a versão assinada, verificando `version 86`.
 
 ---
 
