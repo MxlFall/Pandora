@@ -46,7 +46,14 @@ internal object PandoraDocumentSessions {
 class PandoraDocumentActivity:ComponentActivity(){
     private lateinit var session:PandoraDocumentSession
     private var index=0
-    private val file:File get()=session.files[index]
+    private val file:File get(){
+        if(session.kind=="audio"){
+            val uri=player?.currentMediaItem?.localConfiguration?.uri
+            if(uri?.scheme=="file")uri.path?.let{return File(it)}
+        }
+        return session.files[index.coerceIn(session.files.indices)]
+    }
+    private fun audioCount()=player?.mediaItemCount?:session.files.size
     private lateinit var root:LinearLayout
     private lateinit var stage:FrameLayout
     private lateinit var title:TextView
@@ -291,8 +298,8 @@ class PandoraDocumentActivity:ComponentActivity(){
     private fun status(value:String){message.text=value;message.visibility=if(value.isBlank())View.GONE else View.VISIBLE}
     private fun nav(){
         val audio=session.kind=="audio"
-        val position=if(audio)index.toLong()else page
-        val count=if(audio)session.files.size.toLong()else pages
+        val position=if(audio)(player?.currentMediaItemIndex?:index).toLong()else page
+        val count=if(audio)audioCount().toLong()else pages
         counter.text=(position+1).toString()+" / "+count
         previous.isEnabled=if(audio)player?.hasPreviousMediaItem()==true else position>0;next.isEnabled=if(audio)player?.hasNextMediaItem()==true else position+1<count
         action.isEnabled=count>1
@@ -302,7 +309,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         else{val target=page+delta;if(target in 0 until pages){page=target;load()}}
     }
     private fun jump(){
-        val count=if(session.kind=="audio")session.files.size.toLong()else pages
+        val count=if(session.kind=="audio")audioCount().toLong()else pages
         val input=EditText(this).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER;hint="1 – $count"}
         AlertDialog.Builder(this).setTitle(if(session.kind=="audio")"Faixa"else "Página").setView(input).setNegativeButton("Cancelar",null)
             .setPositiveButton("Ir"){_,_->val n=input.text.toString().toLongOrNull();if(n!=null&&n in 1..count){
@@ -658,9 +665,52 @@ class PandoraDocumentActivity:ComponentActivity(){
     }
     private fun audioQueue(){
         val p=player?:return
-        AlertDialog.Builder(this).setTitle("Fila de reprodução")
-            .setSingleChoiceItems(session.files.map{it.nameWithoutExtension}.toTypedArray(),p.currentMediaItemIndex){dialog,i->p.seekTo(i,0L);dialog.dismiss()}
-            .setNegativeButton("Voltar",null).show()
+        val items=(0 until p.mediaItemCount).map{p.getMediaItemAt(it)}
+        if(items.isEmpty())return
+        fun unchanged()=player===p&&p.mediaItemCount==items.size&&items.indices.all{p.getMediaItemAt(it)==items[it]}
+        val labels=items.mapIndexed{i,item->
+            val name=item.localConfiguration?.uri?.path?.let{File(it).nameWithoutExtension}?:item.mediaMetadata.title?.toString()?:"Faixa"
+            (i+1).toString()+". "+name
+        }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Fila de reprodução ("+items.size+")")
+            .setSingleChoiceItems(labels,p.currentMediaItemIndex){dialog,i->
+                dialog.dismiss()
+                if(!unchanged()){toast("A fila mudou.");audioQueue();return@setSingleChoiceItems}
+                val actions=linkedMapOf<String,()->Unit>()
+                actions["Reproduzir agora"]={p.seekTo(i,0L);p.play()}
+                val current=p.currentMediaItemIndex
+                if(i!=current&&!p.shuffleModeEnabled){
+                    val target=PandoraMusicQueue.nextPosition(i,current,items.size)
+                    if(target!=null)actions["Reproduzir a seguir"]={p.moveMediaItem(i,target)}
+                }
+                if(i>0)actions["Mover para cima"]={p.moveMediaItem(i,i-1)}
+                if(i<items.lastIndex)actions["Mover para baixo"]={p.moveMediaItem(i,i+1)}
+                if(i!=current)actions["Remover da fila"]={
+                    if(i!=p.currentMediaItemIndex)p.removeMediaItem(i)else toast("A faixa está em reprodução.")
+                }
+                AlertDialog.Builder(this).setTitle("Faixa "+(i+1))
+                    .setItems(actions.keys.toTypedArray()){_,choice->
+                        if(!unchanged()){toast("A fila mudou.");audioQueue();return@setItems}
+                        if(actions.keys.elementAt(choice)=="Reproduzir a seguir"&&p.currentMediaItemIndex!=current){
+                            toast("A faixa atual mudou. Escolha novamente.");audioQueue();return@setItems
+                        }
+                        actions.values.elementAt(choice).invoke();nav();audioQueue()
+                    }.setNegativeButton("Voltar"){_,_->audioQueue()}.show()
+            }
+            .setNeutralButton("Manter atual"){_,_->
+                AlertDialog.Builder(this).setTitle("Limpar demais faixas?")
+                    .setMessage("A faixa em reprodução e os arquivos originais serão mantidos.")
+                    .setNegativeButton("Cancelar"){_,_->audioQueue()}
+                    .setPositiveButton("Limpar"){_,_->
+                        if(!unchanged()){toast("A fila mudou.");audioQueue();return@setPositiveButton}
+                        val current=p.currentMediaItemIndex
+                        if(current in items.indices){
+                            if(current+1<p.mediaItemCount)p.removeMediaItems(current+1,p.mediaItemCount)
+                            if(current>0)p.removeMediaItems(0,current)
+                        }
+                        nav();audioQueue()
+                    }.show()
+            }.setNegativeButton("Voltar",null).show()
     }
     private fun toggleLyrics(){
         lyricsVisible=!lyricsVisible
@@ -749,7 +799,10 @@ class PandoraDocumentActivity:ComponentActivity(){
                 override fun onPlayerError(error:PlaybackException){if(player===p)status("Áudio indisponível: "+error.errorCodeName)}
                 override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){
                     if(player!==p)return
-                    index=p.currentMediaItemIndex.coerceIn(session.files.indices);title.text=file.name;status("");audioMetadata(p.mediaMetadata);nav();if(lyricsVisible)loadLyrics()
+                    index=p.currentMediaItemIndex.coerceIn(0,(p.mediaItemCount-1).coerceAtLeast(0));title.text=file.name;status("");audioMetadata(p.mediaMetadata);nav();if(lyricsVisible)loadLyrics()
+                }
+                override fun onTimelineChanged(timeline:androidx.media3.common.Timeline,reason:Int){
+                    if(player===p&&p.mediaItemCount>0){index=p.currentMediaItemIndex.coerceIn(0,p.mediaItemCount-1);nav()}
                 }
                 override fun onMediaMetadataChanged(mediaMetadata:androidx.media3.common.MediaMetadata){if(player===p)audioMetadata(mediaMetadata)}
                 override fun onShuffleModeEnabledChanged(shuffleModeEnabled:Boolean){audioModes()}
@@ -925,6 +978,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                 val speeds=listOf(.5f,.75f,1f,1.25f,1.5f,2f)
                 AlertDialog.Builder(this).setTitle("Velocidade").setItems(speeds.map{"$it×"}.toTypedArray()){_,i->player?.let{p->p.setPlaybackSpeed(speeds[i]);playbackPrefs.edit().putFloat("musicSpeed",speeds[i]).apply()}}.show()
             }
+            actions["Fila de reprodução"]={audioQueue()}
             actions["Ir para faixa"]={jump()}
             actions[if(backgroundMusic)"Desativar segundo plano" else "Ativar segundo plano"]={setBackgroundMusic(!backgroundMusic)}
 
