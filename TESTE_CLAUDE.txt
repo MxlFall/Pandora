@@ -1,0 +1,4 @@
+Teste de permissão de escrita do conector GitHub PAT via Claude.
+Branch temporária: teste/permissao-claude
+Base: reconstrucao/pandora-0.39 (4019272)
+Este arquivo não altera o aplicativo e não gera APK.
