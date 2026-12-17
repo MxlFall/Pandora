@@ -2712,7 +2712,7 @@
   setInterval(refreshVideoMini,1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){syncVideoHistory();refreshVideoMini()}});refreshVideoMini();
   const sectionOptions={
     Arquivos:[['format','Mostrar extensão nas miniaturas']],
-    Galeria:[['imageOneFingerZoom','Zoom com um dedo'],['imageDismissGesture','Deslizar para fechar']],
+    Galeria:[['imageOneFingerZoom','Zoom com um dedo'],['imageDismissGesture','Deslizar para cima para fechar']],
     Biblioteca:[['rtl_cbz','Ler quadrinhos da direita para a esquerda']],
     Música:[['musicShuffle','Reprodução aleatória'],['musicBackground','Continuar em segundo plano'],['musicEqualizer','Equalizador ao iniciar a reprodução']],
     Vídeo:[['remember','Retomar posição'],['videoGesturesEnabled','Gestos de reprodução']],

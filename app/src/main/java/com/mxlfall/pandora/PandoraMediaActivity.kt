@@ -107,7 +107,6 @@ class PandoraMediaActivity:ComponentActivity(){
     private var horizontalBase=0L
     private var horizontalTarget=0L
     private var pageZone=false
-    private var imageBrightnessGesture=true
     private var imageDismissGesture=true
     private var imageDismissDrag=false
     private var imageRotationGesture=false
@@ -346,7 +345,6 @@ class PandoraMediaActivity:ComponentActivity(){
         videoThumbs=playbackPrefs.getBoolean("videoThumbs",false)
         videoFit=playbackPrefs.getInt("videoFit",androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT).takeIf{it in 0..4}?:0
         pixelZoom=playbackPrefs.getBoolean("pixelZoom",false)
-        imageBrightnessGesture=playbackPrefs.getBoolean("imageBrightnessGesture",true)
         imageDismissGesture=playbackPrefs.getBoolean("imageDismissGesture",true)
         imageRotationGesture=playbackPrefs.getBoolean("imageRotationGesture",false)
         imageOneFingerZoom=playbackPrefs.getBoolean("imageOneFingerZoom",true)
@@ -1825,7 +1823,6 @@ class PandoraMediaActivity:ComponentActivity(){
             val imageGestures=group(improvements,"Gestos da imagem")
             check(imageGestures,"Zoom com um dedo",imageOneFingerZoom){imageOneFingerZoom=it;image.oneFingerEnabled=it;playbackPrefs.edit().putBoolean("imageOneFingerZoom",it).apply()}
             check(imageGestures,"Rotação com dois dedos",imageRotationGesture){imageRotationGesture=it;image.rotationEnabled=it;playbackPrefs.edit().putBoolean("imageRotationGesture",it).apply()}
-            check(imageGestures,"Brilho na lateral esquerda",imageBrightnessGesture){imageBrightnessGesture=it;playbackPrefs.edit().putBoolean("imageBrightnessGesture",it).apply()}
             check(imageGestures,"Deslizar para cima para fechar",imageDismissGesture){imageDismissGesture=it;playbackPrefs.edit().putBoolean("imageDismissGesture",it).apply()}
             val zoom=group(improvements,"Zoom")
             item(zoom,"Zoom 1:1 (pixels da imagem)",R.drawable.mv_image){image.zoomOneToOne()}
@@ -1956,17 +1953,12 @@ class PandoraMediaActivity:ComponentActivity(){
                         image.alpha=(1f-abs(image.translationY)/stage.height.coerceAtLeast(1)*.75f).coerceIn(.25f,1f)
                         return true
                     }
-                    if(!isVideo&&swipe&&!gestureConsumed&&!pageDragging&&!verticalGesture&&abs(y)>threshold&&abs(y)>abs(x)*1.5f){
-                        val edge=startRelativeX<stage.width*.22f
-                        if(edge&&imageBrightnessGesture){
-                            val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle()
-                            gestureConsumed=true;beginVertical(startRelativeX);verticalBrightness=true
-                        }else if(!edge&&imageDismissGesture&&PandoraImageGestures.canStartDismiss(x,y,threshold,image.zoomed)){
-                            val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle()
-                            gestureConsumed=true;imageDismissDrag=true
-                            image.translationY=PandoraImageGestures.dismissTranslation(y)
-                            return true
-                        }
+                    if(!isVideo&&swipe&&!gestureConsumed&&!pageDragging&&imageDismissGesture&&
+                        PandoraImageGestures.canStartDismiss(x,y,threshold,image.zoomed)){
+                        val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle()
+                        gestureConsumed=true;imageDismissDrag=true
+                        image.translationY=PandoraImageGestures.dismissTranslation(y)
+                        return true
                     }
                     if(isVideo&&swipe&&!gestureConsumed&&!pageDragging&&!verticalGesture&&!horizontalSeek&&sideGesturesEnabled&&
                         PandoraVideoGestures.vertical(x,y,threshold,startRelativeX,stage.width.toFloat())){
