@@ -1,5 +1,21 @@
 # Pandora · reconstrução 0.39
 
+## Continuidade 17/12/2026 — estado verificado nesta sessão
+
+- Base: `reconstrucao/pandora-0.39`. HEAD antes desta sessão: `4019272`. Commit desta sessão: `34daa674` (`.github/scripts/test-upgrade.sh`: verificação pós-instalação passa a esperar `version 86`).
+- Escrita pelo conector GitHub PAT: funcionou para arquivos fora de `.github/workflows/`. Recusada em `.github/workflows/android-release.yml` com 403 "Resource not accessible by personal access token", indicando que o token não tem o escopo `workflow`.
+- Versão alvo: 0.40, versionCode 86, confirmado pelo usuário. Não há versão superior distribuída.
+- Bump de versão pendente, nesta ordem: (1) em `android-release.yml`, trocar `versionCode='85' versionName='0.39'` por `versionCode='86' versionName='0.40'`, o que exige escopo `workflow`; (2) em `app/build.gradle.kts`, `versionCode = 86` e `versionName = "0.40"`. O push desse arquivo dispara o workflow de release assinado nesta branch. Não fazer (2) antes de (1), porque a checagem de identidade falharia.
+- Ainda não implementado nesta sessão: correções e melhorias do TXT (EX, Galeria, Biblioteca, música, iTag, desempenho de carregamento, cópia, movimentação, renomeação e miniaturas, além da padronização de menus, avisos e opções), o bloqueio de Android 10 (API 29) sem logcat nem captura de tela, e a validação em aparelho.
+- Referências conferidas nos arquivos reais em 17/12: EX File Manager 1.6.2 (`com.ace.ex.file.manager`); Comic Reader 1.0.122 (`ru.androidtools.comic_book_magazine_reader_cbr_cbz`, o TXT cita 1.0.121); Galeria 6.28.1 (`com.simplemobiletools.gallery.pro`); iTag 3.2.1 (`mobi.infolife.itag`, o TXT cita 3.1.1); Música 4.6.0 (APK, o TXT cita 4.5.1; o nome do pacote não foi lido sem `aapt`).
+- SDKs de publicidade encontrados nas referências, fora do escopo do Pandora: Comic (AdMob); EX (AppLovin, Mintegral e billing); iTag (AdMob); Música (AppLovin, AdMob, Audience Network, InMobi, IronSource, Mintegral e Vungle). Não foi encontrado SDK de anúncios na Galeria.
+- Ambiente de desenvolvimento desta sessão: sem Android SDK, Gradle, `aapt` ou `apksigner`, e sem rede no shell. Compilação e assinatura só pelo GitHub Actions.
+- Gatilhos de CI nesta branch: `android-release.yml` roda em push que altera `app/build.gradle.kts`. Depois dele, `android-upgrade.yml` instala a 0.38 (84) e atualiza para a versão assinada, com verificação de `version 86` no script de upgrade.
+
+---
+
+## Histórico anterior (mantido)
+
 **Entrega assinada para avaliação** · [APK no artefato do GitHub](https://github.com/MxlFall/Pandora/actions/runs/49707157074/artifacts/16958008290) · [Verificação e testes](#registro-de-validação-da-039) · Código 5e0d8e6. Baixar o ZIP, extrair app-release.apk e instalar sobre a 0.38. Os registros iniciais descrevem a evolução do trabalho.
 
 Branch `reconstrucao/pandora-0.39`, criada a partir de `feat/native-media-v014` em 2535c20477f8555aafb71d89ea44688a63830013. A main c2f2b57 contém 0.14.0 (17). PRs 1 e 2 e tags de retenção conferidos. O corpo da [release anterior](https://github.com/MxlFall/Pandora/releases/tag/apk-retention-run-48094207685-1) identifica a origem do APK 0.38 (84), mesmo com a tag apontando para main. SHA-256 do APK conferido. apksigner validou o certificado dd8b245f3840c7ad6ad9b1c11048c35ec5703ac6275940822854f7e9364a569d. aapt confirmou com.mxlfall.pandora, mínimo 29, alvo 35. A 0.39 usa o mesmo certificado e o código 85.
