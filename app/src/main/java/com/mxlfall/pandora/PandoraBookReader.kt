@@ -108,6 +108,36 @@ internal object PandoraBookReader {
         }
         return out.toString().trim()
     }
+    /** Resolve only a declared raster cover, not arbitrary images or external URLs. */
+    fun epubCover(zip:ZipFile):String?{
+        if(zip.size()>20000||zip.getEntry("META-INF/encryption.xml")!=null)return null
+        var opf=""
+        parse(entry(zip,"META-INF/container.xml")){x,event->
+            if(event==XmlPullParser.START_TAG&&x.name=="rootfile"&&opf.isEmpty())opf=x.getAttributeValue(null,"full-path").orEmpty()
+        }
+        if(opf.isBlank())return null
+        opf=resolve("",opf)
+        val items=linkedMapOf<String,String>()
+        var coverId="";var coverProperty=""
+        parse(entry(zip,opf)){x,event->
+            if(event==XmlPullParser.START_TAG)when(x.name){
+                "meta"->if(x.getAttributeValue(null,"name")=="cover")coverId=x.getAttributeValue(null,"content").orEmpty()
+                "item"->{
+                    val id=x.getAttributeValue(null,"id")
+                    val href=x.getAttributeValue(null,"href")
+                    val mime=x.getAttributeValue(null,"media-type")
+                    if(id!=null&&href!=null&&mime in setOf("image/jpeg","image/png","image/webp")){
+                        items[id]=href
+                        if(x.getAttributeValue(null,"properties").orEmpty().split(Regex("\\s+")).contains("cover-image")&&coverProperty.isEmpty())coverProperty=id
+                        require(items.size<=5000){"EPUB com muitas imagens."}
+                    }
+                }
+            }
+        }
+        val href=items[coverProperty]?:items[coverId]?:return null
+        return resolve(opf,href)
+    }
+
     private fun epub(zip:ZipFile):List<String>{
         if(zip.getEntry("META-INF/encryption.xml")!=null)error("EPUB protegido ou com recursos criptografados. Use um leitor compatível.")
         var opf=""

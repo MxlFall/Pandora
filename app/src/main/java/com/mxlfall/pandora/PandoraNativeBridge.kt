@@ -774,7 +774,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         JSONObject().put("ok", true).put("roots", list).toString()
     } catch (t: Exception) { failureJson(t) }
 
-    private val otherThumbnailExtensions=setOf("apk","xapk","pdf","cbz","cbr","cb7","cbt","mp3","m4a","flac","ogg","opus")
+    private val otherThumbnailExtensions=setOf("apk","xapk","pdf","cbz","cbr","cb7","cbt","epub","docx","mp3","m4a","flac","ogg","opus")
     private fun supportsThumbnail(file:File,regularFile:Boolean=file.isFile):Boolean=regularFile&&file.extension.lowercase().let{it in imageExtensions||it in videoExtensions||it in otherThumbnailExtensions}
     @JavascriptInterface
     fun listDirectory(pathJson: String): String = listDirectoryBounded(pathJson,3000)
@@ -988,7 +988,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 return WebResourceResponse(mime,null,ByteArrayInputStream(bytes))
             }
             val bitmap = when (file.extension.lowercase()) {
-                "pdf","cbz","cbr","cb7","cbt" -> PandoraBookCover.render(file)?:return failed()
+                "pdf","cbz","cbr","cb7","cbt","epub","docx" -> PandoraBookCover.render(file)?:return failed()
                 "mp3","m4a","flac","ogg","opus" -> ThumbnailUtils.createAudioThumbnail(file,Size(192,192),null)
                 in videoExtensions -> ThumbnailUtils.createVideoThumbnail(file, Size(192, 192), null)
                 in imageExtensions -> ThumbnailUtils.createImageThumbnail(file, Size(192, 192), null)
