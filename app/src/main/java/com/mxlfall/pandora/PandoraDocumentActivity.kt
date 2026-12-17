@@ -161,6 +161,8 @@ class PandoraDocumentActivity:ComponentActivity(){
     private var rightToLeft=false
     private var verticalPages=false
     private var cropComicMargins=false
+    private var dualComicPages=false
+    private val spreadMode get()=session.kind=="cbz"&&dualComicPages
     private lateinit var neighborPage:ImageView
     private var pageDragging=false
     private var pageSettling=false
@@ -215,6 +217,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         rightToLeft=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("rtl_"+session.kind,false)
         verticalPages=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("vertical_"+session.kind,false)
         cropComicMargins=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("crop_comic_margins",false)
+        dualComicPages=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("dual_comic_pages",false)
         if(bookKind){
             val prefs=getSharedPreferences("pandora.reading",MODE_PRIVATE)
             page=prefs.getLong(readingKey,0L).coerceAtLeast(0L);textSize=prefs.getFloat("font",16f).coerceIn(10f,30f)
@@ -371,17 +374,18 @@ class PandoraDocumentActivity:ComponentActivity(){
         val audio=session.kind=="audio"
         val position=if(audio)(player?.currentMediaItemIndex?:index).toLong()else page
         val count=if(audio)audioCount().toLong()else pages
-        counter.text=(position+1).toString()+" / "+count
+        val last=if(spreadMode)PandoraComicSpread.last(position,count,true)else position
+        counter.text=(if(last>position)"${position+1}–${last+1}"else (position+1).toString())+" / "+count
         if(audio&&::audioTrackPosition.isInitialized){
             val caption="Faixa "+(position+1)+" de "+count
             if(audioTrackPosition.text.toString()!=caption)audioTrackPosition.text=caption
         }
-        previous.isEnabled=if(audio)player?.hasPreviousMediaItem()==true else position>0;next.isEnabled=if(audio)player?.hasNextMediaItem()==true else position+1<count
+        previous.isEnabled=if(audio)player?.hasPreviousMediaItem()==true else position>0;next.isEnabled=if(audio)player?.hasNextMediaItem()==true else PandoraComicSpread.step(position,1,spreadMode)<count
         action.isEnabled=count>1
     }
     private fun move(delta:Int){
         if(session.kind=="audio"){player?.let{if(delta<0)it.seekToPreviousMediaItem()else it.seekToNextMediaItem()}}
-        else{val target=page+delta;if(target in 0 until pages){page=target;load()}}
+        else{val target=PandoraComicSpread.step(page,delta,spreadMode);if(target in 0 until pages){page=target;load()}}
     }
     private fun jump(){
         val count=if(session.kind=="audio")audioCount().toLong()else pages
@@ -393,7 +397,9 @@ class PandoraDocumentActivity:ComponentActivity(){
     }
     private data class Rendered(val count:Long,val text:String?=null,val bitmap:Bitmap?=null,val names:List<String>?=null)
     private fun load(){
+        page=PandoraComicSpread.anchor(page,spreadMode)
         val token=++generation;val target=page;val source=file;val kind=session.kind;val names=comicNames;val crop=cropComicMargins
+        val dual=spreadMode;val rtl=rightToLeft
         resetPageMotion()
         pageLoading=true
         if(visualPages){
@@ -411,7 +417,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                     Rendered(content.size.toLong(),content[target.coerceIn(0,content.lastIndex.toLong()).toInt()])
                 }
                 "pdf"->pdf(source,target)
-                "cbz"->comic(source,target,names,crop)
+                "cbz"->if(dual)comicSpread(source,target,names,crop,rtl)else comic(source,target,names,crop)
                 else->error("Formato indisponível.")
             })}catch(e:Exception){Result.failure(e)}catch(e:OutOfMemoryError){Result.failure(IllegalStateException("Página grande demais."))}
             if(dead||token!=generation){result.getOrNull()?.bitmap?.recycle();return@execute}
@@ -437,13 +443,13 @@ class PandoraDocumentActivity:ComponentActivity(){
             val previous=bitmap;val previousPage=displayedPage
             pageImage.setImageBitmap(r.bitmap);pageImage.reset();bitmap=r.bitmap;displayedPage=target
             if(previous!=null&&previous!==r.bitmap){
-                if(visualPages&&previousPage>=0&&abs(previousPage-target)==1L)
+                if(visualPages&&!spreadMode&&previousPage>=0&&abs(previousPage-target)==1L)
                     remember(previousPage,Rendered(pages,bitmap=previous,names=comicNames))
                 else previous.recycle()
             }
         }
         pageLoading=false;status("");nav();saveReading()
-        if(visualPages)prefetch()
+        if(visualPages&&!spreadMode)prefetch()
     }
     private fun remember(position:Long,rendered:Rendered){
         adjacent.put(position,rendered)?.bitmap?.let{if(it!==rendered.bitmap&&it!==bitmap)it.recycle()}
@@ -500,8 +506,40 @@ class PandoraDocumentActivity:ComponentActivity(){
         }catch(_:Exception){rendered}catch(_:OutOfMemoryError){rendered}
     }
 
-    private fun comic(source:File,index:Long,known:List<String>?,crop:Boolean):Rendered{
-        if(source.extension.lowercase() !in setOf("cbr","cb7","cbt"))return trimComicPage(zipComic(source,index,known),crop)
+    private fun comicSpread(source:File,index:Long,known:List<String>?,crop:Boolean,rtl:Boolean):Rendered{
+        if(index==0L)return comic(source,index,known,crop)
+        val budget=(pagePixels/4).coerceAtLeast(1L)
+        val first=comic(source,index,known,crop,budget)
+        if(index>=first.count-1)return first
+        val one=first.bitmap?:error("Página indisponível.")
+        var two:Bitmap?=null
+        var combined:Bitmap?=null
+        try{
+            val second=comic(source,index+1,first.names,crop,budget).bitmap?:error("Página indisponível.")
+            two=second
+            val left=if(rtl)second else one
+            val right=if(rtl)one else second
+            val rawWidth=left.width+right.width
+            val rawHeight=max(left.height,right.height)
+            val scale=minOf(1.0,sqrt(pagePixels.toDouble()/(rawWidth.toDouble()*rawHeight)),2200.0/max(rawWidth,rawHeight))
+            val lw=max(1,(left.width*scale).toInt());val rw=max(1,(right.width*scale).toInt())
+            val lh=max(1,(left.height*scale).toInt());val rh=max(1,(right.height*scale).toInt())
+            val height=max(lh,rh)
+            val output=Bitmap.createBitmap(lw+rw,height,Bitmap.Config.ARGB_8888)
+            combined=output
+            output.eraseColor(Color.WHITE)
+            val canvas=android.graphics.Canvas(output)
+            val paint=android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(left,null,android.graphics.Rect(0,(height-lh)/2,lw,(height-lh)/2+lh),paint)
+            canvas.drawBitmap(right,null,android.graphics.Rect(lw,(height-rh)/2,lw+rw,(height-rh)/2+rh),paint)
+            return first.copy(bitmap=output)
+        }catch(e:Exception){combined?.recycle();throw e}
+        catch(e:OutOfMemoryError){combined?.recycle();throw e}
+        finally{one.recycle();two?.recycle()}
+    }
+
+    private fun comic(source:File,index:Long,known:List<String>?,crop:Boolean,budget:Long=pagePixels):Rendered{
+        if(source.extension.lowercase() !in setOf("cbr","cb7","cbt"))return trimComicPage(zipComic(source,index,known,budget),crop)
         val names=known?:PandoraArchiveFormats.allItems(source)
             .filter{!it.folder && PandoraDocumentFormats.comicPage(it.path)}
             .map{it.path}.sortedWith(PandoraDocumentFormats.pageOrder)
@@ -514,12 +552,12 @@ class PandoraDocumentActivity:ComponentActivity(){
             BitmapFactory.decodeFile(temp.path,bounds)
             require(bounds.outWidth>0&&bounds.outHeight>0){"Imagem inválida."}
             var sample=1
-            while(bounds.outWidth.toLong()*bounds.outHeight/(sample.toLong()*sample)>pagePixels||max(bounds.outWidth,bounds.outHeight)/sample>2200)sample*=2
+            while(bounds.outWidth.toLong()*bounds.outHeight/(sample.toLong()*sample)>budget||max(bounds.outWidth,bounds.outHeight)/sample>2200)sample*=2
             val image=BitmapFactory.decodeFile(temp.path, BitmapFactory.Options().apply{inSampleSize=sample})?:error("Imagem incompatível.")
             return trimComicPage(Rendered(names.size.toLong(),bitmap=image,names=names),crop)
         }finally{temp.delete()}
     }
-    private fun zipComic(source:File,index:Long,known:List<String>?):Rendered=ZipFile(source).use{zip->
+    private fun zipComic(source:File,index:Long,known:List<String>?,budget:Long):Rendered=ZipFile(source,PandoraArchiveEncoding.charset(source)).use{zip->
         val names=known?:run{
             val list=mutableListOf<String>();val entries=zip.entries();var examined=0
             while(entries.hasMoreElements()){
@@ -549,7 +587,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         stream().use{BitmapFactory.decodeStream(it,null,bounds)}
         require(bounds.outWidth>0&&bounds.outHeight>0){"Imagem inválida."}
         var sample=1
-        while(bounds.outWidth.toLong()*bounds.outHeight/(sample.toLong()*sample)>pagePixels||max(bounds.outWidth,bounds.outHeight)/sample>2200)sample*=2
+        while(bounds.outWidth.toLong()*bounds.outHeight/(sample.toLong()*sample)>budget||max(bounds.outWidth,bounds.outHeight)/sample>2200)sample*=2
         val b=stream().use{BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply{inSampleSize=sample})}?:error("Página incompatível.")
         Rendered(names.size.toLong(),bitmap=b,names=names)
     }
@@ -591,7 +629,8 @@ class PandoraDocumentActivity:ComponentActivity(){
     private fun dragPage(distance:Float){
         val extent=(if(verticalPages)stage.height else stage.width).toFloat().coerceAtLeast(1f)
         val direction=if(distance<0)1 else -1
-        val delta=if(rightToLeft) -direction else direction
+        val logical=if(rightToLeft) -direction else direction
+        val delta=(PandoraComicSpread.step(displayedPage,logical,spreadMode)-displayedPage).toInt()
         val available=displayedPage+delta in 0 until pages
         val offset=if(available)distance.coerceIn(-extent,extent)else distance*.18f
         pageDragging=true;pageDelta=delta
@@ -603,7 +642,8 @@ class PandoraDocumentActivity:ComponentActivity(){
     private fun settlePage(commit:Boolean){
         val target=displayedPage+pageDelta
         val extent=(if(verticalPages)stage.height else stage.width).toFloat()
-        val delta=if(rightToLeft) -pageDelta else pageDelta
+        val sign=if(pageDelta<0)-1 else 1
+        val delta=if(rightToLeft) -sign else sign
         val ready=commit&&adjacent.containsKey(target)
         pageDragging=false;pageSettling=true
         animatePage(neighborPage,if(ready)0f else delta*extent).setDuration(135).start()
@@ -661,21 +701,36 @@ class PandoraDocumentActivity:ComponentActivity(){
             }else{page=saved[which-1];load()}
         }.show()
     }
+    private fun toggleComicSpread(){
+        if(pageLoading||displayedPage<0||pageSettling){toast("Aguarde a página.");return}
+        dualComicPages=!dualComicPages
+        getSharedPreferences("pandora.reading",MODE_PRIVATE).edit().putBoolean("dual_comic_pages",dualComicPages).apply()
+        reloadComicLayout()
+    }
+    private fun reloadComicLayout(){
+        resetPageMotion()
+        adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear()
+        page=PandoraComicSpread.anchor(displayedPage,spreadMode)
+        // Do not reinsert the previous bitmap into the cache under a changed layout.
+        pageImage.setImageDrawable(null);bitmap?.recycle();bitmap=null
+        load()
+    }
+
     private fun toggleComicMargins(){
         if(pageLoading||displayedPage<0||pageSettling){toast("Aguarde a página.");return}
         cropComicMargins=!cropComicMargins
         getSharedPreferences("pandora.reading",MODE_PRIVATE).edit().putBoolean("crop_comic_margins",cropComicMargins).apply()
-        resetPageMotion()
-        adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear()
-        page=displayedPage
-        load()
+        reloadComicLayout()
     }
 
     private fun pageDirection(){
         AlertDialog.Builder(this).setTitle("Direção das páginas")
             .setSingleChoiceItems(arrayOf("Ocidental • esquerda para direita","Vertical","Mangá • direita para esquerda"),if(verticalPages)1 else if(rightToLeft)2 else 0){dialog,which->
+                if(pageLoading||pageSettling){toast("Aguarde a página.");dialog.dismiss();return@setSingleChoiceItems}
+                val oldRtl=rightToLeft
                 resetPageMotion();verticalPages=which==1;rightToLeft=which==2
                 getSharedPreferences("pandora.reading",MODE_PRIVATE).edit().putBoolean("vertical_"+session.kind,verticalPages).putBoolean("rtl_"+session.kind,rightToLeft).apply()
+                if(spreadMode&&oldRtl!=rightToLeft&&displayedPage>=0)reloadComicLayout()
                 dialog.dismiss()
             }.setNegativeButton("Cancelar",null).show()
     }
@@ -1123,8 +1178,11 @@ class PandoraDocumentActivity:ComponentActivity(){
         if(visualPages||bookKind||session.kind=="text")actions["Marcadores"]={bookmarks()}
         if(visualPages){
             actions["Direção das páginas"]={pageDirection()}
-            if(session.kind=="cbz")actions[if(cropComicMargins)"Mostrar margens originais"else "Recortar margens brancas"]={toggleComicMargins()}
-            actions[if(session.kind=="cbz"&&cropComicMargins)"Guardar imagem exibida"else "Guardar imagem"]={savePageImage()}
+            if(session.kind=="cbz"){
+                actions[if(spreadMode)"Página única"else "Páginas duplas"]={toggleComicSpread()}
+                actions[if(cropComicMargins)"Mostrar margens originais"else "Recortar margens brancas"]={toggleComicMargins()}
+            }
+            actions[if(session.kind=="cbz"&&(cropComicMargins||spreadMode))"Guardar imagem exibida"else "Guardar imagem"]={savePageImage()}
             actions["Restaurar zoom"]={resetZoom()}
         }
         if(session.kind=="pdf"){
