@@ -37,4 +37,16 @@ class PandoraDocumentFormatsTest {
         assertEquals("cbz",PandoraDocumentFormats.kind("a.CB7"))
         assertEquals("cbz",PandoraDocumentFormats.kind("a.CBT"))
     }
+
+    @Test fun utf16SurrogatePairsCrossPageBoundaries(){
+        for(little in listOf(true,false)){
+            val f=temp.newFile()
+            val prefix="a".repeat(PandoraDocumentFormats.TEXT_BYTES/2-2)
+            val charset=if(little)Charsets.UTF_16LE else Charsets.UTF_16BE
+            val bom=if(little)byteArrayOf(0xFF.toByte(),0xFE.toByte()) else byteArrayOf(0xFE.toByte(),0xFF.toByte())
+            f.writeBytes(bom+(prefix+"😀"+"fim").toByteArray(charset))
+            assertEquals(prefix+"😀",PandoraDocumentFormats.textPage(f,0))
+            assertEquals("fim",PandoraDocumentFormats.textPage(f,1))
+        }
+    }
 }

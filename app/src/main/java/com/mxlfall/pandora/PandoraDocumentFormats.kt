@@ -46,10 +46,23 @@ internal object PandoraDocumentFormats {
         val bom=read(file,0,3)
         if(bom.size>=2&&((bom[0].toInt() and 255)==255&&(bom[1].toInt() and 255)==254||
                 (bom[0].toInt() and 255)==254&&(bom[1].toInt() and 255)==255)){
-            val charset=if((bom[0].toInt() and 255)==255)Charsets.UTF_16LE else Charsets.UTF_16BE
-            val bytes=read(file,offset,TEXT_BYTES)
-            val start=if(page==0L)minOf(2,bytes.size)else 0
-            return String(bytes,start,bytes.size-start,charset)
+            val littleEndian=(bom[0].toInt() and 255)==255
+            val charset=if(littleEndian)Charsets.UTF_16LE else Charsets.UTF_16BE
+            val bytes=read(file,offset,TEXT_BYTES+2)
+            fun unit(data:ByteArray,at:Int):Int {
+                val a=data[at].toInt() and 255
+                val b=data[at+1].toInt() and 255
+                return if(littleEndian)a or (b shl 8) else (a shl 8) or b
+            }
+            var start=if(page==0L)minOf(2,bytes.size)else 0
+            var end=minOf(TEXT_BYTES,bytes.size)
+            // Keep a surrogate pair together when it crosses the fixed byte boundary.
+            if(page>0&&bytes.size>=2&&unit(bytes,0) in 0xDC00..0xDFFF){
+                val previous=read(file,offset-2,2)
+                if(previous.size==2&&unit(previous,0) in 0xD800..0xDBFF)start=2
+            }
+            if(end>=2&&end+2<=bytes.size&&unit(bytes,end-2) in 0xD800..0xDBFF&&unit(bytes,end) in 0xDC00..0xDFFF)end+=2
+            return String(bytes,start,(end-start).coerceAtLeast(0),charset)
         }
         val bytes=read(file,offset,TEXT_BYTES+3)
         fun continuation(v:Byte)=(v.toInt() and 0xc0)==0x80
