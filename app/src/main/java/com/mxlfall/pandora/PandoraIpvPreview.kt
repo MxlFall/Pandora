@@ -8,8 +8,94 @@ import java.util.zip.CRC32
 internal object PandoraIpvPreview {
     private const val LIMIT=48*1024*1024
     private val signature=byteArrayOf(0x89.toByte(),80,78,71,13,10,26,10)
+    private const val MAX_RECORDS=2_000_000
+    private const val MAX_PNG_BYTES=96*1024*1024
+    private const val HEADER=0x01000100
+    private const val IMAGE=0x01000500
+    private const val END=0x01000600
+    data class Preview(val offset:Long,val size:Int,val width:Int,val height:Int)
+    /** Recognize the saved composite candidate from the observed record format,
+     * never mistake arbitrary PNG data in drawing history or layer records for it.
+     * All records must be framed correctly; no assumption about editable layers. */
+    fun savedPreview(file:File):Preview?=java.io.RandomAccessFile(file,"r").use{r->
+        if(r.length()<12||r.readInt()!=HEADER)return@use null
+        var at=0L;var count=0;var candidate:Pair<Long,Int>?=null;var lastType=0
+        while(at<r.length()){
+            if(Thread.currentThread().isInterrupted)throw java.io.InterruptedIOException()
+            require(++count<=MAX_RECORDS&&r.length()-at>=12){"Estrutura IPV inválida."}
+            r.seek(at)
+            val type=r.readInt();val n=r.readInt()
+            require(type ushr 24 in 1..3&&type and 255==0&&n>=0&&n.toLong()<=r.length()-at-12&&n<=Int.MAX_VALUE-8){"Registro IPV inválido."}
+            val payload=at+8;val end=payload+n
+            if(type==IMAGE&&n>=22){
+                r.seek(payload+8)
+                val id=r.readInt();val flag=r.readInt();val encoding=r.readUnsignedShort();val size=r.readInt()
+                if(id==-1&&flag==0&&encoding==0){
+                    require(size in 33..MAX_PNG_BYTES&&size.toLong()==n.toLong()-22){"Imagem IPV inválida ou grande demais."}
+                    candidate=(payload+22) to size
+                }
+            }
+            r.seek(end);require(r.readInt()==-(n+8)){"Registro IPV truncado."}
+            at=end+4;lastType=type
+        }
+        require(lastType==END){"Projeto IPV incompleto."}
+        val (offset,size)=candidate?:return@use null
+        validatePng(r,offset,size)
+    }
+    private fun validatePng(r:java.io.RandomAccessFile,offset:Long,size:Int):Preview{
+        val end=offset+size
+        r.seek(offset);require(ByteArray(8).also{r.readFully(it)}.contentEquals(signature)){"PNG IPV inválido."}
+        var width=0;var height=0;var idat=false;var chunks=0
+        val block=ByteArray(32768)
+        while(r.filePointer<=end-12){
+            if(Thread.currentThread().isInterrupted)throw java.io.InterruptedIOException()
+            val n=r.readInt();val tag=ByteArray(4).also{r.readFully(it)}
+            val type=String(tag,Charsets.US_ASCII)
+            require(n>=0&&n.toLong()<=end-r.filePointer-4&&++chunks<=500_000){"Chunk PNG inválido."}
+            val crc=CRC32().apply{update(tag)}
+            if(chunks==1){
+                require(type=="IHDR"&&n==13)
+                r.readFully(block,0,13);crc.update(block,0,13)
+                val header=ByteBuffer.wrap(block);width=header.int;height=header.int
+                require(width in 1..32768&&height in 1..32768&&width.toLong()*height<=300_000_000L){"Dimensões PNG inválidas."}
+            }else{
+                require(type!="IHDR")
+                var remaining=n
+                while(remaining>0){
+                    val len=minOf(remaining,block.size);r.readFully(block,0,len);crc.update(block,0,len);remaining-=len
+                }
+            }
+            require(crc.value==(r.readInt().toLong() and 0xffffffffL)){"CRC PNG inválido."}
+            if(type=="IDAT")idat=true
+            if(type=="IEND"){
+                require(n==0&&idat&&r.filePointer==end)
+                return Preview(offset,size,width,height)
+            }
+        }
+        error("PNG IPV incompleto.")
+    }
+    fun copySavedPreview(file:File,output:java.io.OutputStream):Preview{
+        val length=file.length();val modified=file.lastModified()
+        val preview=savedPreview(file)?:error("Prévia final IPV não reconhecida; exportação integral indisponível.")
+        java.io.RandomAccessFile(file,"r").use{r->
+            r.seek(preview.offset);val block=ByteArray(65536);var remaining=preview.size
+            while(remaining>0){
+                if(Thread.currentThread().isInterrupted)throw java.io.InterruptedIOException()
+                val n=minOf(remaining,block.size);r.readFully(block,0,n);output.write(block,0,n);remaining-=n
+            }
+        }
+        require(file.length()==length&&file.lastModified()==modified){"Projeto IPV alterado durante a leitura."}
+        return preview
+    }
     fun read(file:File):ByteArray{
-        require(file.extension.equals("ipv",true)&&file.length() in 8L..LIMIT.toLong()){"Arquivo IPV indisponível ou grande demais."}
+        require(file.extension.equals("ipv",true)&&file.length()>=8){"Arquivo IPV indisponível."}
+        val structured=java.io.RandomAccessFile(file,"r").use{it.readInt()==HEADER}
+        if(structured){
+            val out=java.io.ByteArrayOutputStream()
+            copySavedPreview(file,out)
+            return out.toByteArray()
+        }
+        require(file.length()<=LIMIT){"Formato IPV não reconhecido ou grande demais."}
         return embeddedPng(file.readBytes())?:error("Este IPV não contém uma prévia PNG reconhecida. Abra com ibisPaint para visualizar o projeto.")
     }
     fun embeddedPng(bytes:ByteArray):ByteArray?{
