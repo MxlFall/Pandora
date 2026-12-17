@@ -168,3 +168,5 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
 - A paridade visual e funcional continua parcial. Conferir eventuais referências adicionais e substituir a marca vetorial adaptada quando os PNGs originais estiverem disponíveis. A publicação estável continua fora desta entrega.
 
 - CI verde no run 50138780583 (editor de imagens, a61d35ac). Escopo adicional solicitado registrado na ordem 0.40: ícones XAPK, exploração APK/XAPK, abertura externa Android, reprodução manual por padrão e nuvens nativas multicontas. Implementação e testes ainda pendentes; sem APK.
+
+- Solicitação adicional registrada na ordem 0.40: visualizador de camadas PSD/PSB/IPV somente leitura, alternância de visibilidade e exportação PNG da composição escolhida, sem modificar original. Vistoria confirma leitores atuais achatados, sem parser de camadas; implementação e amostras reais pendentes. Nenhum APK.
