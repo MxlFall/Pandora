@@ -855,7 +855,7 @@
       toast('Este módulo ainda não tem acesso nativo a esses arquivos.');
       return;
     }
-    if(/\.(xapk|apks)$/i.test(name)){packageInstallDialog(name,filePath(path,name));return}
+    if(isPackageContainer(name)){packageOpenDialog(name,filePath(path,name));return}
     if(/\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz)$/i.test(name)) { nativeArchiveList(path,name);return; }
     const mediaType=PandoraFormats.identify(name,type).type;
     if(mediaType==='image'||mediaType==='video'){nativeFolderMedia(name,path,mediaType);return}
@@ -1514,7 +1514,7 @@
     if(action==='zip:verify'){hideMenu();perform('archiveVerify',{path:[...t.archive.path]},r=>{if(current()===t)modal('Integridade do ZIP','<p>'+esc(r.message||'Não foi possível verificar.')+'</p>'+(r.ok?'<p>'+esc(compactBytes(r.bytes||0))+' verificados · '+Number(r.entries||0)+' entradas</p>':'')+'<button class="action" data-modal-action="close">OK</button>');else toast(r.message||'Verificação concluída.')});return}
     if(action==='zip:mkdir'){zipEditDialog(t,'mkdir');return}
     if(action==='zip:paste'){hideMenu();startPaste(t);return}
-    if(action==='zip:install'){const files=zipSelected(t);hideMenu();if(files.length===1)zipPreview(t,files[0]);return}
+    if(action==='zip:install'){const files=zipSelected(t);hideMenu();if(files.length===1&&/\.apk$/i.test(files[0].name))installArchiveApk(t,files[0]);return}
     if(action==='zip:refresh'){hideMenu();archiveLoad(t,t.archive.folder,true);return}
     if(action==='zip:close'){hideMenu();closeTab(t.id);return}
     if(action==='visual'||action==='main')return zipCommandBase(action);
@@ -1558,12 +1558,28 @@
       });
     },{once:true});
   }
+  function openNestedArchive(tab,entry){
+    const z=tab.archive;
+    perform('archiveNested',{path:z.path,entry:entry.path,revision:z.revision||''},r=>{if(r.ok&&Array.isArray(r.path))openZipTab(r.path,entry.name);else toast(r.message||'Não foi possível abrir o conteúdo interno.')});
+  }
+  function installArchiveApk(tab,entry){
+    const z=tab.archive;
+    if(z.locked){unlockArchive(tab);return}
+    modal('Instalar aplicativo','<p>'+esc(entry.name)+'</p><p class="note">O Android verificará o APK e solicitará confirmação. APKs complementares podem exigir o pacote completo.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-zip-install-confirm>Continuar</button></div>');
+    $('modalBody').querySelector('[data-zip-install-confirm]').addEventListener('click',()=>{
+      closeModal();perform('archiveOpen',{path:z.path,entry:entry.path,revision:z.revision||'',install:true},r=>{if(!r.ok)toast(r.message)});
+    },{once:true});
+  }
   function zipPreview(tab,entry){
     const z=tab.archive;
     if(z.locked){unlockArchive(tab);return}
-    if(/\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz)$/i.test(entry.name)){
-      perform('archiveNested',{path:z.path,entry:entry.path,revision:z.revision||''},r=>{if(r.ok&&Array.isArray(r.path))openZipTab(r.path,entry.name);else toast(r.message||'Não foi possível abrir ZIP interno.')});return;
+    if(isPackageContainer(entry.name)){
+      if(/\.apk$/i.test(entry.name)){
+        packageActionDialog(entry.name,()=>openNestedArchive(tab,entry),()=>installArchiveApk(tab,entry));
+      }else openNestedArchive(tab,entry);
+      return;
     }
+    if(/\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz)$/i.test(entry.name)){openNestedArchive(tab,entry);return}
     if(['image','video'].includes(entry.type)){
       const queue=archiveItems(tab,searchQuery(tab)).filter(f=>['image','video'].includes(f.type));
       let index=queue.findIndex(f=>f.path===entry.path);
@@ -1571,13 +1587,6 @@
       const start=Math.max(0,index-10000);
       const items=queue.slice(start,start+20000).map(f=>['@archive',JSON.stringify(z.path),f.path,z.revision||'',f.name]);
       perform('mediaViewer',{items,index:index-start},r=>{if(!r.ok)toast(r.message||'Não foi possível abrir mídia.')});
-      return;
-    }
-    if(entry.name.toLowerCase().endsWith('.apk')){
-      modal('Instalar aplicativo','<p>'+esc(entry.name)+'</p><p class="note">O Android verificará o APK e solicitará confirmação. Instale apenas arquivos de origem confiável.</p><button class="action" data-zip-install-confirm>Continuar</button>');
-      $('modalBody').querySelector('[data-zip-install-confirm]').addEventListener('click',()=>{
-        closeModal();perform('archiveOpen',{path:z.path,entry:entry.path,revision:z.revision||''},r=>{if(!r.ok)toast(r.message)});
-      },{once:true});
       return;
     }
     perform('archiveOpen',{path:z.path,entry:entry.path,revision:z.revision||''},r=>{if(!r.ok)toast(r.message||'Não foi possível abrir arquivo.')});
@@ -2811,6 +2820,18 @@
   },true);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)runTrashRetention()});
   setTimeout(runTrashRetention,1200);
+  function isPackageContainer(name){return /\.(apk|xapk|apks)$/i.test(name)}
+  function packageActionDialog(name,explore,install){
+    modal('Abrir pacote','<p>'+esc(name)+'</p><div class="archive-option-list"><button class="action" data-package-explore>'+iconLabel('folder','Explorar conteúdo')+'</button><button class="action secondary" data-package-choose-install>'+iconLabel('app','Instalar')+'</button><button class="action secondary" data-modal-action="close">Cancelar</button></div>');
+    $('modalBody').querySelector('[data-package-explore]').onclick=()=>{closeModal();explore()};
+    $('modalBody').querySelector('[data-package-choose-install]').onclick=()=>{closeModal();install()};
+  }
+  function packageOpenDialog(name,path){
+    packageActionDialog(name,()=>openZipTab(path,name),()=>{
+      if(/\.apk$/i.test(name))perform('open',{path},r=>{if(!r.ok)toast(r.message)});
+      else packageInstallDialog(name,path);
+    });
+  }
   function packageInstallDialog(name,path){
     modal('Instalar pacote','<p>'+esc(name)+'</p><p class="note">O Android verificará os APKs e solicitará sua confirmação. Instale somente pacotes de origem confiável. Pacotes com OBB não são suportados nesta versão.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-package-install>Continuar</button></div>');
     $('modalBody').querySelector('[data-package-install]').onclick=()=>{

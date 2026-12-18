@@ -40,7 +40,7 @@ internal object PandoraArchiveFormats {
     fun special(file:File)=!file.extension.equals("zip",true)||encrypted(file)
     fun revision(file:File)=PandoraArchiveEncoding.revision(file)+if(encrypted(file))":"+unlocked(file) else ""
     private fun supported(file:File){
-        require(file.isFile&&file.canRead()&&file.extension.lowercase() in setOf("cb7","cbt","cbr","zip","rar","tar","gz","tgz","7z","bz2","tbz2","xz","txz")){"Compactado indisponível."}
+        require(file.isFile&&file.canRead()&&file.extension.lowercase() in setOf("cb7","cbt","cbr","zip","rar","tar","gz","tgz","7z","bz2","tbz2","xz","txz","apk","xapk","apks")){"Compactado indisponível."}
     }
     @Synchronized private fun password(file:File)=passwords[key(file)]?.chars?.copyOf()
     @Synchronized fun unlocked(file:File)=passwords.containsKey(key(file))
@@ -108,6 +108,30 @@ internal object PandoraArchiveFormats {
         }
         val lower=when(file.extension.lowercase()){ "cbr" -> "comic.rar"; "cb7" -> "comic.7z"; "cbt" -> "comic.tar"; else -> file.name.lowercase() }
         when{
+            file.extension.lowercase() in setOf("apk","xapk","apks")->{
+                // Android packages are read-only ZIP containers. CRC is
+                // checked without installing or interpreting executable data.
+                java.util.zip.ZipFile(file).use{zip->
+                    require(zip.size()<=MAX_ENTRIES){"Pacote contém itens demais."}
+                    for(h in zip.entries().asSequence()){
+                        if(stop())break
+                        check()
+                        val raw=if(h.isDirectory)h.name.removeSuffix("/")else h.name
+                        require(PandoraXapkPreview.safeName(raw)){"Caminho interno inválido no pacote."}
+                        val path=PandoraZipOperations.safeEntryParts(raw).joinToString("/")
+                        require(h.size in 0..MAX_ONE&&h.crc>=0&&h.compressedSize>=0){"Entrada de pacote inválida."}
+                        if(h.size>100_000_000L&&h.compressedSize>0)
+                            require(h.size/h.compressedSize<=1000){"Possível expansão excessiva do pacote."}
+                        emit(Entry(path,h.isDirectory,h.size)){out->
+                            val crc=java.util.zip.CRC32()
+                            java.util.zip.CheckedInputStream(zip.getInputStream(h),crc).use{
+                                copyStream(it,out,h.size,MAX_ONE,false)
+                            }
+                            require(crc.value==h.crc){"Falha na integridade da entrada do pacote."}
+                        }
+                    }
+                }
+            }
             lower.endsWith(".zip")->{
                 val secret=password(file)
                 try{

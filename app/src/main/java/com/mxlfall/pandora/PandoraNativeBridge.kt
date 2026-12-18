@@ -49,7 +49,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         file: File, modified: Long = file.lastModified(), size: Long = file.length()
     ): String {
         val key = UUID.nameUUIDFromBytes(
-            (file.absolutePath + ":" + modified + ":" + size)
+            (file.absolutePath + ":" + modified + ":" + size + if(file.extension.equals("xapk",true))":xapk-icon-v2" else "")
                 .toByteArray(Charsets.UTF_8)
         ).toString()
         mediaFiles[key] = file
@@ -1572,7 +1572,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val source=archiveFile(path)
                 checkArchiveRevision(source,request.optString("revision",""))
                 val entry=request.getString("entry")
-                require(entry.substringAfterLast('.').lowercase() in setOf("zip","rar","tar","gz","tgz","7z","bz2","tbz2","xz","txz")){"Selecione um compactado interno."}
+                require(entry.substringAfterLast('.').lowercase() in setOf("zip","rar","tar","gz","tgz","7z","bz2","tbz2","xz","txz","apk","xapk","apks")){"Selecione um compactado ou pacote interno."}
                 require(nestedZips.size<24){"Limite de ZIPs internos nesta sessão. Reinicie o aplicativo para liberar."}
                 val file=PandoraArchiveAccess.materialize(activity.cacheDir,source,entry)
                 // Verify the central directory before exposing the handle.
@@ -1587,6 +1587,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val entry=request.getString("entry")
                 val file=PandoraArchiveAccess.materialize(activity.cacheDir,source,entry)
                 if(file.extension.equals("apk",true)){
+                    require(request.optBoolean("install",false)){"Escolha Instalar explicitamente ou explore o pacote."}
                     val uri=FileProvider.getUriForFile(activity,activity.packageName+".files",file)
                     val intent=Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive")
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -1709,7 +1710,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val source=archiveFile(request.getJSONArray("path"))
                 val result=PandoraArchiveEditor.verify(source)
                 val tar=source.name.lowercase().let{it.endsWith(".tar")||it.endsWith(".tar.gz")||it.endsWith(".tgz")}
-                val message=if(tar)"Leitura e estrutura verificadas: "+result.files+" arquivo(s). TAR não possui CRC individual dos conteúdos." else "Integridade verificada: "+result.files+" arquivo(s), sem erros."
+                val message=if(tar)"Leitura e estrutura verificadas: "+result.files+" arquivo(s). TAR não possui CRC individual dos conteúdos." else if(source.extension.lowercase() in setOf("apk","xapk","apks"))"Conteúdo verificado por CRC: "+result.files+" arquivo(s). A assinatura do aplicativo não foi autenticada." else "Integridade verificada: "+result.files+" arquivo(s), sem erros."
                 JSONObject().put("ok",true).put("entries",result.entries).put("files",result.files).put("bytes",result.bytes)
                     .put("message",message).toString()
             }
