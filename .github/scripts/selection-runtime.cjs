@@ -220,8 +220,33 @@ async function albumFavorites(){
   assert.equal(adb('shell','cat','/sdcard/PandoraSelectionTest/folder-b/selection-note.txt'),'Pandora test folder-b');
   console.log('Albums and Favorites: path-keyed selection and removal of shortcuts only OK');
 }
+async function transferFolder(){
+  // These paths were created by this disposable test, never personal storage.
+  const base='/sdcard/PandoraSelectionTest';
+  const hash=path=>adb('shell','sha256sum',path).split(/\s+/)[0];
+  const original=base+'/folder-a/selection-note.txt';
+  const before=hash(original),png=hash(base+'/folder-a/album-cover.png');
+  adb('shell','mkdir',base+'/transfer-dest');
+  async function transfer(folder,destination,move){
+    const request={folder,destination,names:['folder-a'],move};
+    const start=performance.now();
+    const result=await evaluate("JSON.parse(PandoraAndroid.action('transfer',"+JSON.stringify(JSON.stringify(request))+"))");
+    assert.equal(result.ok,true,JSON.stringify(result));assert.equal(result.completed,1);
+    assert.equal(result.destinations['folder-a'],'folder-a');
+    console.log((move?'Folder move':'Folder copy')+' through native bridge (ms, emulator only):',Math.round(performance.now()-start));
+  }
+  await transfer(fixture,[...fixture,'folder-b'],false);
+  assert.equal(hash(original),before);assert.equal(hash(base+'/folder-b/folder-a/selection-note.txt'),before);
+  assert.equal(hash(base+'/folder-b/folder-a/album-cover.png'),png);
+  await transfer([...fixture,'folder-b'],[...fixture,'transfer-dest'],true);
+  adb('shell','test','!','-e',base+'/folder-b/folder-a');
+  assert.equal(hash(base+'/transfer-dest/folder-a/selection-note.txt'),before);
+  assert.equal(hash(base+'/transfer-dest/folder-a/album-cover.png'),png);
+  assert.equal(hash(original),before);
+  console.log('Transfer: nested copy and move preserved SHA-256 and removed only moved fixture OK');
+}
 (async()=>{
-  try{await connect();await explorer();await archive();await gallery();await library();await albumFavorites();
+  try{await connect();await explorer();await archive();await gallery();await library();await albumFavorites();await transferFolder();
     assert.deepEqual(exceptions,[],'Unhandled WebView exceptions');console.log('PASS: real Android WebView touch selection and file fixtures');
   }catch(e){
     console.error(e.stack||e);

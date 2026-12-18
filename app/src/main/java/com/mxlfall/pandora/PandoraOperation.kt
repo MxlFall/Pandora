@@ -57,12 +57,12 @@ internal class PandoraOperation(val id:String) {
         fun total(n:Int){current.get()?.total=n}
         fun target(source:File,dest:File):File? {
             val original=File(dest,source.name)
-            if(!original.exists())return original
+            if(!java.nio.file.Files.exists(original.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS))return original
             val operation=current.get()?:return null
             if(!operation.duplicate(source.name))return null
             for(i in 1..10000){
                 val candidate=File(dest,PandoraConflictNames.candidate(source.name,source.isDirectory,i))
-                if(!candidate.exists())return candidate
+                if(!java.nio.file.Files.exists(candidate.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS))return candidate
             }
             return null
         }

@@ -121,4 +121,87 @@ class LocalFileOperationsTest {
         assertEquals(0, result.completed)
         assertTrue(result.errors.isNotEmpty())
     }
+    @Test fun sameFilesystemFolderMoveKeepsOriginalFileIdentityAndContent(){
+        val origin=temp.newFolder("directOrigin")
+        val dest=temp.newFolder("directDest")
+        val folder=File(origin,"tree").apply{mkdir()}
+        val child=File(folder,"nested").apply{mkdir()}
+        val file=File(child,"data.bin").apply{writeBytes(ByteArray(131137){(it%251).toByte()})}
+        val expected=file.readBytes()
+        val fileKey=java.nio.file.Files.readAttributes(file.toPath(),java.nio.file.attribute.BasicFileAttributes::class.java).fileKey()
+        org.junit.Assume.assumeNotNull(fileKey)
+        org.junit.Assume.assumeTrue(java.nio.file.Files.getFileStore(folder.toPath())==java.nio.file.Files.getFileStore(dest.toPath()))
+        val report=LocalFileOperations.transfer(listOf(folder),dest,true)
+        val moved=File(dest,"tree/nested/data.bin")
+        assertEquals(1,report.completed)
+        assertTrue(report.errors.isEmpty())
+        assertFalse(folder.exists())
+        assertArrayEquals(expected,moved.readBytes())
+        assertEquals(fileKey,java.nio.file.Files.readAttributes(moved.toPath(),java.nio.file.attribute.BasicFileAttributes::class.java).fileKey())
+        assertEquals(mapOf("tree" to "tree"),report.destinations)
+    }
+
+    @Test fun folderMoveWithSymlinkIsRefusedWithoutMovingContents(){
+        val origin=temp.newFolder("linkOrigin")
+        val dest=temp.newFolder("linkDest")
+        val outside=temp.newFile("outside.txt").apply{writeText("outside")}
+        val folder=File(origin,"tree").apply{mkdir()}
+        val keep=File(folder,"keep.txt").apply{writeText("inside")}
+        val link=File(folder,"link.txt")
+        try{java.nio.file.Files.createSymbolicLink(link.toPath(),outside.toPath())}
+        catch(e:Exception){org.junit.Assume.assumeNoException(e)}
+        val report=LocalFileOperations.transfer(listOf(folder),dest,true)
+        assertEquals(0,report.completed)
+        assertTrue(report.errors.isNotEmpty())
+        assertEquals("inside",keep.readText())
+        assertEquals("outside",outside.readText())
+        assertTrue(java.nio.file.Files.isSymbolicLink(link.toPath()))
+        assertFalse(File(dest,"tree").exists())
+    }
+
+    @Test fun danglingDestinationSymlinkIsNotReplaced(){
+        val origin=temp.newFolder("danglingOrigin")
+        val dest=temp.newFolder("danglingDest")
+        val source=File(origin,"data.txt").apply{writeText("original")}
+        val link=File(dest,source.name)
+        try{java.nio.file.Files.createSymbolicLink(link.toPath(),File(dest,"missing.txt").toPath())}
+        catch(e:Exception){org.junit.Assume.assumeNoException(e)}
+        val report=LocalFileOperations.transfer(listOf(source),dest,true)
+        assertEquals(0,report.completed)
+        assertTrue(java.nio.file.Files.isSymbolicLink(link.toPath()))
+        assertEquals("original",source.readText())
+        assertFalse(File(dest,"missing.txt").exists())
+    }
+
+    @Test fun nestedCopyReusesWorkspaceWithoutChangingContents(){
+        val origin=temp.newFolder("bufferOrigin")
+        val dest=temp.newFolder("bufferDest")
+        val folder=File(origin,"tree").apply{mkdir()}
+        val files=listOf(ByteArray(0),ByteArray(1){7},ByteArray(65536){(it%241).toByte()},
+            ByteArray(65537){(it%237).toByte()},ByteArray(190000){(it%229).toByte()})
+        files.forEachIndexed{i,data->File(folder,"file-$i.bin").writeBytes(data)}
+        val report=LocalFileOperations.transfer(listOf(folder),dest,false)
+        assertEquals(1,report.completed)
+        assertTrue(report.errors.isEmpty())
+        files.forEachIndexed{i,data->
+            assertArrayEquals(data,File(dest,"tree/file-$i.bin").readBytes())
+            assertArrayEquals(data,File(folder,"file-$i.bin").readBytes())
+        }
+    }
+    @Test fun forcedVerifiedFallbackMovesNestedFolderWithoutLosingBytes(){
+        val origin=temp.newFolder("fallbackOrigin")
+        val dest=temp.newFolder("fallbackDest")
+        val folder=File(origin,"tree").apply{mkdir()}
+        val nested=File(folder,"nested").apply{mkdir()}
+        val data=ByteArray(140013){(it%239).toByte()}
+        File(nested,"file.bin").writeBytes(data)
+        File(folder,"empty").mkdir()
+        val report=LocalFileOperations.transfer(listOf(folder),dest,true,allowDirectMove=false)
+        assertEquals(1,report.completed)
+        assertTrue(report.errors.isEmpty())
+        assertFalse(folder.exists())
+        assertTrue(File(dest,"tree/empty").isDirectory)
+        assertArrayEquals(data,File(dest,"tree/nested/file.bin").readBytes())
+        assertEquals(mapOf("tree" to "tree"),report.destinations)
+    }
 }

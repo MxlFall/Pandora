@@ -22,10 +22,15 @@ internal data class PandoraFileModel(
 internal object PandoraFileExtensions {
     /** Prefer multipart suffixes such as .fb2.zip over their last component. */
     fun match(name: String, registered: Set<String>): String? {
-        val parts = name.lowercase(Locale.ROOT).split('.')
-        for (i in 1 until parts.size) {
-            val candidate = parts.subList(i, parts.size).joinToString(".")
+        if ('.' !in name) return null
+        val lower = name.lowercase(Locale.ROOT)
+        // Same longest-first suffix order without allocating a split list and
+        // rebuilding every multipart suffix.
+        var dot = lower.indexOf('.')
+        while (dot >= 0) {
+            val candidate = lower.substring(dot + 1)
             if (candidate in registered) return candidate
+            dot = lower.indexOf('.', dot + 1)
         }
         return null
     }

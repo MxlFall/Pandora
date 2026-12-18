@@ -1,23 +1,32 @@
 package com.mxlfall.pandora
 
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.security.MessageDigest
 import java.util.UUID
 
 /**
  * Motor local de cópia e movimentação. Nunca substitui um item existente.
  * Copia para temporário, verifica SHA-256 e renomeia no destino antes de remover
- * a origem. Pastas também podem ser movidas após verificação da cópia.
+ * a origem. No mesmo sistema de arquivos, a movimentação pode preservar a
+ * própria entrada (sem copiar bytes); entre volumes a cópia continua verificada.
  */
 internal object LocalFileOperations {
+    // One lazy buffer per operation, reused for each file and each hash pass.
+    // Concurrent transfers own independent buffers.
+    private class CopyWorkspace { val buffer by lazy { ByteArray(65536) } }
+    private fun entryExists(file:File)=Files.exists(file.toPath(),LinkOption.NOFOLLOW_LINKS)
+
     internal data class Report(val completed: Int, val errors: List<String>,val retryNames:List<String> = emptyList(),val destinations:Map<String,String> = emptyMap()) {
         fun summary(): String =
             completed.toString() + " concluído(s)." +
                 if (errors.isEmpty()) "" else " Erros: " + errors.take(3).joinToString("; ")
     }
 
-    fun transfer(sources: List<File>, destination: File, move: Boolean): Report {
+    fun transfer(sources: List<File>, destination: File, move: Boolean, allowDirectMove:Boolean=true): Report {
         require(destination.isDirectory && destination.canWrite()) { "Pasta de destino sem acesso." }
+        val workspace=CopyWorkspace()
         var complete = 0
         val errors = mutableListOf<String>()
         val destinations=mutableMapOf<String,String>()
@@ -39,11 +48,16 @@ internal object LocalFileOperations {
                     ?: error("Nome já existente no destino; item ignorado.")
                 require(source.canonicalPath!=target.canonicalPath){"Origem e destino coincidem."}
                 PandoraOperation.check()
-                PandoraFileTasks.locks.withPaths(listOf(target.canonicalPath)){
-                    require(!target.exists()){"O destino passou a existir."}
-                    val movedDirectly = move && source.isFile && tryLocalMove(source, target)
-                    val original=if(move&&!movedDirectly)PandoraSourceStamp.capture(source)else null
-                    if (!movedDirectly) copyRoot(source,target)
+                val writePaths=if(move)listOf(sourcePath,target.canonicalPath)else listOf(target.canonicalPath)
+                val readPaths=if(move)emptyList()else listOf(sourcePath)
+                PandoraFileTasks.locks.withAccess(readPaths,writePaths){
+                    require(!entryExists(target)){"O destino passou a existir."}
+                    // Validate folder structure even on the rename-only path.
+                    // Preserve the snapshot for the verified-copy fallback.
+                    val folderStamp=if(move&&source.isDirectory)PandoraSourceStamp.capture(source)else null
+                    val movedDirectly = move && allowDirectMove && (source.isFile||folderStamp!=null) && tryLocalMove(source, target)
+                    val original=if(move&&!movedDirectly)folderStamp?:PandoraSourceStamp.capture(source)else null
+                    if (!movedDirectly) copyRoot(source,target,workspace)
                     // Do not offer a retry of a source whose verified destination already exists.
                     retry.remove(source.name)
                     if (move && !movedDirectly) {
@@ -60,8 +74,9 @@ internal object LocalFileOperations {
         return Report(complete, errors,retry.toList(),destinations)
     }
 
-    /** Fast path only for regular files on the same filesystem. Folder copies
-     * retain recursive validation and SAF transfers retain their own engine. */
+    /** Same-filesystem, no-replace move. A folder has already passed the
+     * bounded, no-symlink source validation. Cross-volume/SAF copies continue
+     * to compare SHA-256 and remove only verified origins. */
     private fun tryLocalMove(source: File, target: File): Boolean {
         val sameStore = runCatching {
             java.nio.file.Files.getFileStore(source.toPath()) ==
@@ -69,54 +84,59 @@ internal object LocalFileOperations {
         }.getOrDefault(false)
         if (!sameStore) return false
         PandoraOperation.check()
+        require(!entryExists(target)){"O destino passou a existir."}
+        require(!Files.isSymbolicLink(source.toPath())&&(source.isFile||source.isDirectory)){"Origem mudou ou contém link simbólico."}
+        PandoraOperation.current.get()?.phase="Movendo no armazenamento"
         return try {
-            java.nio.file.Files.move(source.toPath(), target.toPath())
+            Files.move(source.toPath(), target.toPath())
             true
         } catch (e: java.io.IOException) {
-            if (!source.exists() || target.exists()) throw e
+            if (!entryExists(source) || entryExists(target)) throw e
             false
         }
     }
 
-    private fun copyRoot(source:File,target:File){
-        if(!source.isDirectory){copyChecked(source,target,0);return}
+    private fun copyRoot(source:File,target:File,workspace:CopyWorkspace){
+        if(!source.isDirectory){copyChecked(source,target,0,workspace);return}
         // A folder is published only after every child has been verified.
         val pending=File(target.parentFile,".pandora-folder-"+UUID.randomUUID())
         try{
-            copyChecked(source,pending,0)
+            copyChecked(source,pending,0,workspace)
             PandoraOperation.check()
-            require(!target.exists()){"O destino passou a existir."}
+            require(!entryExists(target)){"O destino passou a existir."}
             java.nio.file.Files.move(pending.toPath(),target.toPath())
         }finally{if(pending.exists())runCatching{PandoraTrashPaths.remove(pending)}}
     }
 
-    private fun copyChecked(source: File, target: File, depth: Int) {
+    private fun copyChecked(source: File, target: File, depth: Int, workspace:CopyWorkspace) {
         PandoraOperation.check()
         require(!java.nio.file.Files.isSymbolicLink(source.toPath())){"Links simbólicos não são permitidos."}
         require(depth < 48) { "Profundidade máxima excedida." }
-        require(!target.exists()) { "O destino já existe." }
+        require(!entryExists(target)) { "O destino já existe." }
         if (source.isDirectory) {
             require(target.mkdir()) { "Não foi possível criar a pasta de destino." }
             try {
                 val children = source.listFiles() ?: error("Não foi possível ler uma subpasta.")
-                for (child in children) copyChecked(child, File(target, child.name), depth + 1)
+                for (child in children) copyChecked(child, File(target, child.name), depth + 1,workspace)
             } catch (e: Exception) {
                 // Esta pasta acabou de ser criada pela operação: pode ser limpa em caso de falha.
                 try{PandoraTrashPaths.remove(target)}catch(cleanup:Exception){throw java.io.IOException("Cópia temporária parcial na pasta "+target.name+".",e)}
                 throw e
             }
         } else {
-            PandoraStorageErrors.requireSpace(target.parentFile?:error("Destino inválido."),source.length())
+            val original=PandoraDirectoryInfo.read(source)
+            require(original.regularFile){"Origem não é um arquivo regular."}
+            val expectedLength=original.size
+            val expectedModified=original.modified
+            PandoraStorageErrors.requireSpace(target.parentFile?:error("Destino inválido."),expectedLength)
             val temp = File(target.parentFile, ".pandora-" + UUID.randomUUID() + ".tmp")
             try {
-                PandoraOperation.item(source.name,source.length())
+                PandoraOperation.item(source.name,expectedLength)
                 val sourceHash = MessageDigest.getInstance("SHA-256")
-                val expectedLength=source.length();val expectedModified=source.lastModified()
                 var copied = 0L
-                val buffer = ByteArray(65536)
-                source.inputStream().buffered().use { input ->
-                    temp.outputStream().use { raw ->
-                        val output=raw.buffered()
+                val buffer = workspace.buffer
+                source.inputStream().use { input ->
+                    temp.outputStream().use { output ->
                         while (true) {
                             PandoraOperation.check()
                             val n = input.read(buffer)
@@ -127,13 +147,13 @@ internal object LocalFileOperations {
                             copied += n
                             PandoraOperation.advance(n)
                         }
-                        output.flush();raw.fd.sync()
+                        output.flush();output.fd.sync()
                     }
                 }
                 PandoraOperation.current.get()?.phase="Verificando integridade"
                 val destinationHash = MessageDigest.getInstance("SHA-256")
                 var verified = 0L
-                temp.inputStream().buffered().use { input ->
+                temp.inputStream().use { input ->
                     while (true) {
                         PandoraOperation.check()
                         val n = input.read(buffer)
@@ -143,11 +163,12 @@ internal object LocalFileOperations {
                         verified += n
                     }
                 }
-                check(copied == expectedLength && source.length()==expectedLength && source.lastModified()==expectedModified && copied == verified && sourceHash.digest().contentEquals(destinationHash.digest())) {
+                val current=PandoraDirectoryInfo.read(source)
+                check(current.regularFile && !Files.isSymbolicLink(source.toPath()) && copied == expectedLength && current.size==expectedLength && current.modified==expectedModified && copied == verified && sourceHash.digest().contentEquals(destinationHash.digest())) {
                     "A verificação de integridade falhou."
                 }
                 PandoraOperation.check()
-                check(!target.exists()) { "O destino passou a existir durante a operação." }
+                check(!entryExists(target)) { "O destino passou a existir durante a operação." }
                 java.nio.file.Files.move(temp.toPath(),target.toPath())
             } finally {
                 // Não apaga target; apaga somente arquivo temporário conhecido.
