@@ -1,6 +1,5 @@
-/* Real CDP touch input in the debug Android WebView. Runtime.evaluate is used
- * only to navigate to test fixtures, scroll, inspect state, or enter text.
- * All selection, range menu, rename confirmation and back clicks use touch. */
+/* Android input commands inject actual MotionEvents into the WebView. CDP only
+ * navigates to fixtures, inspects state, scrolls to test targets and enters text. */
 'use strict';
 const assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
@@ -9,7 +8,7 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const fixture=['Armazenamento interno','PandoraSelectionTest'];
 const photo=n=>'photo-'+String(n).padStart(3,'0')+'.png';
 const adb=(...args)=>execFileSync('adb',args,{encoding:'utf8',timeout:15000}).trim();
-let ws,serial=0;
+let ws,serial=0,nativeFrame;
 const pending=new Map(),exceptions=[];
 function send(method,params={}){
   if(!ws||ws.readyState!==WebSocket.OPEN)throw Error('WebView debug socket is closed');
@@ -42,20 +41,33 @@ const selected=(key)=>evaluate("selectionMode&&current().selected.has("+JSON.str
 async function elementPoint(expr,scroll=true){
   await waitFor('Element missing: '+expr,()=>evaluate("Boolean("+expr+")"));
   if(scroll){await evaluate("("+expr+").scrollIntoView({block:'center',inline:'nearest'})");await delay(120);}
-  const point=await evaluate("(()=>{const e="+expr+";if(!e||e.disabled)return null;const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;const hit=document.elementFromPoint(x,y);return (r.width>0&&r.height>0&&(hit===e||e.contains(hit)))?{x,y}:null})()");
-  assert.ok(point,'Element is not tappable: '+expr);
-  return point;
+  return waitFor('Element is not tappable: '+expr,()=>evaluate("(()=>{const e="+expr+";if(!e||e.disabled)return null;const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;const hit=document.elementFromPoint(x,y);return (r.width>0&&r.height>0&&(hit===e||e.contains(hit)))?{x,y}:null})()"),5);
 }
-const touch=(type,point)=>send('Input.dispatchTouchEvent',{type,touchPoints:point?[{x:point.x,y:point.y,id:1}]:[]});
+async function nativeBounds(){
+  const metrics=await evaluate("({dpr:window.devicePixelRatio,width:window.innerWidth,height:window.innerHeight})");
+  const xml=await waitFor('Cannot locate WebView accessibility bounds',async()=>{
+    adb('shell','uiautomator','dump','/sdcard/pandora-selection-window.xml');
+    return adb('exec-out','cat','/sdcard/pandora-selection-window.xml');
+  },40);
+  const bounds=Array.from(xml.matchAll(/<node\b[^>]*class="android\.webkit\.WebView"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g),m=>m.slice(1).map(Number))
+    .sort((a,b)=>(b[2]-b[0])*(b[3]-b[1])-(a[2]-a[0])*(a[3]-a[1]))[0];
+  assert.ok(bounds,'WebView not in UIAutomator XML: '+xml.slice(0,1200));
+  assert.ok(Math.abs(bounds[2]-bounds[0]-metrics.width*metrics.dpr)<12,'WebView width and CSS viewport mismatch');
+  nativeFrame={x:bounds[0],y:bounds[1],dpr:metrics.dpr};console.log('Native WebView bounds',bounds,'CSS',metrics);
+}
+function pixel(p){return [String(Math.round(nativeFrame.x+p.x*nativeFrame.dpr)),String(Math.round(nativeFrame.y+p.y*nativeFrame.dpr))];}
 async function tap(expr,scroll=false){
-  const p=await elementPoint(expr,scroll);await touch('touchStart',p);await delay(65);await touch('touchEnd');await delay(90);
+  const p=await elementPoint(expr,scroll);adb('shell','input','touchscreen','tap',...pixel(p));await delay(100);
 }
 async function hold(expr,label,scroll=true){
-  const p=await elementPoint(expr,scroll);await touch('touchStart',p);
-  await waitFor(label,()=>evaluate("selectionMode&&longStart&&longStart.held"),4);
-  return p;
+  const p=await elementPoint(expr,scroll),xy=pixel(p);adb('shell','input','touchscreen','swipe',...xy,...xy,'750');
+  await waitFor(label,()=>evaluate("selectionMode"),5);
+  await delay(100);
 }
-async function endHold(){await touch('touchEnd');await delay(130);}
+async function nativeDrag(from,to,scroll=true){
+  const a=await elementPoint(from,scroll),b=await elementPoint(to,false);
+  adb('shell','input','touchscreen','draganddrop',...pixel(a),...pixel(b),'550');await delay(180);
+}
 async function assertMarked(attr,key){
   await waitFor('Not selected: '+key,()=>selected(key),5);
   assert.equal(await evaluate("("+item(attr,key)+").getAttribute('aria-pressed')"),'true');
@@ -63,9 +75,6 @@ async function assertMarked(attr,key){
 async function cancel(){
   await tap(global('#backBtn'));await waitFor('Selection did not cancel',()=>evaluate("!selectionMode"),5);
   assert.deepEqual((await state()).selected,[]);
-}
-async function moveTo(expr){
-  const p=await elementPoint(expr,false);await touch('touchMove',p);await delay(130);
 }
 async function scrollTop(){
   await evaluate(activePage+".scrollTop=0");await delay(160);
@@ -97,6 +106,8 @@ async function connect(){
   await waitFor('Pandora scripts not ready',()=>evaluate("typeof selectionTap==='function'&&typeof PandoraAndroid!=='undefined'&&document.readyState==='complete'"),40);
   console.log('WebView target',target.url,'Android',process.env.API);
   exceptions.length=0;
+  await evaluate("window.__touchTrace=[];['touchstart','touchend','touchcancel','pointerdown','pointerup','pointercancel','contextmenu','click'].forEach(type=>document.addEventListener(type,e=>{window.__touchTrace.push({type,ms:Math.round(performance.now()),tag:e.target.tagName,closest:!!(e.target.closest&&e.target.closest('[data-file],[data-gallery-media],[data-gallery-album],[data-zip-file],[data-module-key],[data-favorite-key]')),pointer:e.pointerType||'',touches:e.touches?e.touches.length:null,mode:selectionMode});if(window.__touchTrace.length>60)window.__touchTrace.shift()},true));true");
+  await nativeBounds();
 }
 async function explorer(){
   await evaluate("makeTab('PandoraSelectionTest',"+JSON.stringify(fixture)+")");
@@ -106,7 +117,7 @@ async function explorer(){
   assert.equal(await evaluate("(()=>{const n="+item('data-file',photo(100))+";const im=n&&n.querySelector('img');return !!(im&&im.hasAttribute('data-explorer-thumb')&&!im.hasAttribute('src'))})()"),true,'Offscreen PNG thumbnail requested eagerly');
   await evaluate("window.__probe={node:"+item('data-file',photo(0))+",image:("+item('data-file',photo(0))+").querySelector('img')}");
   await hold(item('data-file','folder-a'),'Folder long touch did not enter selection');
-  await assertMarked('data-file','folder-a');await endHold();
+  await assertMarked('data-file','folder-a');
   assert.equal((await state()).kind,'folder','Held folder opened unexpectedly');
   assert.deepEqual((await state()).path,fixture);
   assert.equal(await evaluate("window.__probe.node==="+item('data-file',photo(0))+"&&window.__probe.image===("+item('data-file',photo(0))+").querySelector('img')"),true,'Folder selection rebuilt PNG thumbnail');
@@ -117,21 +128,18 @@ async function explorer(){
     await waitFor('Tap selection did not toggle',async()=>Boolean(await selected(photo(0)))===want,4);
     samples.push(performance.now()-before);
   }
-  console.log('Explorer input + CDP + assertion latency (ms, emulator only):',samples.map(Math.round).join(', '));
-  await cancel();
-  await hold(item('data-file',photo(0)),'Photo hold did not activate');
-  await assertMarked('data-file',photo(0));
-  await moveTo(item('data-file',photo(1)));await moveTo(item('data-file',photo(2)));
-  await assertMarked('data-file',photo(1));await assertMarked('data-file',photo(2));
-  await moveTo(item('data-file',photo(1)));await assertMarked('data-file',photo(1));
-  await endHold();
-  await hold(item('data-file',photo(0)),'Selected item hold failed',false);
-  await moveTo(item('data-file',photo(1)));await endHold();
-  await waitFor('Deselection drag did not remove items',()=>evaluate("!current().selected.has('"+photo(0)+"')&&!current().selected.has('"+photo(1)+"')"),5);
+  console.log('Explorer native input + assertion latency (ms, emulator only):',samples.map(Math.round).join(', '));
   await cancel();
   await scrollTop();
-  const p=await elementPoint(item('data-file',photo(0)),false);
-  await touch('touchStart',p);await delay(60);await touch('touchMove',{x:p.x,y:Math.max(10,p.y-90)});await delay(500);await endHold();
+  // One full row: start at photo-002 and sweep through photo-005.
+  await nativeDrag(item('data-file',photo(2)),item('data-file',photo(5)));
+  for(let n=2;n<=5;n++)await assertMarked('data-file',photo(n));
+  await nativeDrag(item('data-file',photo(2)),item('data-file',photo(4)),false);
+  await waitFor('Deselection drag did not remove items',()=>evaluate("!current().selected.has('"+photo(2)+"')&&!current().selected.has('"+photo(3)+"')&&!current().selected.has('"+photo(4)+"')"),5);
+  assert.equal(await selected(photo(5)),true,'Deselection drag removed an untouched item');
+  await cancel();await scrollTop();
+  const p=await elementPoint(item('data-file',photo(8)),false),a=pixel(p),b=pixel({x:p.x,y:Math.max(20,p.y-180)});
+  adb('shell','input','touchscreen','swipe',...a,...b,'260');await delay(650);
   assert.equal(await evaluate('selectionMode'),false,'Scroll activated selection before hold');
   // Actual menu path available before first item. The inclusive range crosses the render batch.
   await tap(global('#moreBtn'));await tap(global('[data-menu="selectoptions"]'));await tap(global('[data-menu="selectrange"]'));
@@ -147,7 +155,7 @@ async function explorer(){
   await scrollTop();
   // Rename only a disposable fixture. The bytes must remain identical.
   const beforeHash=adb('shell','sha256sum','/sdcard/PandoraSelectionTest/'+photo(0)).split(/\s+/)[0];
-  await hold(item('data-file',photo(0)),'Rename target hold failed');await endHold();
+  await hold(item('data-file',photo(0)),'Rename target hold failed');
   const openStart=performance.now();
   await tap(global('#selectionBottom [data-operation="rename"]'));
   await waitFor('Rename dialog did not open',()=>evaluate("Boolean(document.getElementById('renameSingle'))"),5);
@@ -163,10 +171,10 @@ async function explorer(){
 async function archive(){
   await loadUntil('data-file','selection-archive.zip');await tap(item('data-file','selection-archive.zip'),true);
   await waitFor('Archive did not open',()=>evaluate("current().kind==='archive'&&Boolean("+item('data-zip-file','archive-folder')+")"));
-  await hold(item('data-zip-file','archive-folder'),'Archive folder hold failed');await assertMarked('data-zip-file','archive-folder');await endHold();
+  await hold(item('data-zip-file','archive-folder'),'Archive folder hold failed');await assertMarked('data-zip-file','archive-folder');
   assert.equal((await state()).kind,'archive');
   await cancel();
-  await hold(item('data-zip-file','entry-00.txt'),'Archive entry hold failed');await moveTo(item('data-zip-file','entry-01.txt'));await endHold();
+  await nativeDrag(item('data-zip-file','entry-00.txt'),item('data-zip-file','entry-01.txt'));
   await assertMarked('data-zip-file','entry-00.txt');await assertMarked('data-zip-file','entry-01.txt');
   assert.equal(await evaluate("!document.getElementById('zipSelectionBottom').classList.contains('hidden')"),true);
   await cancel();console.log('Archive: folder hold and entry drag OK');
@@ -175,9 +183,8 @@ async function gallery(){
   await evaluate("shortcut('Galeria');galleryNavigate("+JSON.stringify(fixture)+")");
   const key=n=>JSON.stringify([...fixture,photo(n)]);
   await waitFor('Native gallery media not listed',()=>evaluate("current().kind==='gallery'&&Boolean("+item('data-gallery-media',key(1))+")"),75);
-  await hold(item('data-gallery-media',key(1)),'Gallery long touch failed');
+  await nativeDrag(item('data-gallery-media',key(1)),item('data-gallery-media',key(2)));
   await assertMarked('data-gallery-media',key(1));
-  await moveTo(item('data-gallery-media',key(2)));await endHold();
   await assertMarked('data-gallery-media',key(2));await cancel();
   console.log('Gallery: long press and drag real image paths OK');
 }
@@ -185,18 +192,36 @@ async function library(){
   await evaluate("shortcut('Biblioteca');current().moduleMode='TXT';render()");
   const a=JSON.stringify([...fixture,'folder-a','selection-note.txt']),b=JSON.stringify([...fixture,'folder-b','selection-note.txt']);
   await waitFor('Library fixture rows not indexed',()=>evaluate("current().kind==='module'&&Boolean("+item('data-module-key',a)+")&&Boolean("+item('data-module-key',b)+")"),90);
-  await hold(item('data-module-key',a),'Library file hold failed');await assertMarked('data-module-key',a);await endHold();
+  await hold(item('data-module-key',a),'Library file hold failed');await assertMarked('data-module-key',a);
   await tap(item('data-module-key',b),true);await assertMarked('data-module-key',b);
   assert.equal((await state()).selected.length,2,'Same basename collided across directories');
   assert.equal(await evaluate("!document.getElementById('moduleSelectionBottom').classList.contains('hidden')"),true);
   await cancel();console.log('Library: full-path selection of two files sharing a basename OK');
 }
+async function albumFavorites(){
+  await evaluate("shortcut('Galeria');galleryGrouping='folders';galleryNavigate([])");
+  const a=JSON.stringify([...fixture,'folder-a']),b=JSON.stringify([...fixture,'folder-b']);
+  await waitFor('Gallery album folders missing',()=>evaluate("Boolean("+item('data-gallery-album',a)+")&&Boolean("+item('data-gallery-album',b)+")"),60);
+  await hold(item('data-gallery-album',a),'Album folder hold failed');await assertMarked('data-gallery-album',a);
+  await tap(item('data-gallery-album',b),true);await assertMarked('data-gallery-album',b);
+  assert.equal(await evaluate("galleryAlbumMode(current())&&current().selected.size===2&&gallerySelected(current()).length===0"),true);
+  await tap(global('#pathSelectionBottom [data-path-selection="favorite"]'));
+  await waitFor('Albums not saved as favorites',()=>evaluate("!selectionMode&&favorites.some(p=>pathKey(p)==="+JSON.stringify(a)+")&&favorites.some(p=>pathKey(p)==="+JSON.stringify(b)+")"));
+  await evaluate("shortcut('Favoritos')");
+  await hold(item('data-favorite-key',a),'Favorite folder hold failed');await assertMarked('data-favorite-key',a);
+  await tap(item('data-favorite-key',b),true);await assertMarked('data-favorite-key',b);
+  await tap(global('#pathSelectionBottom [data-path-selection="favorite"]'));
+  await waitFor('Favorite shortcut removal failed',()=>evaluate("!selectionMode&&!favorites.some(p=>pathKey(p)==="+JSON.stringify(a)+"||pathKey(p)==="+JSON.stringify(b)+")"));
+  assert.equal(adb('shell','cat','/sdcard/PandoraSelectionTest/folder-a/selection-note.txt'),'Pandora test folder-a');
+  assert.equal(adb('shell','cat','/sdcard/PandoraSelectionTest/folder-b/selection-note.txt'),'Pandora test folder-b');
+  console.log('Albums and Favorites: path-keyed selection and removal of shortcuts only OK');
+}
 (async()=>{
-  try{await connect();await explorer();await archive();await gallery();await library();
+  try{await connect();await explorer();await archive();await gallery();await library();await albumFavorites();
     assert.deepEqual(exceptions,[],'Unhandled WebView exceptions');console.log('PASS: real Android WebView touch selection and file fixtures');
   }catch(e){
     console.error(e.stack||e);
-    try{console.error('Current UI state:',JSON.stringify(await state()));console.error('WebView exceptions:',JSON.stringify(exceptions));console.error('UI:',await evaluate("document.body.innerText.slice(0,4000)"));}catch(_){}
+    try{console.error('Current UI state:',JSON.stringify(await state()));console.error('WebView exceptions:',JSON.stringify(exceptions));console.error('Native input trace:',JSON.stringify(await evaluate('window.__touchTrace')));console.error('UI:',await evaluate("document.body.innerText.slice(0,4000)"));}catch(_){}
     process.exitCode=1;
   }finally{if(ws)ws.close();}
 })();

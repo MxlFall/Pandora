@@ -161,7 +161,7 @@ function node(key){const holder={mark:null,querySelector(){return this.mark},app
  return {key,holder,isConnected:true,attrs:{},classes:new Set(),classList:{toggle(n,v){if(v)this.owner.classes.add(n);else this.owner.classes.delete(n)}},hasAttribute(){return false},querySelector(){return holder},setAttribute(k,v){this.attrs[k]=v},preview};}
 const a=node('a'),b=node('b');a.classList.owner=a;b.classList.owner=b;
 const page={querySelectorAll(s){return s==='items'?[a,b]:[]},classList:{toggle(){}},_selectionMode:false};
-const $=()=>({querySelector:()=>page}),selectionKey=n=>n.key,icon=n=>n,document={createElement(){created++;return {dataset:{}}}};
+const $=()=>({querySelector:()=>page}),selectionKey=n=>n.key,selectionNodeAllowed=()=>true,icon=n=>n,document={createElement(){created++;return {dataset:{}}}};
 syncSelectionCards(t,null,true);assert.equal(a.attrs['aria-pressed'],'true');assert.equal(a.holder.mark.innerHTML,'check');assert.equal(b.holder.mark.innerHTML,'unchecked');assert.equal(created,2);
 t.selected.add('b');syncSelectionCards(t,['b']);assert.equal(b.attrs['aria-pressed'],'true');assert.equal(created,2);assert.equal(a.preview,preview);
 selectionMode=false;syncSelectionCards(t);assert.equal(a.holder.mark,null);assert.equal(b.holder.mark,null);
@@ -183,7 +183,7 @@ new Function('assert',gestureController+`
 let fired=null,selectionMode=false,swStart={x:0,y:0},refreshes=0,prevented=0;
 const active=1,t={id:1,kind:'folder',selected:new Set()},current=()=>t,selectionLocation=()=> 'one';
 const p={dataset:{page:'1'},contains:()=>true},a={closest:()=>p},b={closest:()=>p};
-const selectionSelector='items',selectionKey=n=>n===a?'a':'b',document={elementFromPoint:()=>b};
+const selectionSelector='items',selectionKey=n=>n===a?'a':'b',selectionNodeAllowed=()=>true,document={elementFromPoint:()=>b};
 const setTimeout=fn=>(fired=fn,1),clearTimeout=()=>{fired=null},requestAnimationFrame=()=>1,cancelAnimationFrame=()=>{};
 const beginSelection=()=>{selectionMode=true},searchQuery=()=>'',rangeActive=()=>false;
 const refreshSelection=()=>refreshes++,render=()=>{throw Error('selection rebuilt content')};
@@ -196,3 +196,35 @@ selectionMode=false;t.selected.clear();startLongPress(node,0,0,8,'touch');moveLo
 assert.equal(fired,null);assert.equal(selectionMode,false);
 `)(assert);
 console.log('Pandora hold/move/release and inclusive range controller checks OK');
+
+// Physical album folder selection and saved shortcuts are path-keyed and never delete files.
+const pathActions=extract('function pathSelectedRows(','const pathSelectionBar=');
+new Function('assert',pathActions+`
+let favorites=[['root','A'],['root','B'],['else','A']];const pathKey=JSON.stringify,selected=new Set([pathKey(['root','A']),pathKey(['root','B'])]),t={kind:'favorites',selected};
+const rows=favorites.map(path=>({path})),model={byKey:new Map(rows.map(r=>[pathKey(r.path),r])),order:new Map(rows.map((r,i)=>[pathKey(r.path),i]))};
+const selectionModel=()=>model;let saved=0,exited=0;const saveFavorites=()=>saved++,exitSelection=()=>exited++,toast=()=>{};
+assert.equal(sameParentPaths(pathSelectedRows(t)),true);
+assert.equal(sameParentPaths([{path:['root']}]),false);
+assert.equal(sameParentPaths([rows[0],rows[2]]),false);
+assert.equal(pathFavoriteLabel(t,pathSelectedRows(t)),'Remover dos favoritos');
+pathSelectionAction(t,'favorite');assert.deepEqual(favorites,[['else','A']]);assert.equal(saved,1);assert.equal(exited,1);
+t.kind='gallery';assert.equal(pathFavoriteLabel(t,pathSelectedRows(t)),'Adicionar aos favoritos');
+pathSelectionAction(t,'favorite');assert.deepEqual(favorites,[['else','A'],['root','A'],['root','B']]);assert.equal(saved,2);
+pathSelectionAction(t,'favorite');assert.deepEqual(favorites,[['else','A']]);assert.equal(saved,3);
+`)(assert);
+const eligible=new Function('galleryAlbumMode',extract('function selectionNodeAllowed(','function syncSelectionCards(')+';return selectionNodeAllowed')(t=>t.album===true);
+const albumNode={hasAttribute:k=>k==='data-gallery-album'},mediaNode={hasAttribute:k=>k==='data-gallery-media'};
+assert.equal(eligible({kind:'gallery',album:true},albumNode),true);
+assert.equal(eligible({kind:'gallery',album:true},mediaNode),false);
+assert.equal(eligible({kind:'gallery',album:false},mediaNode),true);
+assert.equal(eligible({kind:'gallery',album:false},albumNode),false);
+console.log('Pandora path selection, saved favorites and separate album/media selection OK');
+
+let favoriteReads=0;
+const classifyFavorite=new Function('itemsAt','pathKey',extract('function favoriteType(','function favoriteHTML(')+';return favoriteType')(()=>{favoriteReads++;return [['a','folder'],['b','image']]},JSON.stringify);
+const favoriteParents=new Map();
+assert.equal(classifyFavorite(['root','a'],favoriteParents),'folder');
+assert.equal(classifyFavorite(['root','b'],favoriteParents),'image');
+assert.equal(classifyFavorite(['root','absent'],favoriteParents),null);
+assert.equal(favoriteReads,1);
+console.log('Pandora favorites parent metadata reuse OK');

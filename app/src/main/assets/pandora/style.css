@@ -981,3 +981,11 @@ body,button,input,select,textarea{font-family:Roboto,system-ui,sans-serif}
 .module-open[data-module-key],.module-book button[data-module-key]{position:relative;touch-action:pan-y;user-select:none;-webkit-user-select:none}
 [data-module-key].selected{background:var(--selection-bg);color:var(--selection-fg);border-color:var(--selection-border);border-radius:6px}
 #moduleSelectionBottom{grid-template-columns:repeat(4,minmax(0,1fr))}
+/* Selection of saved shortcuts and physical gallery album folders. */
+.favorite-open[data-favorite-key],.album-tile[data-gallery-album]{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.favorite-open[data-favorite-key].selected{background:var(--selection-bg);color:var(--selection-fg);border-radius:6px}
+.selection-active .favorite-remove{display:none}
+#pathSelectionBottom.selection-bottom{grid-template-columns:repeat(4,minmax(0,1fr));width:100%;min-width:0;gap:0;padding:2px 4px max(3px,env(safe-area-inset-bottom))}
+#pathSelectionBottom button{min-width:0;width:100%;min-height:36px;display:flex;flex-direction:row;justify-content:center;align-items:center;gap:3px;padding:3px 1px;font:calc(10px * var(--ui-scale))/1.1 Arial,sans-serif;white-space:nowrap}
+#pathSelectionBottom button>span{font:inherit;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#pathSelectionBottom button>.p-icon{width:15px;height:15px;flex:0 0 15px}

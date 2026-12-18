@@ -69,6 +69,7 @@ for name in ("folder-a","folder-b"):
     folder=root/name
     folder.mkdir()
     (folder/"selection-note.txt").write_text("Pandora test "+name,encoding="utf-8")
+    (folder/"album-cover.png").write_bytes(png)
 with zipfile.ZipFile(root/"selection-archive.zip","w",zipfile.ZIP_DEFLATED) as z:
     z.writestr("archive-folder/","")
     for x in range(16): z.writestr(f"entry-{x:02}.txt",f"fixture {x}")
