@@ -14,6 +14,29 @@ internal object PandoraModuleIndex {
     private const val MAX_DIRS=20000
     private const val MAX_ITEMS=60000
     private const val MAX_PER_KIND=25000
+    private val bookExtensions=setOf("pdf","docx","epub","fb2","txt")
+    private val archiveExtensions=setOf("zip","rar","7z","tar","gz","bz2","xz","zst","tgz","tbz2","txz","cbz","cbr")
+    private val conversionExtensions by lazy { PandoraModuleConversion.conversions.values.flatten().toSet() }
+    private val audioThumbExtensions=setOf("mp3","m4a","flac","ogg","opus")
+    private val bookThumbExtensions=setOf("pdf","cbz","cbr","cb7","cbt","epub","docx")
+    private val appThumbExtensions=setOf("apk","xapk")
+    private val conversionOutputPath=listOf("Documents","Pandora","Cópia de Conversão")
+
+    /** Decide whether a name belongs to a module before filesystem/path work. */
+    internal fun candidateKinds(models:List<PandoraFileModel>,actualExt:String):List<String>{
+        val ext=models.firstOrNull()?.extension?:actualExt
+        return buildList {
+            if(ext in bookExtensions||models.any{it.viewer=="ebook"||it.viewer=="comic"})add("book")
+            if(models.any{it.type=="audio"})add("audio")
+            if(models.any{it.type=="video"})add("video")
+            if(models.any{it.type=="archive"}||actualExt in archiveExtensions)add("archive")
+            if(models.any{it.type=="app"})add("app")
+            if(actualExt in conversionExtensions)add("convert")
+        }
+    }
+
+    internal fun includeKindAtPath(kind:String,parts:List<String>):Boolean =
+        kind!="convert"||parts.take(3)!=conversionOutputPath
     private data class Tags(val title:String="",val artist:String="",val album:String="",val genre:String="",val duration:Long=0L,val music:Boolean=false,val width:Int=0,val height:Int=0,val year:Int=0)
     fun videoClass(duration:Long):String=when{
         duration<=0L->"unknown"
@@ -96,43 +119,45 @@ internal object PandoraModuleIndex {
         var dirs=0;var truncated=false
         fun include(file:File){
             if(total>=MAX_ITEMS){truncated=true;return}
-            if(!file.isFile||!file.canRead()||java.nio.file.Files.isSymbolicLink(file.toPath()))return
             val models=catalogue.recognize(file.name)
-            val ext=models.firstOrNull()?.extension?:file.extension.lowercase(Locale.ROOT)
             val actualExt=file.extension.lowercase(Locale.ROOT)
+            val ext=models.firstOrNull()?.extension?:actualExt
+            val kinds=candidateKinds(models,actualExt)
+            if(kinds.isEmpty())return
+            if(!file.canRead()||java.nio.file.Files.isSymbolicLink(file.toPath()))return
             val path=runCatching{file.canonicalPath}.getOrNull()?:return
             val location=locations.firstOrNull{PandoraPathPolicy.isChild(it.second,path)}?:return
             val parts=PandoraPathPolicy.indexRelative(location.second,path)?:return
-            if(!seen.add(path))return
+            if(path in seen)return
+            val info=PandoraDirectoryInfo.read(file)
+            if(!info.regularFile)return
+            seen.add(path)
+            val size=info.size
+            val modified=info.modified
             val full=JSONArray().put(location.first);parts.forEach{full.put(it)}
             val tag=metadata[path]?:Tags()
-            val kinds=linkedSetOf<String>()
-            if(ext in setOf("pdf","docx","epub","fb2","txt")||models.any{it.viewer=="ebook"||it.viewer=="comic"})kinds.add("book")
-            if(models.any{it.type=="audio"})kinds.add("audio")
-            if(models.any{it.type=="video"})kinds.add("video")
-            if(models.any{it.type=="archive"}||actualExt in setOf("zip","rar","7z","tar","gz","bz2","xz","zst","tgz","tbz2","txz","cbz","cbr"))kinds.add("archive")
-            if(models.any{it.type=="app"})kinds.add("app")
-            if(PandoraModuleConversion.conversions.values.any{actualExt in it}&&parts.take(3)!=listOf("Documents","Pandora","Cópia de Conversão"))kinds.add("convert")
             for(kind in kinds){
+                if(!includeKindAtPath(kind,parts))continue
+
                 if(total>=MAX_ITEMS){truncated=true;break}
                 val count=counts[kind]?:0
                 if(count>=MAX_PER_KIND){truncated=true;continue}
                 val type=when(kind){"book"->"doc";"convert"->if(actualExt=="pdf")"doc"else "image";else->kind}
                 val row=JSONObject().put("path",full).put("kind",kind).put("type",type)
                     .put("name",file.name).put("ext",if(kind=="convert"||kind=="archive"&&actualExt=="zip")actualExt else ext)
-                    .put("size",file.length()).put("modified",file.lastModified())
-                if(kind=="audio" && ext in setOf("mp3","m4a","flac","ogg","opus"))row.put("thumb",thumbnail(file,file.lastModified(),file.length()))
+                    .put("size",size).put("modified",modified)
+                if(kind=="audio" && ext in audioThumbExtensions)row.put("thumb",thumbnail(file,modified,size))
                 if(kind=="audio")row.put("title",tag.title).put("artist",tag.artist).put("album",tag.album).put("genre",tag.genre)
                     .put("music",tag.music||parts.firstOrNull().equals("Music",true)).put("duration",tag.duration).put("year",tag.year)
                 if(kind=="video")row.put("duration",tag.duration).put("videoClass",videoClass(tag.duration)).put("width",tag.width).put("height",tag.height)
-                    .put("thumb",thumbnail(file,file.lastModified(),file.length()))
+                    .put("thumb",thumbnail(file,modified,size))
                 if(kind=="book"){
                     row.put("bookClass",when{ext=="pdf"->"pdf";ext=="docx"->"docx";ext=="txt"->"text";models.any{it.viewer=="comic"}->"comic";else->"ebook"})
-                    val progress=PandoraReading.state(context,PandoraReading.key(file))
+                    val progress=PandoraReading.state(context,PandoraReading.key(file,modified,size))
                     progress.keys().forEach{key->row.put(key,progress.get(key))}
-                    if(ext in setOf("pdf","cbz","cbr","cb7","cbt","epub","docx"))row.put("thumb",thumbnail(file,file.lastModified(),file.length()))
+                    if(ext in bookThumbExtensions)row.put("thumb",thumbnail(file,modified,size))
                 }
-                if(kind=="app"&&ext in setOf("apk","xapk"))row.put("thumb",thumbnail(file,file.lastModified(),file.length()))
+                if(kind=="app"&&ext in appThumbExtensions)row.put("thumb",thumbnail(file,modified,size))
                 publish(row);counts[kind]=count+1;total++
             }
         }

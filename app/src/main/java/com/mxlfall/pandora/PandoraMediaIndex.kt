@@ -170,11 +170,14 @@ internal object PandoraMediaIndex {
                 if (child.isDirectory) {
                     if (PandoraPathPolicy.excludedIndexSegment(child.name, directory.name)) continue
                     queue.addLast(child to depth + 1)
-                } else if (child.isFile && child.canRead()) {
+                } else {
                     if (specialsOnly && child.extension.lowercase() !in specialImageSuffixes)
                         continue
                     val type = catalogue.recognize(child.name).firstOrNull()?.type
                     if (type != "image" && type != "video") continue
+                    if (!child.canRead()) continue
+                    val info = PandoraDirectoryInfo.read(child)
+                    if (!info.regularFile) continue
                     val filePath = runCatching { child.canonicalPath }.getOrNull()
                         ?: continue
                     val volume = locations.firstOrNull { (_, base)->PandoraPathPolicy.isChild(base,filePath) }?:continue
@@ -182,8 +185,8 @@ internal object PandoraMediaIndex {
                     val relative = PandoraPathPolicy.indexRelative(volume.second, filePath) ?: continue
                     val path = JSONArray().put(volume.first)
                     relative.forEach { path.put(it) }
-                    val size = child.length().coerceAtLeast(0L)
-                    val modified = child.lastModified().coerceAtLeast(0L)
+                    val size = info.size.coerceAtLeast(0L)
+                    val modified = info.modified.coerceAtLeast(0L)
                     val row=JSONArray().put(path).put(type).put(size).put(modified)
                         .put(thumbnailUrl(child, modified, size))
                     output.put(row);publish(row)

@@ -7,6 +7,13 @@ on:
       - '.github/scripts/test-selection-runtime.sh'
       - '.github/scripts/selection-runtime.cjs'
       - '.github/fixtures/selection-input/**'
+      - 'app/src/main/assets/pandora/app.js'
+      - 'app/src/main/assets/pandora/android-adapter.js'
+      - 'app/src/main/assets/pandora/style.css'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraMediaIndex.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraModuleIndex.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraDirectoryInfo.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraReading.kt'
   workflow_dispatch:
 
 permissions:
