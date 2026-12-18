@@ -973,3 +973,11 @@ body,button,input,select,textarea{font-family:Roboto,system-ui,sans-serif}
  .gallery-original.gallery-grade .media-tile .gallery-cover.has-preview{height:auto;padding-top:0}
  .gallery-original.gallery-grade .media-tile .gallery-cover.has-preview>img{position:relative;height:auto}
 }
+
+/* Keep type icons visible while nearby thumbnails decode. */
+.explorer-deferred-thumb>img.explorer-pending-thumb{visibility:hidden;position:absolute;inset:0}
+.explorer-deferred-thumb.has-explorer-preview>.p-icon{display:none}
+.explorer-deferred-thumb:not(.has-explorer-preview)>.file-type-badge{display:none}
+.module-open[data-module-key],.module-book button[data-module-key]{position:relative;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+[data-module-key].selected{background:var(--selection-bg);color:var(--selection-fg);border-color:var(--selection-border);border-radius:6px}
+#moduleSelectionBottom{grid-template-columns:repeat(4,minmax(0,1fr))}

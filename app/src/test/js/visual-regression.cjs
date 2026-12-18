@@ -143,3 +143,56 @@ assert.deepEqual(grantedCalls,[[['@nested','lease'],'file.zip']]);
 assert.ok(grantedRoot({kind:'archive',archive:{path:['@nested','lease']}}));
 assert.equal(grantedRoot({kind:'archive',archive:{path:['@nested','other']}}),false);
 assert.match(adapter,/externalArchiveRoot\(t\)\)\{android\.closeExternalArchive\(\);return\}/);
+
+/* Touch selection: test the actual state controller with deterministic events.
+ * Native WebView input delivery is validated separately on devices. */
+const gesture=extract('function applyDragKeys(','function cancelLongPress(');
+const applyDrag=new Function(gesture+';return applyDragKeys')();
+const marked=new Set(['existing']),seen=new Set();
+assert.deepEqual(applyDrag(marked,seen,['a','b','a','existing',null],true),['a','b']);
+assert.deepEqual([...marked],['existing','a','b']);
+assert.deepEqual(applyDrag(marked,seen,['b','c'],true),['c']);
+assert.deepEqual(applyDrag(marked,new Set(),['b','a','b'],false),['b','a']);
+assert.deepEqual([...marked],['existing','c']);
+const overlay=extract('function syncSelectionCards(','function refreshSelection(');
+new Function('assert',overlay+`
+const active=1,selectionSelector='items';let selectionMode=true,created=0,preview={};const t={id:1,selected:new Set(['a'])};
+function node(key){const holder={mark:null,querySelector(){return this.mark},appendChild(mark){this.mark=mark;mark.remove=()=>this.mark=null}};
+ return {key,holder,isConnected:true,attrs:{},classes:new Set(),classList:{toggle(n,v){if(v)this.owner.classes.add(n);else this.owner.classes.delete(n)}},hasAttribute(){return false},querySelector(){return holder},setAttribute(k,v){this.attrs[k]=v},preview};}
+const a=node('a'),b=node('b');a.classList.owner=a;b.classList.owner=b;
+const page={querySelectorAll(s){return s==='items'?[a,b]:[]},classList:{toggle(){}},_selectionMode:false};
+const $=()=>({querySelector:()=>page}),selectionKey=n=>n.key,icon=n=>n,document={createElement(){created++;return {dataset:{}}}};
+syncSelectionCards(t,null,true);assert.equal(a.attrs['aria-pressed'],'true');assert.equal(a.holder.mark.innerHTML,'check');assert.equal(b.holder.mark.innerHTML,'unchecked');assert.equal(created,2);
+t.selected.add('b');syncSelectionCards(t,['b']);assert.equal(b.attrs['aria-pressed'],'true');assert.equal(created,2);assert.equal(a.preview,preview);
+selectionMode=false;syncSelectionCards(t);assert.equal(a.holder.mark,null);assert.equal(b.holder.mark,null);
+`)(assert);
+assert.match(source,/addEventListener\('touchmove',[\s\S]{0,450}passive:false/);
+assert.match(source,/selectRangeTap\(t,key\)/);
+assert.match(adapter,/data-explorer-thumb/);
+assert.match(adapter,/if\(\+\+n>=4\)break/);
+console.log('Pandora selection overlay, drag state and viewport thumbnail checks OK');
+
+const rangeController=extract('function selectRangeTap(','function exitSelection(');
+new Function('assert','rangeNames',rangeController+`
+const rangeSelection={anchor:null}, t={selected:new Set(['preserved'])};const rangeActive=()=>true,selectionKeys=()=>['a','b','c','d'],toast=()=>{};
+assert.equal(selectRangeTap(t,'d'),true);assert.equal(rangeSelection.anchor,'d');
+assert.equal(selectRangeTap(t,'b'),true);assert.deepEqual([...t.selected],['preserved','d','b','c']);assert.equal(rangeSelection.anchor,null);
+`)(assert,range);
+const gestureController=source.slice(source.indexOf('let longTimer=null,longStart=null'),source.indexOf("for(const type of ['contextmenu'"));
+new Function('assert',gestureController+`
+let fired=null,selectionMode=false,swStart={x:0,y:0},refreshes=0,prevented=0;
+const active=1,t={id:1,kind:'folder',selected:new Set()},current=()=>t,selectionLocation=()=> 'one';
+const p={dataset:{page:'1'},contains:()=>true},a={closest:()=>p},b={closest:()=>p};
+const selectionSelector='items',selectionKey=n=>n===a?'a':'b',document={elementFromPoint:()=>b};
+const setTimeout=fn=>(fired=fn,1),clearTimeout=()=>{fired=null},requestAnimationFrame=()=>1,cancelAnimationFrame=()=>{};
+const beginSelection=()=>{selectionMode=true},searchQuery=()=>'',rangeActive=()=>false;
+const refreshSelection=()=>refreshes++,render=()=>{throw Error('selection rebuilt content')};
+const node={closest:()=>a},e={cancelable:true,preventDefault(){prevented++}};
+startLongPress(node,0,0,7,'touch');assert.equal(selectionMode,false);fired();
+assert.equal(selectionMode,true);assert.equal(t.selected.has('a'),true);assert.equal(swStart,null);
+moveLongPress(50,50,7,e);assert.equal(t.selected.has('b'),true);assert.equal(refreshes,2);assert.equal(prevented,1);
+finishLongPress(7,e);assert.equal(longStart,null);assert.equal(prevented,2);
+selectionMode=false;t.selected.clear();startLongPress(node,0,0,8,'touch');moveLongPress(0,40,8,e);
+assert.equal(fired,null);assert.equal(selectionMode,false);
+`)(assert);
+console.log('Pandora hold/move/release and inclusive range controller checks OK');
