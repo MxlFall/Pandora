@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# A disposable GitHub-hosted emulator only; never run against a personal phone.
+set -euo pipefail
+[[ "$GITHUB_ACTIONS" == true && "$RUNNER_ENVIRONMENT" == github-hosted ]]
+[[ "$API" == 29 || "$API" == 35 ]]
+image="system-images;android-$API;google_apis;x86_64"
+sdkmanager 'platform-tools' 'emulator' "$image" >/dev/null
+export ANDROID_USER_HOME="$HOME/.android"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+echo no | avdmanager create avd --force -n pandora-selection -k "$image" -d pixel_2 -p "$ANDROID_AVD_HOME/pandora-selection.avd"
+if [[ ! -s "$ANDROID_AVD_HOME/pandora-selection.ini" ]]; then
+    ini=$(find "$HOME" "$RUNNER_TEMP" -name pandora-selection.ini -type f -print -quit 2>/dev/null || true)
+    if [[ -s "$ini" ]]; then cp "$ini" "$ANDROID_AVD_HOME/pandora-selection.ini"
+    else
+        test -s "$ANDROID_AVD_HOME/pandora-selection.avd/config.ini"
+        printf 'avd.ini.encoding=UTF-8\npath=%s/pandora-selection.avd\ntarget=android-%s\n' "$ANDROID_AVD_HOME" "$API" > "$ANDROID_AVD_HOME/pandora-selection.ini"
+    fi
+fi
+test -e /dev/kvm
+sudo chown "$(id -un)" /dev/kvm
+export ANDROID_SERIAL=emulator-5554
+"$ANDROID_HOME/emulator/emulator" -avd pandora-selection -port 5554 -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect -no-metrics > "$RUNNER_TEMP/selection-emulator.log" 2>&1 &
+emu=$!
+dir="$RUNNER_TEMP/selection-diagnostics"
+mkdir -p "$dir"
+cleanup(){
+    local status=$?
+    trap - EXIT
+    set +e
+    timeout 15 adb exec-out screencap -p > "$dir/screen.png"
+    timeout 10 adb logcat -d -t 2000 > "$dir/logcat.txt"
+    timeout 10 adb shell dumpsys webviewupdate > "$dir/webview.txt"
+    timeout 10 adb shell dumpsys activity activities > "$dir/activities.txt"
+    adb forward --remove tcp:9222
+    kill "$emu" 2>/dev/null || true
+    exit "$status"
+}
+trap cleanup EXIT
+adb start-server
+for i in {1..90}; do
+    if ! kill -0 "$emu" 2>/dev/null; then tail -40 "$RUNNER_TEMP/selection-emulator.log"; exit 1; fi
+    if [[ "$(adb get-state 2>/dev/null || true)" == device ]]; then break; fi
+    sleep 2
+done
+adb get-state
+timeout 160 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 3; done'
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+adb install "$PANDORA_APK"
+pkg=com.mxlfall.pandora
+if [[ "$API" == 29 ]]; then
+    adb shell pm grant "$pkg" android.permission.READ_EXTERNAL_STORAGE
+    adb shell pm grant "$pkg" android.permission.WRITE_EXTERNAL_STORAGE
+else
+    adb shell appops set --uid "$pkg" MANAGE_EXTERNAL_STORAGE allow
+fi
+# Real, tiny deterministic files. No copyrighted assets or user data.
+export SELECTION_FIXTURE="$RUNNER_TEMP/PandoraSelectionTest"
+python3 - <<'PY'
+import os,struct,zlib,pathlib,zipfile
+root=pathlib.Path(os.environ["SELECTION_FIXTURE"])
+root.mkdir()
+def chunk(kind,data):
+    return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+png=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",32,32,8,2,0,0,0))+chunk(b"IDAT",zlib.compress((b"\x00"+b"\x28\x78\xd4"*32)*32))+chunk(b"IEND",b"")
+for x in range(180): (root/f"photo-{x:03}.png").write_bytes(png)
+for name in ("folder-a","folder-b"):
+    folder=root/name
+    folder.mkdir()
+    (folder/"selection-note.txt").write_text("Pandora test "+name,encoding="utf-8")
+with zipfile.ZipFile(root/"selection-archive.zip","w",zipfile.ZIP_DEFLATED) as z:
+    z.writestr("archive-folder/","")
+    for x in range(16): z.writestr(f"entry-{x:02}.txt",f"fixture {x}")
+PY
+adb push "$SELECTION_FIXTURE" /sdcard/ >/dev/null
+adb shell am start -W -n "$pkg/.PandoraWebActivity"
+pid=""
+for i in {1..45}; do
+    pid=$( (adb shell pidof "$pkg" || true) | tr -d '\r' | cut -d' ' -f1)
+    if [[ -n "$pid" ]] && adb shell cat /proc/net/unix | grep "webview_devtools_remote_$pid" >/dev/null; then break; fi
+    sleep 2
+done
+[[ -n "$pid" ]]
+adb forward tcp:9222 "localabstract:webview_devtools_remote_$pid"
+node .github/scripts/selection-runtime.cjs | tee "$dir/result.txt"
+printf '\nSelection runtime smoke passed on API %s. Diagnostic timings belong to the emulator only.\n' "$API" >> "$GITHUB_STEP_SUMMARY"

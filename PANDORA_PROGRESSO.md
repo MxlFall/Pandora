@@ -206,3 +206,8 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
 - Nenhuma mudança de versão, assinatura ou configuração de release. Próxima etapa: validar interação no Android e continuar otimizações planejadas; versão 0.40 permanece reservada ao encerramento.
 
 - Revisão de integração: encerramento após operações que modificam arquivos/favoritos/visibilidade continua executando renderização real; somente cancelamento simples evita a atualização completa. Isso preserva a atualização dos dados após mutações.
+
+## Continuidade 18/12/2026 — Verificação de interação Android
+
+- CI dos commits de seleção: [50280607114](https://github.com/MxlFall/Pandora/actions/runs/50280607114) verde completo (sintaxe/regressão JS, compilação Kotlin e testes JVM). Commit `1e3239f9`.
+- Adicionado smoke de interação em emuladores descartáveis API 29 e 35, usando APK debug interno e eventos touch CDP no WebView real: pasta e arquivo, arraste, não seleção durante rolagem, intervalo de 141 itens cruzando o carregamento em lotes, identidade da miniatura, fila de miniaturas fora da tela e renomeação com SHA-256 preservado; ZIP, Galeria e Biblioteca com nomes iguais em caminhos distintos. Tempos do emulador são diagnósticos, não medidas do Moto E7. Nenhuma modificação de produção, release ou assinatura nesta etapa. Aguardar execução real do smoke antes de afirmar aprovação.
