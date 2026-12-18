@@ -22,6 +22,9 @@ internal object PandoraFileTasks {
     data class Task(val operation:PandoraOperation,val command:String,val request:JSONObject)
     private val active=linkedMapOf<String,Task>()
     private val completed=linkedMapOf<String,JSONObject>()
+    private val idleCleanup=mutableListOf<()->Unit>()
+    /** An external archive can still be serving a process-owned extraction after its window closes. */
+    @Synchronized fun cleanupWhenIdle(cleanup:()->Unit){if(active.isEmpty())cleanup()else idleCleanup.add(cleanup)}
     @Synchronized fun register(id:String,command:String,request:JSONObject):Task?{
         if(active.size>=3||active.containsKey(id)||completed.containsKey(id))return null
         return Task(PandoraOperation(id),command,request).also{active[id]=it}
@@ -31,6 +34,7 @@ internal object PandoraFileTasks {
         val task=active.remove(id)?:return
         completed[id]=JSONObject().put("id",id).put("command",task.command).put("response",JSONObject(response))
         while(completed.size>40)completed.remove(completed.keys.first())
+        if(active.isEmpty()){val pending=idleCleanup.toList();idleCleanup.clear();pending.forEach{runCatching{it()}}}
     }
     @Synchronized fun acknowledge(id:String){completed.remove(id)}
     @Synchronized fun count()=active.size

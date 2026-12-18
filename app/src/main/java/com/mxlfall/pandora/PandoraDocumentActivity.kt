@@ -34,10 +34,10 @@ import java.util.concurrent.Executors
 import java.util.zip.ZipFile
 import kotlin.math.*
 
-internal data class PandoraDocumentSession(val files:List<File>,val index:Int,val kind:String,val resumeMusic:Boolean=false,val shuffle:Boolean?=null)
+internal data class PandoraDocumentSession(val files:List<File>,val index:Int,val kind:String,val resumeMusic:Boolean=false,val shuffle:Boolean?=null,val onClose:(()->Unit)?=null)
 internal object PandoraDocumentSessions {
     private val sessions=ConcurrentHashMap<String,PandoraDocumentSession>()
-    fun put(session:PandoraDocumentSession):String{sessions.clear();return UUID.randomUUID().toString().also{sessions[it]=session}}
+    @Synchronized fun put(session:PandoraDocumentSession):String{require(sessions.size<8){"Muitas aberturas de documentos pendentes."};return UUID.randomUUID().toString().also{sessions[it]=session}}
     fun take(token:String):PandoraDocumentSession?=sessions.remove(token)
 }
 
@@ -140,8 +140,9 @@ class PandoraDocumentActivity:ComponentActivity(){
     private var bookPages:List<String>?=null
     private val bookKind get()=session.kind in setOf("docx","epub","fb2")
     private val readingKey get()=PandoraReading.key(file)
+    private fun temporarySource()=::session.isInitialized&&session.files.any{PandoraPathPolicy.isInside(cacheDir.canonicalPath,it.canonicalPath)}
     private fun saveReading(){
-        if(::session.isInitialized&&(bookKind&&bookPages!=null||session.kind=="text"&&currentText.isNotEmpty()||visualPages&&displayedPage>=0)){
+        if(::session.isInitialized&&!temporarySource()&&(bookKind&&bookPages!=null||session.kind=="text"&&currentText.isNotEmpty()||visualPages&&displayedPage>=0)){
             val edit=getSharedPreferences("pandora.reading",MODE_PRIVATE).edit().putLong(readingKey,if(visualPages)displayedPage else page)
             edit.putLong("pages_"+readingKey,pages).putLong("readAt_"+readingKey,System.currentTimeMillis()).putString("last",readingKey)
             if(bookKind)edit.putFloat("font",textSize)
@@ -218,7 +219,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         val value=PandoraDocumentSessions.take(intent.getStringExtra("session").orEmpty())
         if(value==null){finish();return}
         session=value;index=value.index
-        backgroundMusic=playbackPrefs.getBoolean("musicBackground",true)
+        backgroundMusic=backgroundAllowed()&&playbackPrefs.getBoolean("musicBackground",true)
         rightToLeft=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("rtl_"+session.kind,false)
         verticalPages=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("vertical_"+session.kind,false)
         cropComicMargins=getSharedPreferences("pandora.reading",MODE_PRIVATE).getBoolean("crop_comic_margins",false)
@@ -1113,7 +1114,7 @@ class PandoraDocumentActivity:ComponentActivity(){
             if(backgroundMusic&&backgroundAllowed())PandoraPlaybackService.arm(this,p,"music")
         }catch(e:Exception){status(e.message?:"Áudio indisponível.")}
     }
-    private fun backgroundAllowed()=session.files.none{PandoraPathPolicy.isInside(cacheDir.canonicalPath,it.canonicalPath)}
+    private fun backgroundAllowed()=!temporarySource()
     private fun setBackgroundMusic(value:Boolean){
         backgroundMusic=value
         playbackPrefs.edit().putBoolean("musicBackground",value).apply()
@@ -1169,7 +1170,8 @@ class PandoraDocumentActivity:ComponentActivity(){
         body.addView(label(if(cut)"O PDF extraído será salvo em Documents/Pandora/PDF. Escolha onde aplicar o corte." else "O original será mantido. Saída: Documents/Pandora/PDF."))
         val builder=AlertDialog.Builder(this).setTitle(if(cut)"Cortar páginas do PDF"else "Extrair páginas do PDF").setView(body).setNegativeButton("Cancelar",null)
         if(cut){
-            builder.setPositiveButton("Criar cópia",null).setNeutralButton("Editar original",null)
+            builder.setPositiveButton("Criar cópia",null)
+            if(!temporarySource())builder.setNeutralButton("Editar original",null)
         }else builder.setPositiveButton("Extrair",null)
         val dialog=builder.create();dialog.show()
         fun submit(mode:PandoraPdfEditor.Mode){
@@ -1181,10 +1183,11 @@ class PandoraDocumentActivity:ComponentActivity(){
             else editPdf(value,mode)
         }
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{submit(if(cut)PandoraPdfEditor.Mode.CUT_COPY else PandoraPdfEditor.Mode.EXTRACT)}
-        if(cut)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener{submit(PandoraPdfEditor.Mode.CUT_ORIGINAL)}
+        if(cut&&!temporarySource())dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener{submit(PandoraPdfEditor.Mode.CUT_ORIGINAL)}
     }
     private fun editPdf(selection:String,mode:PandoraPdfEditor.Mode){
         if(editingPdf||dead)return
+        if(mode==PandoraPdfEditor.Mode.CUT_ORIGINAL&&temporarySource()){toast("Arquivo temporário: crie uma cópia.");return}
         val source=file
         editingPdf=true
         val dialog=AlertDialog.Builder(this).setTitle("Processando PDF").setMessage("Preparando e verificando os arquivos…").setCancelable(false).create();dialog.show()
@@ -1233,7 +1236,7 @@ class PandoraDocumentActivity:ComponentActivity(){
     }
     private fun info(){
         val f=file
-        AlertDialog.Builder(this).setTitle("Propriedades").setMessage(f.name+"\n\nTamanho: "+android.text.format.Formatter.formatFileSize(this,f.length())+"\n\nFormato: "+f.extension.uppercase()+"\n\n"+f.absolutePath).setPositiveButton("Voltar",null).show()
+        AlertDialog.Builder(this).setTitle("Propriedades").setMessage(f.name+"\n\nTamanho: "+android.text.format.Formatter.formatFileSize(this,f.length())+"\n\nFormato: "+f.extension.uppercase()+"\n\n"+(if(temporarySource())"Arquivo temporário (somente leitura)" else f.absolutePath)).setPositiveButton("Voltar",null).show()
     }
     private fun external(share:Boolean){
         runCatching{
@@ -1261,7 +1264,7 @@ class PandoraDocumentActivity:ComponentActivity(){
             actions["Tela cheia"]={readingChrome(true)}
             actions["Orientação"]={orientationMenu()}
         }
-        if(visualPages||bookKind||session.kind=="text")actions["Marcadores"]={bookmarks()}
+        if(!temporarySource()&&(visualPages||bookKind||session.kind=="text"))actions["Marcadores"]={bookmarks()}
         if(visualPages){
             actions["Direção das páginas"]={pageDirection()}
             actions["Ajuste da página"]={readingFitMenu()}
@@ -1288,7 +1291,7 @@ class PandoraDocumentActivity:ComponentActivity(){
             }
             actions["Fila de reprodução"]={audioQueue()}
             actions["Ir para faixa"]={jump()}
-            actions[if(backgroundMusic)"Desativar segundo plano" else "Ativar segundo plano"]={setBackgroundMusic(!backgroundMusic)}
+            if(backgroundAllowed())actions[if(backgroundMusic)"Desativar segundo plano" else "Ativar segundo plano"]={setBackgroundMusic(!backgroundMusic)}
 
         }
         val labels=actions.keys.toList()
@@ -1328,5 +1331,5 @@ class PandoraDocumentActivity:ComponentActivity(){
         }
         super.onStop()
     }
-    override fun onDestroy(){dead=true;++generation;pagePickerDialog?.dismiss();pagePickerJob?.cancel(true);pagePickerWorker.shutdownNow();ui.removeCallbacksAndMessages(null);worker.shutdownNow();player?.let{p->audioListener?.let{p.removeListener(it)};PandoraPlaybackService.disarm(this,p);PandoraAudioEffects.release(p);p.release()};audioListener=null;player=null;if(::pageImage.isInitialized){pageImage.animate().cancel();pageImage.setImageDrawable(null);pageImage.closeRegions()};if(::neighborPage.isInitialized){neighborPage.animate().cancel();neighborPage.setImageDrawable(null)};adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear();bitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){dead=true;++generation;pagePickerDialog?.dismiss();pagePickerJob?.cancel(true);pagePickerWorker.shutdownNow();ui.removeCallbacksAndMessages(null);worker.shutdownNow();player?.let{p->audioListener?.let{p.removeListener(it)};PandoraPlaybackService.disarm(this,p);PandoraAudioEffects.release(p);p.release()};audioListener=null;player=null;if(::pageImage.isInitialized){pageImage.animate().cancel();pageImage.setImageDrawable(null);pageImage.closeRegions()};if(::neighborPage.isInitialized){neighborPage.animate().cancel();neighborPage.setImageDrawable(null)};adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear();bitmap?.recycle();if(::session.isInitialized)session.onClose?.invoke();super.onDestroy()}
 }

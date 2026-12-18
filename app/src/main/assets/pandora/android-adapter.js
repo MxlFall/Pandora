@@ -1131,6 +1131,12 @@
     if(!isNativeFolder(path))return;
     openZipTab(filePath(path,name),name);
   }
+  let externalArchiveRootKey=null;
+  window.PandoraOpenGrantedArchive=function(real,name){
+    if(!Array.isArray(real)||real.length!==2||real[0]!=='@nested'||typeof name!=='string')return false;
+    externalArchiveRootKey=pathKey(real);openZipTab(real,name);return true;
+  };
+  const externalArchiveRoot=t=>archiveTab(t)&&externalArchiveRootKey===pathKey(t.archive.path);
   function openZipTab(real,name){
     const existing=tabs.find(t=>archiveTab(t)&&pathKey(t.archive.path)===pathKey(real));
     if(existing){activate(existing.id);return}
@@ -1472,6 +1478,7 @@
     if(!archiveTab(t))return zipParentBase();
     if(searchOpen){closeSearch();return}
     if(t.archive.folder){archiveLoad(t,t.archive.folder.split('/').slice(0,-1).join('/'));return}
+    if(externalArchiveRoot(t)){android.closeExternalArchive();return}
     const origin=t.archive.origin;closeTab(t.id);
     if(tabs.some(x=>x.id===origin))activate(origin);
   };
@@ -1516,7 +1523,7 @@
     if(action==='zip:paste'){hideMenu();startPaste(t);return}
     if(action==='zip:install'){const files=zipSelected(t);hideMenu();if(files.length===1&&/\.apk$/i.test(files[0].name))installArchiveApk(t,files[0]);return}
     if(action==='zip:refresh'){hideMenu();archiveLoad(t,t.archive.folder,true);return}
-    if(action==='zip:close'){hideMenu();closeTab(t.id);return}
+    if(action==='zip:close'){hideMenu();if(externalArchiveRoot(t))android.closeExternalArchive();else closeTab(t.id);return}
     if(action==='visual'||action==='main')return zipCommandBase(action);
     hideMenu();
   };
@@ -1825,7 +1832,7 @@
     }
     if (selectionMode) { exitSelection();return true; }
     if (searchOpen) { closeSearch();return true; }
-    if(current().kind==='home') return false;
+    if(current().kind==='home'||(externalArchiveRoot(current())&&!current().archive.folder)) return false;
     parent();return true;
   };
 

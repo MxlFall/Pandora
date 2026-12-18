@@ -29,8 +29,8 @@ internal object PandoraPdfEditor {
         PDFBoxResourceLoader.init(context.applicationContext)
         val input=source.canonicalFile
         require(input.isFile&&input.canRead()){"PDF inacessível."}
-        require(!PandoraPathPolicy.isInside(context.cacheDir.canonicalPath,input.path)&&
-            !input.path.contains("/pandora-trash/")){"Retire o PDF do compactado ou da lixeira primeiro."}
+        require(!input.path.contains("/pandora-trash/")){"Retire o PDF da lixeira primeiro."}
+        require(mode!=Mode.CUT_ORIGINAL||!PandoraPathPolicy.isInside(context.cacheDir.canonicalPath,input.path)){"Arquivo temporário somente leitura. Escolha criar cópia."}
         val root=android.os.Environment.getExternalStorageDirectory().canonicalFile
         val folder=File(root,"Documents/Pandora/PDF").canonicalFile
         require(PandoraPathPolicy.isChild(root.path,folder.path)){"Destino inválido."}

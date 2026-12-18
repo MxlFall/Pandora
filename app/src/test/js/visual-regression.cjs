@@ -130,3 +130,16 @@ pkgDialog.packageOpenDialog('bundle.xapk',['Interno','bundle.xapk']);
 actions['[data-package-choose-install]'].onclick();
 assert.deepEqual(calls.slice(1),[['close'],['bundleInstall','bundle.xapk',['Interno','bundle.xapk']]]);
 assert.match(adapter,/function zipWritable\(t\)\{return archiveTab\(t\)&&\/\\\.zip\$\/i\.test/);
+
+const grantedArchiveStart=adapter.indexOf('  let externalArchiveRootKey=null;'),grantedArchiveEnd=adapter.indexOf('  function openZipTab(',grantedArchiveStart);
+assert.ok(grantedArchiveStart>=0&&grantedArchiveEnd>grantedArchiveStart);
+const grantedWindow={},grantedCalls=[];
+const grantedRoot=new Function('window','pathKey','openZipTab','archiveTab',adapter.slice(grantedArchiveStart,grantedArchiveEnd)+';return externalArchiveRoot')(
+  grantedWindow,JSON.stringify,(...args)=>grantedCalls.push(args),t=>t.kind==='archive'&&t.archive
+);
+assert.equal(grantedWindow.PandoraOpenGrantedArchive(['Interno','file.zip'],'file.zip'),false);
+assert.equal(grantedWindow.PandoraOpenGrantedArchive(['@nested','lease'],'file.zip'),true);
+assert.deepEqual(grantedCalls,[[['@nested','lease'],'file.zip']]);
+assert.ok(grantedRoot({kind:'archive',archive:{path:['@nested','lease']}}));
+assert.equal(grantedRoot({kind:'archive',archive:{path:['@nested','other']}}),false);
+assert.match(adapter,/externalArchiveRoot\(t\)\)\{android\.closeExternalArchive\(\);return\}/);

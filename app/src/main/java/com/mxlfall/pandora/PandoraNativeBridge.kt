@@ -305,6 +305,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         mediaFiles.clear()
         thumbnailCooldown.clear()
         rpgSessionKeys.clear()
+        externalMedia=null
         // Archive credentials and leased files belong to the process, not one WebView.
         // Do not erase protected materializations while a viewer or file task may use them.
         synchronized(thumbnails){thumbnails.evictAll()}
@@ -372,6 +373,31 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         return folder
     }
     private data class NestedZip(val file:File,val depth:Int)
+    private data class ExternalMedia(val token:String,val file:File)
+    private var externalMedia:ExternalMedia?=null
+
+    internal fun mountExternalMedia(file:File):String{
+        require(externalMedia==null&&file.isFile&&file.canRead()&&
+            PandoraExternalFormats.target(file.name,null)?.route==PandoraExternalFormats.Route.MEDIA){"Mídia externa indisponível."}
+        val token=UUID.randomUUID().toString()
+        externalMedia=ExternalMedia(token,file)
+        return JSONArray().put("@external").put(token).put(file.name).toString()
+    }
+
+    internal fun mountExternalArchive(file:File):JSONArray{
+        require(file.isFile&&file.canRead()&&PandoraExternalFormats.target(file.name,null)?.route==PandoraExternalFormats.Route.ARCHIVE){"Compactado externo indisponível."}
+        val token=UUID.randomUUID().toString()
+        nestedZips[token]=NestedZip(file,0)
+        return JSONArray().put("@nested").put(token)
+    }
+    @JavascriptInterface fun closeExternalArchive(){activity.runOnUiThread{(activity as? PandoraWebActivity)?.closeExternalArchive()}}
+    internal fun isExternalPath(path:String):Boolean=runCatching{JSONArray(path).optString(0)=="@external"}.getOrDefault(false)
+    internal fun isReadOnlyViewerPath(path:String):Boolean=isExternalPath(path)||isTrashPath(path)||isArchivePath(path)
+    private fun externalViewerFile(path:String):File{
+        val parts=JSONArray(path);val mount=externalMedia?:error("Mídia externa indisponível.")
+        require(parts.length()==3&&parts.optString(0)=="@external"&&parts.optString(1)==mount.token&&parts.optString(2)==mount.file.name&&mount.file.isFile&&mount.file.canRead()){"Mídia externa indisponível."}
+        return mount.file
+    }
     private val nestedZips=java.util.concurrent.ConcurrentHashMap<String,NestedZip>()
     private fun isNested(parts:JSONArray)=parts.optString(0)=="@nested"
     private fun archiveFile(parts:JSONArray):File{
@@ -395,6 +421,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         return source to entry
     }
     internal fun viewerFile(path: String): File {
+        if(isExternalPath(path))return externalViewerFile(path)
         if(isArchivePath(path)){
             val parts=JSONArray(path)
             val (source,entry)=archiveSource(parts)
@@ -411,6 +438,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
     internal fun viewerType(file: File): String = fileType(file)
     internal fun viewerThumbnail(path: String): android.graphics.Bitmap? {
+        if(isExternalPath(path)){
+            val file=externalViewerFile(path)
+            // Do not retain private incoming content in the persistent thumbnail cache.
+            return runCatching{
+                if(fileType(file)=="video")ThumbnailUtils.createVideoThumbnail(file,Size(192,192),null)
+                else ThumbnailUtils.createImageThumbnail(file,Size(192,192),null)
+            }.getOrNull()
+        }
         if(isArchivePath(path)){
             val parts=JSONArray(path)
             val (source,entry)=archiveSource(parts)
@@ -437,6 +472,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         return bytes
     }
     internal fun viewerRename(path: String, name: String): String {
+        require(!isExternalPath(path)){"O arquivo externo foi recebido somente para leitura."}
         require(!isTrashPath(path)){"Restaure o arquivo antes de renomear."}
         require(!isArchivePath(path)){"Extraia o arquivo antes de modificá-lo."}
         val original = viewerFile(path)
@@ -456,6 +492,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
 
     internal fun viewerReturn(command: String, path: String) {
+        require(!isExternalPath(path)){"O arquivo externo foi recebido somente para leitura."}
         require(!isTrashPath(path)){"Restaure o arquivo primeiro."}
         require(!isArchivePath(path)){"Extraia o arquivo antes de modificá-lo."}
         require(command in setOf("copy", "cut", "locate")) { "Ação inválida." }
@@ -465,6 +502,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }
 
     internal fun viewerTrash(path: String, permanent:Boolean=false): TrashReport {
+        require(!isExternalPath(path)){"O arquivo externo foi recebido somente para leitura."}
         require(!isTrashPath(path)){"Use as operações da lixeira."}
         require(!isArchivePath(path)){"Extraia o arquivo antes de modificá-lo."}
         val source=viewerFile(path)

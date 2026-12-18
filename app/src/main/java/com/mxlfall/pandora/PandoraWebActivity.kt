@@ -37,6 +37,9 @@ import org.json.JSONObject
 class PandoraWebActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private lateinit var bridge: PandoraNativeBridge
+    private var externalArchiveFile:java.io.File?=null
+    private var externalArchivePath:org.json.JSONArray?=null
+    internal fun closeExternalArchive(){if(externalArchiveFile!=null)finish()}
     private var permissionDialogOpen = false
     private var storageGranted = false
     @Volatile internal var returningFromInternalViewer = false
@@ -61,7 +64,7 @@ class PandoraWebActivity : ComponentActivity() {
         if (granted != storageGranted) bridge.invalidateStorageRoots()
         if (granted && !storageGranted && ::webView.isInitialized) webView.reload()
         storageGranted = granted
-        if (!granted && !permissionDialogOpen) {
+        if (!granted && !permissionDialogOpen && externalArchiveFile==null) {
             permissionDialogOpen = true
             AlertDialog.Builder(this)
                 .setTitle("Acesso aos arquivos")
@@ -174,7 +177,16 @@ class PandoraWebActivity : ComponentActivity() {
         safTarget=savedInstanceState?.getString("safTarget")?.let{java.io.File(it)}
         safDialogOpen=safTarget!=null
         applyAppearance()
+        if(intent.hasExtra(PandoraExternalArchiveLaunch.EXTRA)){
+            val file=PandoraExternalArchiveLaunch.take(intent.getStringExtra(PandoraExternalArchiveLaunch.EXTRA).orEmpty())
+            if(file==null){android.widget.Toast.makeText(this,"Abra o compactado novamente.",android.widget.Toast.LENGTH_LONG).show();finish();return}
+            externalArchiveFile=file
+        }
         bridge = PandoraNativeBridge(this)
+        externalArchiveFile?.let{file->
+            try{externalArchivePath=bridge.mountExternalArchive(file)}
+            catch(e:Exception){android.widget.Toast.makeText(this,e.message?:"Compactado indisponível.",android.widget.Toast.LENGTH_LONG).show();finish();return}
+        }
 
         val allowedAssets = setOf(
             "index.html", "style.css", "app.js", "formats.js",
@@ -253,6 +265,10 @@ class PandoraWebActivity : ComponentActivity() {
                 override fun onPageFinished(view:WebView?,url:String?) {
                     super.onPageFinished(view,url)
                     dismissLaunchCover()
+                    val file=externalArchiveFile;val path=externalArchivePath
+                    if(file!=null&&path!=null&&url==PandoraNativeBridge.ORIGIN+"/pandora/index.html"){
+                        view?.evaluateJavascript("window.PandoraOpenGrantedArchive && window.PandoraOpenGrantedArchive("+path.toString()+","+JSONObject.quote(file.name)+")",null)
+                    }
                 }
                 private fun forbidden() =
                     WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
@@ -394,7 +410,7 @@ class PandoraWebActivity : ComponentActivity() {
                     ";window.PandoraViewerReturn && window.PandoraViewerReturn(" + JSONObject.quote(action) + ")"
                 if(callback!="null")webView.post{if(!isFinishing&&!isDestroyed)webView.evaluateJavascript(callback,null)}
             }
-            if (!storageGranted && !permissionDialogOpen) updateStoragePermission()
+            if (!storageGranted && !permissionDialogOpen && externalArchiveFile==null) updateStoragePermission()
         }
     }
 
@@ -406,12 +422,13 @@ class PandoraWebActivity : ComponentActivity() {
     override fun onDestroy() {
         chosenFiles?.onReceiveValue(null)
         chosenFiles = null
+        if(::bridge.isInitialized)bridge.close()
         if (::webView.isInitialized) {
-            bridge.close()
             webView.removeJavascriptInterface("PandoraAndroid")
             webView.stopLoading()
             webView.destroy()
         }
+        externalArchiveFile?.let{file->PandoraFileTasks.cleanupWhenIdle{PandoraExternalCache.release(file)}};externalArchiveFile=null
         super.onDestroy()
     }
 }

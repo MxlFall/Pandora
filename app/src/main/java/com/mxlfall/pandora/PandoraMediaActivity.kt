@@ -39,11 +39,11 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.math.*
 
-internal data class PandoraMediaSession(val bridge: PandoraNativeBridge, val paths: List<String>, val index: Int, val playQueue:Boolean=false)
+internal data class PandoraMediaSession(val bridge: PandoraNativeBridge, val paths: List<String>, val index: Int, val playQueue:Boolean=false,val onClose:(()->Unit)?=null)
 internal object PandoraMediaSessions {
     private val sessions = ConcurrentHashMap<String,PandoraMediaSession>()
-    fun put(value:PandoraMediaSession):String {
-        sessions.clear()
+    @Synchronized fun put(value:PandoraMediaSession):String {
+        require(sessions.size<8){"Muitas aberturas de mídia pendentes."}
         return UUID.randomUUID().toString().also { sessions[it]=value }
     }
     fun take(token:String):PandoraMediaSession? = sessions.remove(token)
@@ -93,7 +93,7 @@ class PandoraMediaActivity:ComponentActivity(){
     private var trashProgressDialog:AlertDialog?=null
     private data class ExportRequest(val path:String,val mime:String,val ext:String,val privateCopy:Boolean=false)
     private var exportRequest:ExportRequest?=null
-    private fun inTrash()=paths.getOrNull(index)?.let{session.bridge.isTrashPath(it)||session.bridge.isArchivePath(it)}==true
+    private fun inTrash()=paths.getOrNull(index)?.let{session.bridge.isReadOnlyViewerPath(it)}==true
     private var imageBackground="auto"
     private var pixelZoom=false
     private var imageDeepZoom=false
@@ -197,7 +197,7 @@ class PandoraMediaActivity:ComponentActivity(){
         val epoch=++prepareEpoch
         val nearby=listOfNotNull(paths.getOrNull(index+navigationDirection),paths.getOrNull(index-navigationDirection))
             .distinct().filter{path->
-                !session.bridge.isArchivePath(path)&&!session.bridge.isTrashPath(path)&&!isVideoPath(path)&&
+                !session.bridge.isReadOnlyViewerPath(path)&&!isVideoPath(path)&&
                     JSONArray(path).let{it.getString(it.length()-1)}.substringAfterLast('.').lowercase() in setOf("jpg","jpeg","jpe","png","bmp")
             }
         synchronized(preparedLock){
@@ -596,7 +596,7 @@ class PandoraMediaActivity:ComponentActivity(){
         resetPageDrag();setChrome(chrome);updateNav();renderThumbnails();setStatus("")
         ui.postDelayed(loadingNotice,350)
         val path=paths[index]
-        getSharedPreferences("pandora.media.queue",MODE_PRIVATE).edit().putString(listKey,path).apply()
+        if(!session.bridge.isExternalPath(path))getSharedPreferences("pandora.media.queue",MODE_PRIVATE).edit().putString(listKey,path).apply()
         executor.execute{
             if(token!=generation)return@execute
             var f:File?=null
@@ -1875,9 +1875,9 @@ class PandoraMediaActivity:ComponentActivity(){
     private fun savePosition(){
         val p=player?:return
         val f=file?:return
-        if(!rememberPosition||p.duration<=0)return
+        if(!rememberPosition||p.duration<=0||playingPath?.let{session.bridge.isExternalPath(it)}==true)return
         val position=p.currentPosition
-        playingPath?.takeUnless{session.bridge.isTrashPath(it)||session.bridge.isArchivePath(it)}?.let{if(position>=1000||p.playbackState==Player.STATE_ENDED)PandoraVideoHistory.record(this,it,position,p.duration,p.playbackState==Player.STATE_ENDED)}
+        playingPath?.takeUnless{session.bridge.isReadOnlyViewerPath(it)}?.let{if(position>=1000||p.playbackState==Player.STATE_ENDED)PandoraVideoHistory.record(this,it,position,p.duration,p.playbackState==Player.STATE_ENDED)}
         PandoraVideoPosition.save(playbackPrefs,f,position,p.duration,p.playbackState==Player.STATE_ENDED)
     }
     private fun restartVideo(){
@@ -2017,7 +2017,7 @@ class PandoraMediaActivity:ComponentActivity(){
         }
     }
     private fun trashSelected(selected:List<String>, permanent:Boolean){
-        if(busy||selected.isEmpty()||selected.any{session.bridge.isArchivePath(it)})return
+        if(busy||selected.isEmpty()||selected.any{session.bridge.isArchivePath(it)||session.bridge.isExternalPath(it)})return
         val oldPath=paths[index];val oldIndex=index
         busy=true;++generation;releasePlayer();clearImage();updateNav();setStatus("Processando seleção…")
         val operation=PandoraOperation("viewer-trash");operation.total=selected.distinct().size
@@ -2109,7 +2109,7 @@ class PandoraMediaActivity:ComponentActivity(){
         val fields=infoKeys()
         val size=if(isVideo)player?.videoSize?.let{it.width.toString()+" × "+it.height}else image.originalSizeLabel()
         val duration=player?.duration?.takeIf{it>=0}?.let{(it/60000).toString()+" min "+(it/1000%60)+" s"}
-        val values=linkedMapOf("format" to "Formato: "+f.extension.uppercase(),"size" to "Tamanho: "+android.text.format.Formatter.formatFileSize(this,f.length()),"resolution" to size?.let{"Resolução: "+it},"duration" to duration?.let{"Duração: "+it},"modified" to "Modificado: "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(f.lastModified())),"path" to f.absolutePath)
+        val values=linkedMapOf("format" to "Formato: "+f.extension.uppercase(),"size" to "Tamanho: "+android.text.format.Formatter.formatFileSize(this,f.length()),"resolution" to size?.let{"Resolução: "+it},"duration" to duration?.let{"Duração: "+it},"modified" to "Modificado: "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(f.lastModified())),"path" to if(paths.getOrNull(index)?.let{session.bridge.isExternalPath(it)}==true)"Arquivo externo (somente leitura)" else f.absolutePath)
         val text=listOf(f.name)+values.filterKeys{it in fields}.values.filterNotNull()
         AlertDialog.Builder(this).setTitle("Propriedades").setMessage(text.joinToString("\n\n")).setNeutralButton("Personalizar"){_,_->chooseInfoFields()}.setPositiveButton("OK",null).show()
     }
@@ -2482,6 +2482,7 @@ class PandoraMediaActivity:ComponentActivity(){
         activeTrashOperation?.cancel();trashProgressDialog?.dismiss();trashProgressDialog=null;dead=true;++generation;ui.removeCallbacksAndMessages(null);executor.shutdownNow();clearPrepared();prepareWorker.shutdownNow();previewWorker.shutdownNow();previewPending.clear();previewCache.evictAll()
         if(::video.isInitialized)releasePlayer()
         if(::image.isInitialized){clearImage();image.closeRegions()}
+        if(::session.isInitialized)session.onClose?.invoke()
         super.onDestroy()
     }
 }
