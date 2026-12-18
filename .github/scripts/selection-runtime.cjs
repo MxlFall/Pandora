@@ -66,7 +66,11 @@ async function hold(expr,label,scroll=true){
 }
 async function nativeDrag(from,to,scroll=true){
   const a=await elementPoint(from,scroll),b=await elementPoint(to,false);
-  adb('shell','input','touchscreen','draganddrop',...pixel(a),...pixel(b),'550');await delay(180);
+  const [x1,y1]=pixel(a),[x2,y2]=pixel(b);
+  const output=execFileSync('adb',['shell','am','instrument','-w','-r','-e','x1',x1,'-e','y1',y1,'-e','x2',x2,'-e','y2',y2,'com.mxlfall.pandora.selectionfixture/.DragInstrumentation'],{encoding:'utf8',timeout:30000}).trim();
+  assert.match(output,/INSTRUMENTATION_RESULT: drag=ok/,'Native drag injection failed: '+output);
+  assert.match(output,/INSTRUMENTATION_CODE: -1(?:\s|$)/,'Native instrumentation did not succeed: '+output);
+  await delay(180);
 }
 async function assertMarked(attr,key){
   await waitFor('Not selected: '+key,()=>selected(key),5);

@@ -64,6 +64,22 @@ timeout 180 bash -c '
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb install "$PANDORA_APK"
+# Build a separate, self-targeted instrumentation APK solely for test input.
+# It runs no activity and injects a real Android MotionEvent stream into the
+# foreground Pandora window. Never package it with Pandora or publish it.
+fixture=".github/fixtures/selection-input"
+input_tmp="$RUNNER_TEMP/selection-input"
+tools="$ANDROID_HOME/build-tools/35.0.0"
+androidjar="$ANDROID_HOME/platforms/android-35/android.jar"
+mkdir -p "$input_tmp/classes" "$input_tmp/dex"
+javac -encoding UTF-8 -source 8 -target 8 -classpath "$androidjar" -d "$input_tmp/classes" "$fixture/"*.java
+"$tools/d8" --lib "$androidjar" --output "$input_tmp/dex" $(find "$input_tmp/classes" -name '*.class')
+"$tools/aapt2" link -I "$androidjar" --manifest "$fixture/AndroidManifest.xml" -o "$input_tmp/unsigned.apk"
+(cd "$input_tmp/dex" && zip -q "$input_tmp/unsigned.apk" classes.dex)
+"$tools/zipalign" -f 4 "$input_tmp/unsigned.apk" "$input_tmp/aligned.apk"
+keytool -genkeypair -keystore "$input_tmp/debug.jks" -storepass android -keypass android -alias fixture -keyalg RSA -keysize 2048 -validity 30 -dname CN=PandoraSelectionTest >/dev/null 2>&1
+"$tools/apksigner" sign --ks "$input_tmp/debug.jks" --ks-key-alias fixture --ks-pass pass:android --key-pass pass:android --out "$input_tmp/fixture.apk" "$input_tmp/aligned.apk"
+adb install "$input_tmp/fixture.apk"
 pkg=com.mxlfall.pandora
 if [[ "$API" == 29 ]]; then
     adb shell pm grant "$pkg" android.permission.READ_EXTERNAL_STORAGE

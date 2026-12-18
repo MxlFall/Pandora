@@ -6,6 +6,7 @@ on:
       - '.github/workflows/android-selection-smoke.yml'
       - '.github/scripts/test-selection-runtime.sh'
       - '.github/scripts/selection-runtime.cjs'
+      - '.github/fixtures/selection-input/**'
   workflow_dispatch:
 
 permissions:
