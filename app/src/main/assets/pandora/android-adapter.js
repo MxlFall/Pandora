@@ -897,7 +897,7 @@
     }
     if(action==='trashselect'){command('select');return}
     if(action==='trashall'){command('selectall');return}
-    if(action==='trashcancel'){exitSelection();return}
+    if(action==='trashcancel'){exitSelection(false);return}
     if(action==='trashempty'){if(t.path.length===1)emptyTrashDialog();return}
     const names=selectedNames(t);
     if (!names.length) return;
@@ -1853,7 +1853,7 @@
       if($('menu').querySelector('.menu-heading [data-menu="main"]'))mainMenu();else hideMenu();
       return true;
     }
-    if (selectionMode) { exitSelection();return true; }
+    if (selectionMode) { exitSelection(false);return true; }
     if (searchOpen) { closeSearch();return true; }
     if(current().kind==='home'||(externalArchiveRoot(current())&&!current().archive.folder)) return false;
     parent();return true;

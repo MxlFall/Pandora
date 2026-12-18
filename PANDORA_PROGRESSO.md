@@ -204,3 +204,5 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
 - Testes locais: parser JS, guard de sintaxe WebView antiga, regressão visual/transferência/numeração, controlador de toque prolongado/arraste/intervalo e DOM de seleção com identidade do preview preservada. Sem teste real de interação no WebView/Moto E7 nesta etapa: binário local Chromium indisponível. Medir latência e verificar gestos no aparelho antes de liberar.
 - Smoke externo da etapa anterior: GitHub Actions run 50276106806 concluído com sucesso em API 29 e API 35. Não confundir com validação dos gestos desta etapa.
 - Nenhuma mudança de versão, assinatura ou configuração de release. Próxima etapa: validar interação no Android e continuar otimizações planejadas; versão 0.40 permanece reservada ao encerramento.
+
+- Revisão de integração: encerramento após operações que modificam arquivos/favoritos/visibilidade continua executando renderização real; somente cancelamento simples evita a atualização completa. Isso preserva a atualização dos dados após mutações.
