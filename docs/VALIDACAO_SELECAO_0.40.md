@@ -26,3 +26,9 @@ Base: `441692573aa690c96530d12d927baeabb3faf69c`, branch `reconstrucao/pandora-0
 - Buffer de 64 KiB alocado uma vez sob demanda por transferência, reutilizado na cópia e na leitura de verificação de diversos arquivos. Sem diminuir a proteção SHA-256 ou o flush/sync. Uma consulta de atributos fornece tamanho e data; recusa arquivo não regular. Locks distinguem leitura e escrita também ao entrar diretamente no motor local. Links simbólicos quebrados no destino passam a contar como colisões.
 - Reconhecimento por extensão preserva a precedência de sufixos compostos e arquivos ocultos, sem listas intermediárias/split por nome. Testes de equivalência, Unicode e pontos repetidos adicionados.
 - Testes JVM: identidade do arquivo no movimento direto, fallback forçado de cópia verificada, preservação de conteúdo em diferentes tamanhos, recusa de links no interior da árvore, destino com link quebrado. Smoke real: cópia e transferência de pasta descartável via ponte compartilhada, SHA-256 antes e depois e preservação da origem da cópia. Novos resultados ainda pendentes de CI. Sem alterar versão, assinatura ou publicar APK.
+
+## Continuidade — metadados de áudio e encerramento da indexação
+
+- Evita consultas de gêneros quando não há faixas no MediaStore ou os gêneros de todas as faixas já foram encontrados; pula categorias vazias, tenta a chave de caminho direto antes de canonicalizar cada membro. Preserva primeiro gênero não vazio por faixa e não altera tipos/ordem de módulos. O fallback por sistema de arquivos continua ativo.
+- Interrupção do executor durante fechamento/destruição do aplicativo não é mais absorvida como erro opcional de MediaStore. Verificação também por item em diretórios grandes; queries que já estão bloqueadas no provedor ainda podem demorar para retornar. Não adiciona botão de cancelar varredura.
+- Testes de exceção opcional, interrupção anterior e durante query; testes Android ainda pendentes. Sem APK de distribuição.

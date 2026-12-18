@@ -44,44 +44,69 @@ internal object PandoraModuleIndex {
         duration>=1200000L->"episode"
         else->"short"
     }
+    internal fun requireActiveScan(){
+        if(Thread.currentThread().isInterrupted)throw InterruptedException("Indexação interrompida.")
+    }
+
+    /** Unsupported MediaStore queries are optional, but interruption is not.
+     * Do not keep scanning a destroyed Activity's executor. */
+    internal fun readProvider(block:()->Unit){
+        requireActiveScan()
+        try{block()}catch(e:InterruptedException){throw e}
+        catch(_:Exception){ /* OEM provider may not implement this collection. */ }
+        requireActiveScan()
+    }
+
     private fun tags(context:Context):Map<String,Tags>{
         val result=HashMap<String,Tags>()
         val resolver=context.contentResolver
         fun canonical(path:String)=runCatching{File(path).canonicalPath}.getOrDefault(path)
-        runCatching{
+        readProvider{
             resolver.query(MediaStore.Audio.Media.getContentUri("external"),
                 arrayOf("_data","title","artist","album","duration","is_music","year"),null,null,null)?.use{c->
-                while(c.moveToNext()&&result.size<MAX_ITEMS){
+                while(result.size<MAX_ITEMS&&c.moveToNext()){
+                    requireActiveScan()
                     val path=c.getString(0)?:continue
                     result[canonical(path)]=Tags(c.getString(1).orEmpty(),c.getString(2).orEmpty(),c.getString(3).orEmpty(),
                         duration=c.getLong(4).coerceAtLeast(0),music=c.getInt(5)!=0,year=c.getInt(6).coerceAtLeast(0))
                 }
             }
         }
-        // Genres on Android 10 use the genre/member collection; unsupported
-        // OEM providers simply leave the genre empty.
-        runCatching{
+        // Android 10 uses the genre/member collection. Skip it entirely unless
+        // audio rows need genre enrichment, and stop once all are assigned.
+        var missingGenres=result.size
+        if(missingGenres>0)readProvider{
             resolver.query(MediaStore.Audio.Genres.getContentUri("external"),arrayOf("_id","name"),null,null,null)?.use{g->
                 var count=0
-                while(g.moveToNext()&&count++<250){
+                while(missingGenres>0&&count<250&&g.moveToNext()){
+                    requireActiveScan();count++
                     val genre=g.getString(1).orEmpty()
-                    runCatching{
+                    if(genre.isBlank())continue
+                    readProvider{
                         resolver.query(MediaStore.Audio.Genres.Members.getContentUri("external",g.getLong(0)),
                             arrayOf("_data"),null,null,null)?.use{members->
                             var read=0
-                            while(members.moveToNext()&&read++<MAX_PER_KIND){
+                            while(missingGenres>0&&read<MAX_PER_KIND&&members.moveToNext()){
+                                requireActiveScan();read++
                                 val path=members.getString(0)?:continue
-                                val key=canonical(path);val old=result[key]?:continue
-                                if(old.genre.isBlank())result[key]=old.copy(genre=genre)
+                                // MediaStore often already returns canonical _data.
+                                // Only resolve aliases where lookup by raw path misses.
+                                val key=if(path in result)path else canonical(path)
+                                val old=result[key]?:continue
+                                if(old.genre.isBlank()){
+                                    result[key]=old.copy(genre=genre)
+                                    missingGenres--
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        runCatching{
+        readProvider{
             resolver.query(MediaStore.Video.Media.getContentUri("external"),arrayOf("_data","title","duration","width","height"),null,null,null)?.use{c->
-                while(c.moveToNext()&&result.size<MAX_ITEMS){
+                while(result.size<MAX_ITEMS&&c.moveToNext()){
+                    requireActiveScan()
                     val path=c.getString(0)?:continue
                     result[canonical(path)]=Tags(title=c.getString(1).orEmpty(),duration=c.getLong(2).coerceAtLeast(0),width=c.getInt(3).coerceAtLeast(0),height=c.getInt(4).coerceAtLeast(0))
                 }
@@ -118,6 +143,7 @@ internal object PandoraModuleIndex {
         val locations=roots.entries.map{it.key to it.value.canonicalPath}.sortedByDescending{it.second.length}
         var dirs=0;var truncated=false
         fun include(file:File){
+            requireActiveScan()
             if(total>=MAX_ITEMS){truncated=true;return}
             val models=catalogue.recognize(file.name)
             val actualExt=file.extension.lowercase(Locale.ROOT)
@@ -164,7 +190,7 @@ internal object PandoraModuleIndex {
         // Seed the first results from MediaStore, then enrich by real filesystem
         // discovery (including .nomedia and hidden folders). Deduplicate paths.
         for(path in metadata.keys){
-            if(Thread.currentThread().isInterrupted)throw InterruptedException("Indexação interrompida.")
+            requireActiveScan()
             if(total>=MAX_ITEMS){truncated=true;break}
             include(File(path))
         }
@@ -173,13 +199,14 @@ internal object PandoraModuleIndex {
             queue.addLast(root to 0)
         }
         while(queue.isNotEmpty()&&dirs<MAX_DIRS&&total<MAX_ITEMS){
-            if(Thread.currentThread().isInterrupted)throw InterruptedException("Indexação interrompida.")
+            requireActiveScan()
             val (folder,depth)=queue.removeFirst()
             if(depth>32||!folder.isDirectory||!folder.canRead())continue
             val canonical=runCatching{folder.canonicalPath}.getOrNull()?:continue
             if(!locations.any{PandoraPathPolicy.isInside(it.second,canonical)}||!visited.add(canonical))continue
             dirs++
             for(file in folder.listFiles().orEmpty()){
+                requireActiveScan()
                 if(total>=MAX_ITEMS){truncated=true;break}
                 if(java.nio.file.Files.isSymbolicLink(file.toPath()))continue
                 if(file.isDirectory){

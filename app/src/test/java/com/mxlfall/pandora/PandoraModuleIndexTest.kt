@@ -47,4 +47,33 @@ class PandoraModuleIndexTest {
             assertEquals(legacy,PandoraReading.key(file))
         }finally{file.delete()}
     }
+    @Test fun optionalProviderFailureDoesNotPreventFilesystemFallback(){
+        PandoraModuleIndex.readProvider { throw IllegalStateException("Unsupported test provider") }
+    }
+
+    @Test fun cancelledProviderReadDoesNotContinue(){
+        var ran=false
+        Thread.currentThread().interrupt()
+        try{
+            org.junit.Assert.assertThrows(InterruptedException::class.java){
+                PandoraModuleIndex.readProvider { ran=true }
+            }
+            assertFalse(ran)
+            assertTrue(Thread.currentThread().isInterrupted)
+        }finally{Thread.interrupted()}
+    }
+
+    @Test fun interruptionInsideProviderIsNotSwallowed(){
+        org.junit.Assert.assertThrows(InterruptedException::class.java){
+            PandoraModuleIndex.readProvider { throw InterruptedException("Cancelled provider") }
+        }
+        try{
+            org.junit.Assert.assertThrows(InterruptedException::class.java){
+                PandoraModuleIndex.readProvider {
+                    Thread.currentThread().interrupt()
+                    throw IllegalStateException("Provider closed")
+                }
+            }
+        }finally{Thread.interrupted()}
+    }
 }
