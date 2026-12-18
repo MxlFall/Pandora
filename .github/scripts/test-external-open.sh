@@ -43,6 +43,7 @@ cleanup(){
         timeout 15 adb exec-out screencap -p > "$dir/screen.png"
         timeout 20 adb shell uiautomator dump /sdcard/external-diagnostic.xml > "$dir/dump.log" 2>&1
         timeout 10 adb exec-out cat /sdcard/external-diagnostic.xml > "$dir/window.xml"
+        head -c 12000 "$dir/window.xml" || true
         timeout 10 adb logcat -d -t 1800 > "$dir/logcat.txt"
         timeout 10 adb shell dumpsys activity activities > "$dir/activities.txt"
         timeout 10 adb shell dumpsys webviewupdate > "$dir/webview.txt"
@@ -85,7 +86,19 @@ def wait_until(predicate,label,seconds=50):
 def screen_contains(label):
     adb('shell','uiautomator','dump','/sdcard/external-test.xml',timeout=15)
     root=ET.fromstring(adb('exec-out','cat','/sdcard/external-test.xml'))
-    return any(label in n.attrib.get(k,'') for n in root.iter('node') for k in ('text','content-desc'))
+    # The first immersive viewer on a fresh Android installation is covered
+    # by the OS's own introductory popup. Close only that identified system
+    # popup; the original filename/content assertion still has to pass.
+    nodes=list(root.iter('node'))
+    if any(n.get('resource-id')=='android:id/immersive_cling_title' for n in nodes):
+        button=next((n for n in nodes if n.get('resource-id')=='android:id/ok' and n.get('package')=='android'),None)
+        if button is not None:
+            import re
+            x,y,u,v=map(int,re.findall(r'\d+',button.get('bounds','')))
+            adb('shell','input','tap',str((x+u)//2),str((y+v)//2))
+            print('Dismissed Android immersive-mode introduction',flush=True)
+            return False
+    return any(label in n.attrib.get(k,'') for n in nodes for k in ('text','content-desc'))
 def source_checksum(name):
     return adb('shell','run-as',origin,'sha256sum','files/'+name)
 def clean():
