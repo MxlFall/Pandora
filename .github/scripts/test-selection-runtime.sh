@@ -20,7 +20,7 @@ fi
 test -e /dev/kvm
 sudo chown "$(id -un)" /dev/kvm
 export ANDROID_SERIAL=emulator-5554
-"$ANDROID_HOME/emulator/emulator" -avd pandora-selection -port 5554 -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect -no-metrics > "$RUNNER_TEMP/selection-emulator.log" 2>&1 &
+"$ANDROID_HOME/emulator/emulator" -avd pandora-selection -port 5554 -no-window -no-snapshot -noaudio -no-boot-anim -memory 3072 -gpu swiftshader_indirect -no-metrics > "$RUNNER_TEMP/selection-emulator.log" 2>&1 &
 emu=$!
 dir="$RUNNER_TEMP/selection-diagnostics"
 mkdir -p "$dir"
@@ -29,7 +29,7 @@ cleanup(){
     trap - EXIT
     set +e
     timeout 15 adb exec-out screencap -p > "$dir/screen.png"
-    timeout 10 adb logcat -d -t 2000 > "$dir/logcat.txt"
+    timeout 20 adb logcat -b all -d > "$dir/logcat.txt"
     timeout 10 adb shell dumpsys webviewupdate > "$dir/webview.txt"
     timeout 10 adb shell dumpsys activity activities > "$dir/activities.txt"
     adb forward --remove tcp:9222
@@ -45,6 +45,22 @@ for i in {1..90}; do
 done
 adb get-state
 timeout 160 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 3; done'
+# sys.boot_completed can be set before the initial system-server/Google
+# image setup has settled. Require the same system-server PID for 30 seconds.
+# This is emulator preparation, not a retry of product behavior.
+timeout 180 bash -c '
+    stable=0; previous=""
+    until ((stable >= 6)); do
+        current=$(adb shell pidof system_server 2>/dev/null | tr -d "\r" || true)
+        if [[ -n "$current" && "$current" == "$previous" ]] && adb shell dumpsys activity activities >/dev/null 2>&1; then
+            stable=$((stable+1))
+        else
+            stable=0
+        fi
+        previous="$current"
+        sleep 5
+    done
+'
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb install "$PANDORA_APK"
@@ -75,6 +91,7 @@ with zipfile.ZipFile(root/"selection-archive.zip","w",zipfile.ZIP_DEFLATED) as z
     for x in range(16): z.writestr(f"entry-{x:02}.txt",f"fixture {x}")
 PY
 adb push "$SELECTION_FIXTURE" /sdcard/ >/dev/null
+adb logcat -c
 adb shell am start -W -n "$pkg/.PandoraWebActivity"
 pid=""
 for i in {1..45}; do
@@ -84,5 +101,5 @@ for i in {1..45}; do
 done
 [[ -n "$pid" ]]
 adb forward tcp:9222 "localabstract:webview_devtools_remote_$pid"
-node .github/scripts/selection-runtime.cjs | tee "$dir/result.txt"
+node .github/scripts/selection-runtime.cjs 2>&1 | tee "$dir/result.txt"
 printf '\nSelection runtime smoke passed on API %s. Diagnostic timings belong to the emulator only.\n' "$API" >> "$GITHUB_STEP_SUMMARY"

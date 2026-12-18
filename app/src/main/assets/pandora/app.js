@@ -1727,10 +1727,17 @@ $('pages').addEventListener('click',e=>{
  const file=e.target.closest('[data-file]');if(file){const t=current(),n=file.dataset.file;if(selectionMode){selectionTap(t,n);return}if(file.dataset.type==='folder'){t.path.push(n);t.title=n;t.selected.clear();render()}else openInternalFile(n,file.dataset.type,t.path)}}
 );
 // Android touch events remain usable when native scrolling cancels pointer events.
-let longTimer=null,longStart=null,blockedClickUntil=0,edgeFrame=0;
+let longTimer=null,longStart=null,blockedClickUntil=0,edgeFrame=0,longTouchPointerId=null;
 function selectionTarget(node){return node&&node.closest?node.closest(selectionSelector):null;}
 function applyDragKeys(selected,visited,keys,mark){const changed=[];for(const key of keys){if(key==null||visited.has(key))continue;visited.add(key);if(mark&&!selected.has(key)){selected.add(key);changed.push(key);}else if(!mark&&selected.has(key)){selected.delete(key);changed.push(key);}}return changed;}
-function cancelLongPress(){clearTimeout(longTimer);longTimer=null;longStart=null;if(edgeFrame)cancelAnimationFrame(edgeFrame);edgeFrame=0;}
+function deferGestureRefresh(t){
+ if(!longStart||longStart.tab!==t||longStart.location!==selectionLocation(t))return false;
+ longStart.refreshPending=true;return true;
+}
+function cancelLongPress(){
+ const p=longStart;clearTimeout(longTimer);longTimer=null;longStart=null;if(edgeFrame)cancelAnimationFrame(edgeFrame);edgeFrame=0;
+ if(p&&p.refreshPending)setTimeout(()=>{if(current()!==p.tab||p.location!==selectionLocation(p.tab))return;if(!deferGestureRefresh(p.tab))render();},p.held?0:350);
+}
 function dragHit(p,x,y){const node=selectionTarget(document.elementFromPoint(x,y));return node&&p.page.contains(node)&&selectionNodeAllowed(p.tab,node)?selectionKey(node):null;}
 function dragPaint(p,x,y){
  const distance=Math.hypot(x-p.x,y-p.y),steps=Math.max(1,Math.min(80,Math.ceil(distance/14))),keys=[];
@@ -1748,7 +1755,7 @@ function startLongPress(node,x,y,id,source){
  const target=selectionTarget(node),t=current();if(!target||!['folder','archive','gallery','module','favorites'].includes(t.kind)||(selectionMode&&!selectionNodeAllowed(t,target)))return;
  const page=target.closest('[data-page]');if(!page||page.dataset.page!==String(active))return;
  const key=selectionKey(target);if(key==null)return;
- const p={x,y,id,source,tab:t,location:selectionLocation(t),page,key,held:false,visited:new Set()};longStart=p;
+ const p={x,y,id,source,pointerId:source==='touch'?longTouchPointerId:null,tab:t,location:selectionLocation(t),page,key,held:false,visited:new Set()};longStart=p;
  longTimer=setTimeout(()=>{
   if(longStart!==p||current()!==t||p.location!==selectionLocation(t))return;
   p.held=true;swStart=null;const q=searchQuery(t);beginSelection(t,t.kind==='gallery'?(target.hasAttribute('data-gallery-album')?'album':'media'):null);p.location=selectionLocation(t);
@@ -1764,13 +1771,21 @@ function moveLongPress(x,y,id,e){
  if(e.cancelable)e.preventDefault();swStart=null;dragPaint(p,x,y);if(p.source==='touch'&&!edgeFrame)edgeFrame=requestAnimationFrame(()=>dragEdge(p));
 }
 function finishLongPress(id,e){const p=longStart;if(!p||p.id!==id)return;if(p.held){blockedClickUntil=Date.now()+550;swStart=null;if(e.cancelable)e.preventDefault();}cancelLongPress();}
+// A WebView can retarget pointer events if the original touch node is removed.
+// Touch stays authoritative for scrolling; a matching pointer release also
+// samples the final position and prevents a stranded hold from selecting later.
+function touchPointerGesture(e,release=false){
+ const p=longStart;if(!p||p.source!=='touch'||p.pointerId!==e.pointerId)return;
+ if(p.held)moveLongPress(e.clientX,e.clientY,p.id,e);
+ if(release)finishLongPress(p.id,e);
+}
 for(const type of ['contextmenu','selectstart','dragstart'])$('pages').addEventListener(type,e=>{if(selectionTarget(e.target)||e.target.closest('.gallery-tile'))e.preventDefault();},true);
 $('pages').addEventListener('touchstart',e=>{if(e.touches.length!==1){if(longStart&&longStart.held)blockedClickUntil=Date.now()+550;cancelLongPress();return;}const t=e.changedTouches[0];startLongPress(e.target,t.clientX,t.clientY,t.identifier,'touch');},{capture:true,passive:true});
 document.addEventListener('touchmove',e=>{if(e.touches.length!==1){if(longStart&&longStart.held)blockedClickUntil=Date.now()+550;cancelLongPress();return;}const t=e.touches[0];moveLongPress(t.clientX,t.clientY,t.identifier,e);},{capture:true,passive:false});
-for(const type of ['touchend','touchcancel'])document.addEventListener(type,e=>{for(const t of e.changedTouches)finishLongPress(t.identifier,e);},{capture:true,passive:false});
-document.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button===0)startLongPress(e.target,e.clientX,e.clientY,e.pointerId,'mouse');},true);
-document.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')moveLongPress(e.clientX,e.clientY,e.pointerId,e);},true);
-for(const type of ['pointerup','pointercancel'])document.addEventListener(type,e=>{if(e.pointerType==='mouse')finishLongPress(e.pointerId,e);},true);
+for(const type of ['touchend','touchcancel'])document.addEventListener(type,e=>{for(let i=0;i<e.changedTouches.length;i++){const t=e.changedTouches[i];if(type==='touchend'&&longStart&&longStart.held)moveLongPress(t.clientX,t.clientY,t.identifier,e);finishLongPress(t.identifier,e);}},{capture:true,passive:false});
+document.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button===0)startLongPress(e.target,e.clientX,e.clientY,e.pointerId,'mouse');else if(e.pointerType==='touch'&&e.isPrimary!==false)longTouchPointerId=e.pointerId;},true);
+document.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')moveLongPress(e.clientX,e.clientY,e.pointerId,e);else if(e.pointerType==='touch')touchPointerGesture(e);},true);
+for(const type of ['pointerup','pointercancel'])document.addEventListener(type,e=>{if(e.pointerType==='mouse')finishLongPress(e.pointerId,e);else if(e.pointerType==='touch'&&type==='pointerup'){touchPointerGesture(e,true);if(longTouchPointerId===e.pointerId)longTouchPointerId=null;}},true);
 document.addEventListener('click',e=>{if(blockedClickUntil>Date.now()&&$('pages').contains(e.target)){blockedClickUntil=0;e.preventDefault();e.stopImmediatePropagation();}},true);
 function gallerySelected(t=current()){if(galleryAlbumMode(t))return [];const model=selectionModel(t);return [...t.selected].filter(k=>model.byKey.has(k)).sort((a,b)=>model.order.get(a)-model.order.get(b)).map(k=>model.byKey.get(k))}
 function pathSelectedRows(t){const model=selectionModel(t);return [...t.selected].filter(k=>model.byKey.has(k)).sort((a,b)=>model.order.get(a)-model.order.get(b)).map(k=>model.byKey.get(k));}

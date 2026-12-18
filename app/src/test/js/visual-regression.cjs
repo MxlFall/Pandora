@@ -194,6 +194,13 @@ moveLongPress(50,50,7,e);assert.equal(t.selected.has('b'),true);assert.equal(ref
 finishLongPress(7,e);assert.equal(longStart,null);assert.equal(prevented,2);
 selectionMode=false;t.selected.clear();startLongPress(node,0,0,8,'touch');moveLongPress(0,40,8,e);
 assert.equal(fired,null);assert.equal(selectionMode,false);
+// Native pointer release can arrive on a different node when WebView retargets it.
+t.selected.clear();longTouchPointerId=42;startLongPress(node,0,0,9,'touch');fired();
+assert.equal(deferGestureRefresh(t),true);assert.equal(longStart.refreshPending,true);
+touchPointerGesture({pointerId:43,clientX:90,clientY:10,cancelable:false},true);
+assert.equal(longStart.id,9);assert.equal(t.selected.has('b'),false);
+touchPointerGesture({pointerId:42,clientX:90,clientY:10,cancelable:false},true);
+assert.equal(longStart,null);assert.equal(t.selected.has('b'),true);assert.equal(typeof fired,'function');
 `)(assert);
 console.log('Pandora hold/move/release and inclusive range controller checks OK');
 

@@ -699,7 +699,7 @@
   let galleryScan=null,galleryError='',galleryTruncated=false;
   function publishGalleryRows(rows,status){
     indexedMedia=rows;galleryRevision++;galleryCache.clear();mediaStatus=status;
-    if(((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='gallery')render();
+    if(current().kind==='gallery'&&!deferGestureRefresh(current()))render();
   }
   function pollGalleryIndex(scan){
     if(galleryScan!==scan)return;
@@ -725,7 +725,7 @@
       lastMediaScan=Date.now();
       if(scan.result.ok)publishGalleryRows(scan.rows,'ready');
       else if(scan.rows.length&&!scan.keepOld)publishGalleryRows(scan.rows,'ready');
-      else{mediaStatus=indexedMedia.length?'ready':'failed';if(((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='gallery')render()}
+      else{mediaStatus=indexedMedia.length?'ready':'failed';if(current().kind==='gallery'&&!deferGestureRefresh(current()))render()}
       if(scan.result.ok&&galleryDirty&&((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='gallery')requestMediaIndex(true);
     }
   }
