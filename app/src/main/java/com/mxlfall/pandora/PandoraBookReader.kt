@@ -202,7 +202,7 @@ internal object PandoraBookReader {
             offsets.add(raf.length());lengths.add(bytes.size)
             raf.write(bytes)
         }
-        override val size:get()=offsets.size
+        override val size: Int get() = offsets.size
         override fun get(index:Int):String{
             if(index !in offsets.indices)throw IndexOutOfBoundsException(index.toString())
             raf.seek(offsets[index])
