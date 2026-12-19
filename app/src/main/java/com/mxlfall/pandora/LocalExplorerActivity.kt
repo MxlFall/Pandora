@@ -116,7 +116,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -177,7 +176,8 @@ class LocalExplorerActivity : ComponentActivity() {
         var selectionAnchor by remember { mutableStateOf<String?>(null) }
         var rangeMode by remember { mutableStateOf(false) }
         val itemBounds = remember { HashMap<String, Rect>() }
-        val containerBounds = remember { arrayOfNulls<Rect>(1) }
+        val containerOrigin = remember { arrayOfNulls<Offset>(1) }
+        var selectionDragActive by remember { mutableStateOf(false) }
         val listState = rememberLazyListState()
         val gridState = rememberLazyGridState()
         var pending by remember { mutableStateOf<TransferRequest?>(null) }
@@ -365,7 +365,7 @@ class LocalExplorerActivity : ComponentActivity() {
         }
 
         fun trackItemBounds(path: String): Modifier = Modifier
-            .onGloballyPositioned { itemBounds[path] = it.boundsInWindow() }
+            .onGloballyPositioned { coords -> itemBounds[path] = coords.boundsInRoot() }
 
         fun itemAt(position: Offset): String? {
             val paths = visiblePaths.value
@@ -376,81 +376,45 @@ class LocalExplorerActivity : ComponentActivity() {
             }?.key
         }
 
-        fun selectionDragModifier(onScroll: suspend (Float) -> Unit): Modifier =
-            Modifier.pointerInput(Unit) {
-                val edge = with(density) { 48.dp.toPx() }
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var moved = false
-                    var released = false
-                    withTimeoutOrNull(viewConfiguration.longPressTimeout) {
-                        while (!moved && !released) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id }
-                            if (change == null) {
-                                released = true
-                                break
-                            }
-                            if (!change.pressed) {
-                                released = true
-                            } else {
-                                val dx = change.position.x - down.position.x
-                                val dy = change.position.y - down.position.y
-                                val slop = viewConfiguration.touchSlop
-                                if (dx * dx + dy * dy > slop * slop) moved = true
-                            }
+        fun selectionDragModifier(): Modifier = Modifier.pointerInput(Unit) {
+            val slop = with(density) { 12.dp.toPx() }
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var activated = false
+                var addMode = true
+                var lastHit: String? = null
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) break
+                    val origin = containerOrigin[0]
+                    val position = if (origin == null) change.position
+                    else Offset(origin.x + change.position.x, origin.y + change.position.y)
+                    if (!activated) {
+                        if (selectionDragActive) {
+                            val firstHit = itemAt(position) ?: break
+                            activated = true
+                            selectionMode = true
+                            addMode = firstHit !in selected
+                            if (addMode) selected = selected + firstHit
+                            lastHit = firstHit
+                        } else {
+                            val dx = change.position.x - down.position.x
+                            val dy = change.position.y - down.position.y
+                            if (dx * dx + dy * dy > slop * slop) break
                         }
-                    }
-                    if (moved || released) return@awaitEachGesture
-                    val firstHit = itemAt(down.position) ?: return@awaitEachGesture
-                    selectionMode = true
-                    val wasSelected = firstHit in selected
-                    if (!wasSelected) selected = selected + firstHit
-                    val addMode = !wasSelected
-                    var lastHit = firstHit
-                    var autoScroll: Job? = null
-                    var autoDirection = 0f
-                    fun updateAutoScroll(position: Offset) {
-                        val bounds = containerBounds[0] ?: return
-                        val direction = when {
-                            position.y < bounds.top + edge -> -1f
-                            position.y > bounds.bottom - edge -> 1f
-                            else -> 0f
+                    } else {
+                        change.consume()
+                        val hit = itemAt(position)
+                        if (hit != null && hit != lastHit) {
+                            lastHit = hit
+                            selected = if (addMode) selected + hit else selected - hit
                         }
-                        if (direction != autoDirection) {
-                            autoScroll?.cancel()
-                            autoScroll = null
-                            autoDirection = direction
-                            if (direction != 0f) {
-                                autoScroll = launch {
-                                    while (true) {
-                                        onScroll(direction * 24f)
-                                        delay(16)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    try {
-                        updateAutoScroll(down.position)
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            change.consume()
-                            val position = change.position
-                            val hit = itemAt(position)
-                            if (hit != null && hit != lastHit) {
-                                lastHit = hit
-                                selected = if (addMode) selected + hit else selected - hit
-                            }
-                            updateAutoScroll(position)
-                        }
-                    } finally {
-                        autoScroll?.cancel()
                     }
                 }
+                selectionDragActive = false
             }
+        }
 
         fun chooseFiles(move: Boolean) {
             val chosen = visible.filter { it.absolutePath in selected }
@@ -1126,8 +1090,8 @@ class LocalExplorerActivity : ComponentActivity() {
                         }
                         LazyVerticalGrid(
                             modifier = Modifier.fillMaxSize().then(tabSwipe)
-                                .onGloballyPositioned { containerBounds[0] = it.boundsInWindow() }
-                                .then(selectionDragModifier(onScroll = { delta -> gridState.scrollBy(delta) })),
+                                .onGloballyPositioned { containerOrigin[0] = it.positionInRoot() }
+                                .then(selectionDragModifier()),
                             state = gridState,
                             columns = GridCells.Fixed(cols),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -1147,6 +1111,7 @@ class LocalExplorerActivity : ComponentActivity() {
                                         onLongClick = {
                                             selectionMode = true
                                             selected = selected + file.absolutePath
+                                            selectionDragActive = true
                                         }
                                     ).padding(horizontal = 2.dp, vertical = 7.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1183,8 +1148,8 @@ class LocalExplorerActivity : ComponentActivity() {
                         val compact = options.layout == ExplorerLayout.COMPACT
                         LazyColumn(
                             modifier = Modifier.fillMaxSize().then(tabSwipe)
-                                .onGloballyPositioned { containerBounds[0] = it.boundsInWindow() }
-                                .then(selectionDragModifier(onScroll = { delta -> listState.scrollBy(delta) })),
+                                .onGloballyPositioned { containerOrigin[0] = it.positionInRoot() }
+                                .then(selectionDragModifier()),
                             state = listState
                         ) {
                             items(visible, key = { it.absolutePath }) { file ->
@@ -1201,6 +1166,7 @@ class LocalExplorerActivity : ComponentActivity() {
                                         onLongClick = {
                                             selectionMode = true
                                             selected = selected + file.absolutePath
+                                            selectionDragActive = true
                                         }
                                     ).padding(horizontal = 12.dp,
                                         vertical = if (compact) 5.dp else 10.dp),

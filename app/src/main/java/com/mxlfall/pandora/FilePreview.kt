@@ -47,6 +47,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import com.caverock.androidsvg.SVG
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
@@ -116,15 +117,16 @@ private fun decodeScaled(file: File, requestedPx: Int): Bitmap? {
 }
 
 private fun decodeBytes(bytes: ByteArray?, requestedPx: Int): Bitmap? {
-    if (bytes.isNullOrEmpty()) return null
+    if (bytes == null || bytes.size == 0) return null
+    val data = bytes
     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    BitmapFactory.decodeByteArray(data, 0, data.size, opts)
     val largest = maxOf(opts.outHeight, opts.outWidth)
     if (largest <= 0) return null
     val sample = if (largest <= requestedPx) 1
     else Integer.highestOneBit(largest / requestedPx).coerceAtLeast(1)
     return BitmapFactory.decodeByteArray(
-        bytes, 0, bytes.size,
+        data, 0, data.size,
         BitmapFactory.Options().apply { inSampleSize = sample }
     )
 }
@@ -159,6 +161,28 @@ private fun apkPng(ctx: Context, file: File): ByteArray? {
     }
 }
 
+/**
+ * Rasteriza SVG validado por PandoraSvgPreview (sem recursos externos, tamanho
+ * limitado) com androidsvg, já dependência do projeto. Não rasteriza o arquivo
+ * inteiro em memória: o bitmap resultante é limitado à dimensão solicitada.
+ */
+private fun renderSvg(file: File, requestedPx: Int): Bitmap? {
+    return try {
+        val svg = SVG.getFromInputStream(PandoraSvgPreview.sanitized(file).inputStream())
+        val docWidth = svg.documentWidth
+        val docHeight = svg.documentHeight
+        if (docWidth <= 0f || docHeight <= 0f) return null
+        val scale = minOf(1f, requestedPx / maxOf(docWidth, docHeight))
+        val width = (docWidth * scale).toInt().coerceAtLeast(1)
+        val height = (docHeight * scale).toInt().coerceAtLeast(1)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.scale(scale, scale)
+        svg.renderToCanvas(canvas)
+        bitmap
+    } catch (_: Exception) { null }
+}
+
 private fun loadBitmap(ctx: Context, file: File, isDirectory: Boolean, requestedPx: Int): Bitmap? {
     if (isDirectory) return null
     val ext = file.extension.lowercase()
@@ -177,6 +201,7 @@ private fun loadBitmap(ctx: Context, file: File, isDirectory: Boolean, requested
                 }
             }
             ext == "apk" -> apkIcon(ctx, file)
+            ext == "svg" || ext == "svgz" -> renderSvg(file, requestedPx)
             ext == "xapk" -> decodeBytes(
                 PandoraXapkPreview.icon(file, ctx.cacheDir) { apkPng(ctx, it) }, requestedPx
             )
@@ -200,14 +225,14 @@ private fun diskThumbFile(ctx: Context, key: String): File {
 
 /** LRU por espaço em disco: remove os mais antigos até caber no limite. */
 private fun trimDiskCache(dir: File?) {
-    val files = dir?.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") } ?: return
+    val files = dir?.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") }?.toMutableList() ?: return
     var total = files.sumOf { it.length() }
-    if (total <= DISK_CACHE_LIMIT_BYTES) return
-    files.sortBy { it.lastModified() }
-    for (file in files) {
-        if (total <= DISK_CACHE_LIMIT_BYTES) break
-        val length = file.length()
-        if (file.delete()) total -= length
+    while (total > DISK_CACHE_LIMIT_BYTES) {
+        val oldest = files.minByOrNull { it.lastModified() } ?: break
+        val length = oldest.length()
+        if (!oldest.delete()) break
+        total -= length
+        files.remove(oldest)
     }
 }
 
@@ -276,7 +301,8 @@ internal fun FilePreview(
             val ext = file.extension.lowercase()
             val icon = when {
                 isDirectory -> Icons.Outlined.Folder
-                ext in photoTypes || ext == "psd" || ext == "psb" -> Icons.Outlined.ImageIcon
+                ext in photoTypes || ext == "psd" || ext == "psb" || ext == "svg" || ext == "svgz" ->
+                    Icons.Outlined.ImageIcon
                 ext in videoTypes -> Icons.Outlined.Movie
                 ext in audioTypes -> Icons.Outlined.AudioFile
                 ext == "apk" || ext == "xapk" -> Icons.Outlined.Android
