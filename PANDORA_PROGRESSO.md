@@ -568,3 +568,7 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     35 verificações anteriores sem regressões; `node --check` sem erros. CI
     automático valida compilação e regressões; validação visual em aparelho
     pendente para o próximo APK. Sem mudança de versão, assinatura ou APK.
+  - Primeiro CI da Lixeira detectou dependência de `isTrash` nas funções
+    extraídas isoladamente por `visual-regression.cjs`; substituído por
+    verificação segura de `t.path`, e a suíte de regressão JS do CI passou
+    também localement antes do reenvio. CI final verde.
