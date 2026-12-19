@@ -1,6 +1,13 @@
 name: Android Debug APK
 
 on:
+  push:
+    branches: [vibe/pandora-039-3f2f4d]
+    paths:
+      - 'app/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/android-debug.yml'
   workflow_dispatch:
 
 concurrency:
