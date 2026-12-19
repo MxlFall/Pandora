@@ -235,3 +235,43 @@ assert.equal(classifyFavorite(['root','b'],favoriteParents),'image');
 assert.equal(classifyFavorite(['root','absent'],favoriteParents),null);
 assert.equal(favoriteReads,1);
 console.log('Pandora favorites parent metadata reuse OK');
+
+
+ // Progressive listings: no manual buttons, no 400/1000 item ceiling.
+const continuationCode=extract('function progressiveWatch(','let albumCoverCleanup=');
+new Function('assert',continuationCode+`
+let frames=[],seq=0,top=10000,advances=0;
+const listeners=new Map();
+const requestAnimationFrame=f=>{frames.push({id:++seq,f});return seq};
+const cancelAnimationFrame=id=>{frames=frames.filter(x=>x.id!==id)};
+const IntersectionObserver=undefined;
+const root={isConnected:true,contains:()=>true,getBoundingClientRect:()=>({bottom:500}),addEventListener:(k,f)=>listeners.set(k,f),removeEventListener:(k,f)=>{if(listeners.get(k)===f)listeners.delete(k)}};
+const marker={getBoundingClientRect:()=>({top})};
+function tick(){const batch=frames;frames=[];for(const x of batch)x.f()}
+const stop=progressiveWatch(root,marker,()=>advances++);
+tick();assert.equal(advances,0);
+top=790;listeners.get('scroll')();listeners.get('scroll')();tick();
+assert.equal(advances,1);assert.equal(listeners.size,0);stop();
+const cancel=progressiveWatch(root,marker,()=>advances++);cancel();tick();assert.equal(advances,1);
+let count=0;
+function append(){count=Math.min(count+80,5041);if(count<5041)progressiveWatch(root,marker,append)}
+append();for(let i=0;frames.length&&i<100;i++)tick();
+assert.equal(count,5041);assert.equal(listeners.size,0);
+const html=progressiveMarker('data-test-more');assert.match(html,/aria-hidden="true"/);assert.doesNotMatch(html,/<button/);
+`)(assert);
+assert.doesNotMatch(adapter,/Carregar mais|Mostrar mais|Exibir mais/);
+assert.doesNotMatch(source,/data-album-more>Mostrar mais|Math.min\(shown\+80,1000\)/);
+console.log('Pandora progressive continuation and 5,041 item regression checks OK');
+
+const navigationCode=extract('function galleryNavigate(','function galleryToggle(');
+new Function('assert',navigationCode+`
+const pathKey=JSON.stringify;
+let selectionMode=false,rangeSelection=null,rendered=0;
+const t={id:7,kind:'gallery',path:[],galleryPageLimit:144,galleryFlat:false,selected:new Set()};
+const current=()=>t,searchQuery=()=>'',clearSearch=()=>{},render=()=>rendered++;
+const page={scrollTop:381};
+const $=()=>({querySelector:()=>page});
+galleryNavigate(['SD','Fotos']);assert.deepEqual(t.path,['SD','Fotos']);assert.equal(t._scrollTop,0);assert.equal(t.galleryPageLimit,48);
+page.scrollTop=27;galleryNavigate([]);assert.deepEqual(t.path,[]);assert.equal(t._scrollTop,381);assert.equal(t.galleryPageLimit,144);assert.equal(t._resetScroll,true);assert.equal(rendered,2);
+`)(assert);
+console.log('Pandora gallery album navigation and scroll restoration checks OK');
