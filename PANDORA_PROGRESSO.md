@@ -61,6 +61,11 @@ listagem de conteúdo — sem decompilação de código.
 Essas referências orientam os grupos de galeria/visualizador sem copiar código
 proprietário e preservando a identidade visual do Pandora.
 
+- Correção de build relacionada: adicionado o repositório JitPack em
+  `settings.gradle.kts` para resolver `com.github.junrar:junrar`, cuja ausência
+  causava falha intermitente em `checkDebugAarMetadata` quando o cache do CI
+  estava incompleto.
+
 ### Grupo Galeria — filtro de pastas excluídas (19/12/2026)
 
 Implementado inspirando-se no Simple Gallery (`ExcludedFoldersActivity`):
