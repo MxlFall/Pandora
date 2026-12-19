@@ -42,11 +42,11 @@ quem estiver programando. Observações de verificação do Vibe estão no final
 | Pastas com capas e contagem | 🟡 |
 | Otimização do carregamento de mídias | 🟡 |
 | Carregamento progressivo de miniaturas | 🟡 |
-| Integração com o cache do explorador | ⚪ |
+| Integração com o cache do explorador | 🟡 |
 | Filtros por tipo de mídia | 🟡 |
 | Modos de visualização e colunas | 🟡 |
 | Proporção original e quadrada | 🟡 |
-| Seleção avançada na galeria | ⚪ |
+| Seleção avançada na galeria | 🟢 |
 | Integração entre galeria e gerenciador | 🟡 |
 | Visualizador unificado de mídias | 🟡 |
 | Zoom, rotação e gestos | 🟡 |
@@ -56,7 +56,7 @@ quem estiver programando. Observações de verificação do Vibe estão no final
 | Revisão dos controles de vídeo | 🟡 |
 | Gestos de brilho e volume | 🟡 |
 | Miniplayer de vídeo | 🟡 |
-| Padronização dos menus | ⚪ |
+| Padronização dos menus | 🟡 |
 | Fidelidade funcional à Galeria de referência | ⚪ |
 
 ### Grupo 3 — Biblioteca e leitores
@@ -495,3 +495,16 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
 - Seleção estendida aos Favoritos e às pastas/álbuns físicos da Galeria: toque prolongado, arraste e intervalo por caminho completo; seleção de álbuns separada da seleção de mídias, favoritos não apagam arquivos ao remover o atalho, Localizar encaminha ao explorador quando os itens têm a mesma pasta pai. Leitura do tipo dos favoritos reutiliza os metadados por pasta durante a renderização. Aplicativos instalados/grupos virtuais continuam tratados como entidades, não arquivos. Teste JS das regras de seleção e remoção/identidade de caminhos aprovado localmente. Smoke nativo inclui também dois álbuns, favoritos e preservação dos arquivos reais. Sem mudança de assinatura ou versão.
 
 - CI [50350116120](https://github.com/MxlFall/Pandora/actions/runs/50350116120) verde completo para `396ff1b3`. Smoke nativo [50350116046](https://github.com/MxlFall/Pandora/actions/runs/50350116046): API 35 aprovou Explorador (toque prolongado, arraste e desmarcação, rolagem, preservação do preview, miniaturas sob demanda, intervalo de 141 itens, renomeação real com SHA-256 preservado) e ZIP. Na Galeria, selecionou o primeiro item, mas o segundo do arraste não foi marcado; o trace registrou pointerup sem touchend, sem exceção JavaScript. Os demais testes não chegaram a executar. Na API 29 ocorreu perda do processo/conexão WebView antes de inicializar os scripts, com launcher na captura e avisos do emulador sobre o serviço activity; não foi possível validar gestos. Aumentada a memória do emulador de teste, aguardada estabilidade do system_server e captura integral de logs. A correção preserva a lista da Galeria durante o gesto nas publicações assíncronas de indexação, usa ponteiro touch correspondente como apoio na movimentação/soltura (sem substituir o controle de rolagem touch), e amostra o ponto final. Compatibilidade TouchList por índices. Teste local JS do fallback com ponteiro errado/correto e atualização adiada aprovado; regressões JS e sintaxe aprovadas. Aguardando reexecução; não afirmar aprovação no Android 10 nem ganhos reais no Moto E7. Sem mudança de versão/release/assinatura.
+
+- Conjunto Galeria/cache e menus de seleção (19/12/2026): o explorador
+  (`FilePreview`) passou a reutilizar as miniaturas em disco geradas pela Galeria
+  (`pandora-thumbs-v3`, chave UUID de path+mtime+tamanho, sufixo XAPK inclusivo),
+  quando a solicitação tem até 192 px — evita regenerar miniaturas já existentes
+  sem degradar qualidade em pedidos maiores. A réutilização no sentido inverso
+  permanece limitada porque a chave do explorador inclui a dimensão solicitada.
+  Menus de seleção do explorador e da Galeria padronizados com "Selecionar tudo",
+  "Inverter seleção" e "Desmarcar tudo" (ações `selectall`, `selectinvert`,
+  `selectclear`); o botão de pesquisa em modo de seleção mantém o comportamento
+  de alternar tudo (`selecttoggle`). Sintaxe JS validada local com `node --check`;
+  compilação Kotlin e testes pelo CI automático a cada push. Validação em aparelho
+  pendente. Sem mudança de versão, assinatura ou APK.

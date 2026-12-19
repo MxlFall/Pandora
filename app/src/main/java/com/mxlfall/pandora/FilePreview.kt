@@ -51,6 +51,7 @@ import com.caverock.androidsvg.SVG
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
+import java.util.UUID
 
 /**
  * Miniaturas sob demanda, sem carregar imagens grandes na thread da interface.
@@ -102,6 +103,7 @@ private val thumbnailCooldown = PandoraThumbnailCooldown()
 
 private const val THUMB_GENERATOR_VERSION = 2
 private const val DISK_CACHE_LIMIT_BYTES = 32L * 1024 * 1024
+private const val GALLERY_DISK_THUMB_MAX_PX = 192
 
 private fun decodeScaled(file: File, requestedPx: Int): Bitmap? {
     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -223,6 +225,15 @@ private fun diskThumbFile(ctx: Context, key: String): File {
     return File(dir, "$name.png")
 }
 
+/** Miniaturas de até 192 px geradas pela galeria (pandora-thumbs-v3) podem ser reutilizadas. */
+private fun galleryDiskThumbFile(ctx: Context, file: File, modified: Long, size: Long): File? {
+    val base = file.absolutePath + ":" + modified + ":" + size +
+        if (file.extension.equals("xapk", true)) ":xapk-icon-v2" else ""
+    val key = UUID.nameUUIDFromBytes(base.toByteArray(Charsets.UTF_8)).toString()
+    val candidate = File(File(ctx.cacheDir, "pandora-thumbs-v3"), key)
+    return candidate.takeIf { it.isFile && it.length() in 1L..2_000_000L }
+}
+
 /** LRU por espaço em disco: remove os mais antigos até caber no limite. */
 private fun trimDiskCache(dir: File?) {
     val files = dir?.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") }?.toMutableList() ?: return
@@ -277,13 +288,22 @@ internal fun FilePreview(
                     disk.setLastModified(System.currentTimeMillis())
                 }
             } else null
-            val result = fromDisk ?: ThumbLoader.load(cacheKey) {
+            val fromGallery = if (fromDisk == null && requestedPx <= GALLERY_DISK_THUMB_MAX_PX) {
+                val modified = lastModified.takeIf { it > 0L } ?: file.lastModified()
+                val size = fileSize.takeIf { it > 0L } ?: file.length()
+                galleryDiskThumbFile(context, file, modified, size)?.let {
+                    BitmapFactory.decodeFile(it.absolutePath)?.also { bitmap ->
+                        it.setLastModified(System.currentTimeMillis())
+                    }
+                }
+            } else null
+            val result = fromDisk ?: fromGallery ?: ThumbLoader.load(cacheKey) {
                 val produced = loadBitmap(context, file, isDirectory, requestedPx)
                 if (produced == null) thumbnailCooldown.record(cacheKey)
                 produced
             }
             if (result != null) {
-                if (fromDisk == null) saveDiskAtomic(context, cacheKey, result)
+                if (fromDisk == null && fromGallery == null) saveDiskAtomic(context, cacheKey, result)
                 PreviewCache.put(cacheKey, result)
             }
             result
