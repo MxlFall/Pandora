@@ -14,6 +14,39 @@ Implementado (código revisado por diff; **nenhuma compilação ou teste executa
 - **Miniaturas (`FilePreview.kt`):** cache persistente em disco (`cacheDir/pandora-thumbs`, MD5 da chave path+data, limite de 240 itens, removal dos mais antigos) além do cache em memória; cooldown de 15 s para falhas de decode (`PandoraThumbnailCooldown`); miniaturas de **APK, XAPK, PSD/PSB e documentos (PDF/CBZ/CBR/CB7/CBT)** reutilizando `PandoraXapkPreview`, `PandoraPsdPreview` e `PandoraBookCover`. Carregamento continua sob demanda na thread de I/O e cancelado ao sair da composição.
 - **Seleção:** toque longo inicia a seleção (como antes); **arrastar após toque longo** seleciona/desseleciona os itens sob o dedo; **modo intervalo** no menu de seleção (primeiro toque define âncora, segundo seleciona o intervalo); **inverter seleção** e **limpar seleção** no menu; selecionar todos e as ações existentes (copiar, cortar, apagar, renomear, compartilhar, propriedades) preservados. Lógica pura em `ExplorerSelection.kt` com testes em `ExplorerSelectionTest.kt`.
 
+### Commits `14bd42c` e `be82ac8` (segunda rodada, conforme diretrizes)
+
+- **Análise das 22 commits divergentes da `main`:** 7 são de CI; dos demais, as
+  features de visualizador 0.14.0 têm equivalentes evoluídos na linha 0.39
+  (fila de vídeo `a2a7bc2`, PiP `e601e35`, export PNG `5d125f1`, etc.). Nenhum
+  porte direto de código; apenas o workflow de CI foi पोर्टado.
+- **PR #2 (ZIP 0.15.0):** supersedida pela linha 0.39 — `tryLocalMove` em
+  `LocalFileOperations`, `PandoraArchiveBrowser` com paginação de 100, previews
+  limitados, cache de índice limitado e os mesmos testes já existem e são mais
+  avançados. Sem conflito com a PR #3. Recomendação: encerrar a PR #2 (a decisão
+  é do mantenedor).
+- **CI:** `cleanup-old-apks.yml` da main portado sem alterações (preserva 5 APKs
+  assinados, só remove após SHA-256; ativação plena após merge na branch
+  padrão). `android-debug.yml` da linha 0.39 já permite build de validação por
+  `workflow_dispatch` em qualquer branch, separando dev de release.
+- **PR #3 revisada:** drag-select centralizado no contêiner com auto-scroll e
+  consumo de eventos somente após toque longo; intervalo cumulativo
+  (`rangeUnion`) com ancora invalidada e testes de sobreposição; cache de
+  miniaturas LRU por bytes (32 MiB), chave completa, escrita atômica e
+  decodificações limitadas a 2 simultâneas com generate único por chave.
+- **Revisão da galeria (`PandoraMediaActivity`/`PandoraNativeBridge`/`PandoraWebActivity`):**
+  sem reescrita — a linha 0.39 já possui índice MediaStore em dois estágios com
+  cache em disco, URLs diretas via WebViewAssetLoader (sem Base64 para mídia
+  regular), cache de miniaturas com cooldown e `onDestroy` completo (executors,
+  WebView, players). Debug do WebView limitado a builds de debug por `FLAG_DEBUGGABLE`. Oportunidades
+  futuras: paginação de pastas enormes no renderizador JS e perfilagem em aparelho.
+- **SVG:** rasterização segura no Compose continua pendente — o Android base não
+  renderiza SVG; exigir dependency (androidsvg) ou renderizador dedicado, a decidir
+  com validação de CI.
+- **Versão/assinatura:** não alteradas. Próxima pública possivelmente 0.40 /
+  versionCode 86+, a confirmar contra o maior versionCode distribuído e o APK
+  instalado. Application ID e chave de assinatura preservados; nenhum APK publicado.
+
 Limitações e pendências deste grupo:
 
 1. **Compilação pendente:** sem JDK/Android SDK no ambiente. A branch não está na lista de push do `android-release.yml`; validar com `workflow_dispatch` (Android Debug APK) e rodar os testes unitários antes de integrar.
