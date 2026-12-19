@@ -319,30 +319,60 @@ function saveGalleryAlbums(){
 }
 function galleryColumns(p){const n=Number(p.columns);return Number.isFinite(n)?Math.max(1,Math.min(8,Math.round(n))):3}
 function gallerySpacing(){return 4}
+// One-shot continuation with a scroll fallback for older WebViews.
+function progressiveWatch(root,marker,advance){
+ if(!root||!marker)return ()=>{};
+ let observer=null,frame=0,stopped=false;
+ function stop(){stopped=true;if(frame)cancelAnimationFrame(frame);if(observer)observer.disconnect();root.removeEventListener('scroll',check);}
+ function check(){
+  if(stopped||frame)return;
+  frame=requestAnimationFrame(()=>{
+   frame=0;
+   if(stopped)return;
+   if(!root.isConnected||!root.contains(marker)){stop();return}
+   if(marker.getBoundingClientRect().top<=root.getBoundingClientRect().bottom+300){stop();advance();}
+  });
+ }
+ root.addEventListener('scroll',check,{passive:true});
+ if(typeof IntersectionObserver!=='undefined'){observer=new IntersectionObserver(check,{root,rootMargin:'300px'});observer.observe(marker)}
+ check();return stop;
+}
+function progressiveMarker(attribute){return '<div '+attribute+' aria-hidden="true" style="height:1px;min-height:1px;pointer-events:none"></div>'}
+let albumCoverCleanup=null;
+function stopAlbumCoverContinuation(){if(albumCoverCleanup)albumCoverCleanup();albumCoverCleanup=null;}
 function galleryAlbumSettings(t){
  if(t.kind!=='gallery'||!t.path.length)return;
  const key=pathKey(t.path),data=galleryMedia(t);
  const files=data.media.filter(f=>f.type==='image'&&(galleryGrouping==='subfolders'?t.path.every((x,i)=>f.path[i]===x):pathKey(f.path)===key));
  const sorted=gallerySort(files,galleryPrefs(t));
- let shown=80;
+ const batch=80;
  function draw(){
-  modal('Organizar pasta','<p class="note">'+esc(t.path.slice(-1)[0])+'</p><div class="dialog-actions"><button class="action" data-album-pin>'+(galleryPins.has(key)?'Desafixar pasta':'Fixar no topo')+'</button><button class="action secondary" data-album-reset>Restaurar capa</button></div><label for="galleryCoverQuery">Escolher capa entre as imagens desta pasta</label><input id="galleryCoverQuery" placeholder="Pesquisar imagem" autocomplete="off"><div class="advanced-manager-list" id="galleryCoverChoices"></div><button class="action secondary" data-album-more>Mostrar mais</button>');
+  modal('Organizar pasta','<p class="note">'+esc(t.path.slice(-1)[0])+'</p><div class="dialog-actions"><button class="action" data-album-pin>'+(galleryPins.has(key)?'Desafixar pasta':'Fixar no topo')+'</button><button class="action secondary" data-album-reset>Restaurar capa</button></div><label for="galleryCoverQuery">Escolher capa entre as imagens desta pasta</label><input id="galleryCoverQuery" placeholder="Pesquisar imagem" autocomplete="off"><div class="advanced-manager-list" id="galleryCoverChoices"></div>');
   const input=$('galleryCoverQuery');
   const list=$('galleryCoverChoices');
-  const more=$('modalBody').querySelector('[data-album-more]');
-  function update(){
-   const q=searchKey(input.value),matches=sorted.filter(f=>!q||searchKey(f.name).includes(q));
-   list.innerHTML=matches.slice(0,shown).map((f,i)=>'<button class="album-cover-choice" data-album-cover-index="'+i+'"><span class="gallery-cover">'+galleryCover(f)+'</span><span>'+esc(f.name)+(galleryCovers.get(key)===galleryFileKey(f)?' · Capa atual':'')+'</span></button>').join('')||'<p class="note">Nenhuma imagem disponível.</p>';
-   more.hidden=matches.length<=shown;
-   list.querySelectorAll('[data-album-cover-index]').forEach(b=>b.onclick=()=>{
+  let matches=[],shown=0;
+   function append(){
+    stopAlbumCoverContinuation();
+    if(!list.isConnected||$('modal').classList.contains('hidden'))return;
+    const old=list.querySelector('[data-album-more]');if(old)old.remove();
+    const end=Math.min(shown+batch,matches.length);
+    list.insertAdjacentHTML('beforeend',matches.slice(shown,end).map((f,i)=>'<button class="album-cover-choice" data-album-cover-index="'+(shown+i)+'"><span class="gallery-cover">'+galleryCover(f)+'</span><span>'+esc(f.name)+(galleryCovers.get(key)===galleryFileKey(f)?' · Capa atual':'')+'</span></button>').join(''));
+    shown=end;
+    if(shown<matches.length){list.insertAdjacentHTML('beforeend',progressiveMarker('data-album-more'));albumCoverCleanup=progressiveWatch(list,list.querySelector('[data-album-more]'),append);}
+   }
+   function update(){
+    stopAlbumCoverContinuation();
+    const q=searchKey(input.value);matches=sorted.filter(f=>!q||searchKey(f.name).includes(q));
+    shown=0;list.innerHTML=matches.length?'':'<p class="note">Nenhuma imagem disponível.</p>';list.scrollTop=0;append();
+   }
+   list.addEventListener('click',e=>{
+    const b=e.target.closest('[data-album-cover-index]');if(!b||!list.contains(b))return;
     const f=matches[Number(b.dataset.albumCoverIndex)];if(!f)return;
     if(!galleryCovers.has(key)&&galleryCovers.size>=300)galleryCovers.delete(galleryCovers.keys().next().value);
     galleryCovers.set(key,galleryFileKey(f));saveGalleryAlbums();closeModal();render();toast('Capa personalizada salva.');
    });
-  }
-  input.addEventListener('input',()=>{shown=80;update()});
-  more.onclick=()=>{shown=Math.min(shown+80,1000);update();if(shown===1000){more.hidden=true;toast('Refine a pesquisa para ver outras imagens.')}};
-  $('modalBody').querySelector('[data-album-pin]').onclick=()=>{
+   input.addEventListener('input',update);
+   $('modalBody').querySelector('[data-album-pin]').onclick=()=>{
    if(galleryPins.has(key))galleryPins.delete(key);else{if(galleryPins.size>=300)galleryPins.delete(galleryPins.values().next().value);galleryPins.add(key)}
    saveGalleryAlbums();closeModal();render();
   };
@@ -1108,6 +1138,7 @@ function watchGalleryContinuation(){
   requestAnimationFrame(()=>{
    queued=false;
    if(stopped||current()!==tab||pathKey(tab.path)!==location||searchQuery(tab)!==query||!page.contains(next))return;
+   if(deferGestureRefresh(tab))return;
    cleanup();
    tab.galleryPageLimit=(Number(tab.galleryPageLimit)||48)+48;
    render();
@@ -1270,8 +1301,8 @@ function visualMenu(){
 }
 function sortMenu(){visualMenu()}
 
-function modal(title,html){releaseLocalPreview();hideMenu();$('modalTitle').textContent=title;$('modalBody').innerHTML=html;decorateModal(title);$('modalClose').classList.toggle('hidden',['Falha na operação','Compactar','Renomear','Renomear em lote','Apagar','Limpar tudo','Restaurar','Extrair','Instalar','Conflito de nome','Selecionar por extensão','Filtrar mídia','Reproduzir slider'].includes(title));$('modal').classList.remove('hidden')}
-function closeModal(){releaseLocalPreview();$('modal').classList.add('hidden');if((pasteContext == null ? void 0 : pasteContext.waiting)){pasteContext=null;clipboard=null;render();toast('Transferência interrompida')}}
+function modal(title,html){stopAlbumCoverContinuation();releaseLocalPreview();hideMenu();$('modalTitle').textContent=title;$('modalBody').innerHTML=html;decorateModal(title);$('modalClose').classList.toggle('hidden',['Falha na operação','Compactar','Renomear','Renomear em lote','Apagar','Limpar tudo','Restaurar','Extrair','Instalar','Conflito de nome','Selecionar por extensão','Filtrar mídia','Reproduzir slider'].includes(title));$('modal').classList.remove('hidden')}
+function closeModal(){stopAlbumCoverContinuation();releaseLocalPreview();$('modal').classList.add('hidden');if((pasteContext == null ? void 0 : pasteContext.waiting)){pasteContext=null;clipboard=null;render();toast('Transferência interrompida')}}
 function aggregate(items,includeRoots=false,basePath=current().path){
  let folders=0,files=0,bytes=0;
  function visit(name,type,ancestors,include,path){if(type!=='folder'){files++;bytes+=meta(name,type).size;return}if(include)folders++;if(ancestors.has(name))return;const next=new Set(ancestors);next.add(name);for(const [n,t] of itemsAt(path))visit(n,t,next,true,[...path,n])}
