@@ -293,6 +293,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         // Process-owned file tasks are independent of this WebView.
         workers.shutdownNow()
         directoryReader.shutdownNow()
+        synchronized(directoryListings) { directoryListings.clear() }
         statisticsReader.shutdownNow()
         activeSearchId=""
         searchWorker.shutdownNow()
@@ -636,7 +637,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             command in setOf("packageInstall","moduleAppDetails")->packageWorker
             command in setOf("mediaIndex","mediaIndexFull","mediaIndexProgressive")->mediaWorker
             command=="moduleIndex"||command=="moduleMetadata"->catalogueWorker
-            command in setOf("directoryList","folderCounts")->directoryReader
+            command in setOf("directoryList","directoryListPage","folderCounts")->directoryReader
             command in setOf("selectionStats","selectionDetails")->statisticsReader
             command=="archiveThumbnails"->archiveThumbWorker
             command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveNested","archiveEncoding","archiveUnlock","archiveProperties","archiveSearch","archiveOpen")->archiveReader
@@ -653,6 +654,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     internal fun invalidateStorageRoots() {
         cachedRoots = null
+        synchronized(directoryListings) { directoryListings.clear() }
         mediaFiles.clear()
         thumbnailCooldown.clear()
         synchronized(thumbnails) { thumbnails.evictAll() }
@@ -814,6 +816,47 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     private val otherThumbnailExtensions=setOf("apk","xapk","pdf","cbz","cbr","cb7","cbt","epub","docx","mp3","m4a","flac","ogg","opus")
     private fun supportsThumbnail(file:File,regularFile:Boolean=file.isFile):Boolean=regularFile&&file.extension.lowercase().let{it in imageExtensions||it in videoExtensions||it in otherThumbnailExtensions}
+    // Only a few name snapshots are retained; each bridge response contains at most 512 rows.
+    private data class DirectoryListing(val path: String, val children: Array<File>, val modified: Long, val created: Long)
+    private val directoryListings = LinkedHashMap<String, DirectoryListing>()
+    private fun directoryListPage(request: JSONObject): String {
+        val id = request.getString("scanId")
+        require(id.length in 1..100) { "Identificação de listagem inválida." }
+        val offset = request.optInt("offset",0)
+        require(offset >= 0) { "Posição inválida." }
+        val folder = readFile(request.getJSONArray("path"))
+        require(folder.isDirectory && folder.canRead()) { "Pasta inacessível." }
+        val canonical = folder.canonicalPath
+        val now = android.os.SystemClock.elapsedRealtime()
+        val snapshot = synchronized(directoryListings) {
+            directoryListings.entries.removeAll { now - it.value.created > 120000L }
+            if (offset == 0) {
+                val modified = folder.lastModified()
+                val children = folder.listFiles() ?: error("Não foi possível ler esta pasta.")
+                require(folder.lastModified() == modified) { "A pasta mudou durante a leitura. Atualize a listagem." }
+                val entry = DirectoryListing(canonical, children, modified, now)
+                directoryListings[id] = entry
+                while (directoryListings.size > 4) directoryListings.remove(directoryListings.keys.first())
+                entry
+            } else directoryListings[id] ?: error("Listagem expirada. Atualize a pasta.")
+        }
+        require(snapshot.path == canonical && snapshot.modified == folder.lastModified()) { "A pasta mudou durante a leitura. Atualize a listagem." }
+        require(offset <= snapshot.children.size) { "Posição inválida." }
+        val end = minOf(snapshot.children.size.toLong(), offset.toLong()+512L).toInt()
+        val rows = JSONArray()
+        for (index in offset until end) {
+            if (Thread.currentThread().isInterrupted) throw java.io.IOException("Leitura interrompida.")
+            val file = snapshot.children[index]
+            val info = PandoraDirectoryInfo.read(file)
+            rows.put(JSONArray().put(file.name).put(formats.type(file.name,info.directory))
+                .put(info.size).put(info.modified)
+                .put(if (supportsThumbnail(file,info.regularFile)) registerThumbnail(file,info.modified,info.size) else JSONObject.NULL))
+        }
+        require(snapshot.modified == folder.lastModified()) { "A pasta mudou durante a leitura. Atualize a listagem." }
+        if (end == snapshot.children.size) synchronized(directoryListings) { directoryListings.remove(id) }
+        return JSONObject().put("ok",true).put("items",rows).put("count",snapshot.children.size)
+            .put("next",end).put("truncated",end < snapshot.children.size).toString()
+    }
     @JavascriptInterface
     fun listDirectory(pathJson: String): String = listDirectoryBounded(pathJson,3000)
     private fun listDirectoryBounded(pathJson:String,limit:Int):String=try{
@@ -1854,6 +1897,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 JSONObject().put("ok",true).put("items",rows).toString()
             }
             "directoryList" -> listDirectoryBounded(request.getJSONArray("path").toString(),10000)
+            "directoryListPage" -> directoryListPage(request)
             "archiveProperties" -> PandoraArchiveManagement.properties(archiveFile(request.getJSONArray("path"))).toString()
             "archiveSearch" -> PandoraArchiveManagement.search(archiveFile(request.getJSONArray("path")),request.optString("query",""),request.optString("extension",""),request.optString("folder",""),request.optInt("offset",0)).toString()
             "archiveDirectory" -> {
