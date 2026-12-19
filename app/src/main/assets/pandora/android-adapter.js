@@ -97,7 +97,11 @@
       directoryPending.delete(key);
       if(error)directoryErrors.set(key,error);
       else rememberDirectory(path,{items:token.rows,count:token.count,truncated:false},token.count);
-      if(visible()&&!deferGestureRefresh(current()))render();
+      if(visible()){
+        const tab=current(),restore=tab._explorerRestore;
+        if(!error&&restore&&restore.key===key){tab._scrollTop=restore.top;tab._resetScroll=true;delete tab._explorerRestore;}
+        if(!deferGestureRefresh(tab))render();
+      }
     }
     function nextPage(){
       if(!valid())return;
@@ -543,7 +547,20 @@
     for(const tab of tabs)if(tab!==t)delete tab._explorerSnapshot;
     if((t == null ? void 0 : t.kind)==='folder'&&isNativeFolder(t.path)){
       const key=pathKey(t.path);
-      if(t._explorerNavigation!==key){t._explorerNavigation=key;t._explorerKey=key;t._explorerLimit=explorerBatch;t._scrollTop=0;t._resetScroll=true}
+      if(t._explorerNavigation!==key){
+        const positions=t._explorerPositions||(t._explorerPositions=new Map());
+        const page=$('pages').querySelector('[data-page="'+t.id+'"]');
+        if(t._explorerNavigation){
+          const top=page&&page.childNodes.length?page.scrollTop:t._scrollTop||0;
+          positions.delete(t._explorerNavigation);positions.set(t._explorerNavigation,{top,limit:t._explorerLimit||explorerBatch});
+          while(positions.size>64)positions.delete(positions.keys().next().value);
+        }
+        const saved=positions.get(key),cached=dirCache.get(key);
+        t._explorerNavigation=key;t._explorerKey=key;t._explorerLimit=saved?saved.limit:explorerBatch;
+        t._scrollTop=saved?saved.top:0;t._resetScroll=true;
+        delete t._explorerRestore;
+        if(saved&&(!cached||cached.truncated))t._explorerRestore={key,top:saved.top};
+      }
     }
     renderingExplorer=true;
     try{return oldRender(...args)}finally{renderingExplorer=false;watchExplorer(t)}
