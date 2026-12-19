@@ -708,7 +708,9 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     validação de origem, destino, tamanho e data antes de publicar a cópia.
   - Testes JVM de rotação, recorte, proporções, redimensionamento, orçamento
     de pixels e configurações inválidas adicionados em
-    `PandoraImageEditorEngineTest`. CI verde no run 50546168451 (commit
-    2e305a5), com compilação Kotlin e testes JVM. Validação visual, gestos e
-    desempenho em aparelho real continuam pendentes. Sem versão, assinatura,
-    merge na main ou publicação de APK.
+    `PandoraImageEditorEngineTest`. CI verde no run 50546456420 (commit
+    46de5dd), com compilação Kotlin e testes JVM. O dispatch manual do workflow
+    `android-debug.yml` foi recusado pelo GitHub com `HTTP 403: Resource not
+    accessible by integration`; o build de depuração não foi executado. Validação
+    visual, gestos e desempenho em aparelho real continuam pendentes. Sem versão,
+    assinatura, merge na main ou publicação de APK.
