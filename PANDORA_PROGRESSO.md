@@ -61,6 +61,23 @@ listagem de conteúdo — sem decompilação de código.
 Essas referências orientam os grupos de galeria/visualizador sem copiar código
 proprietário e preservando a identidade visual do Pandora.
 
+### Grupo Galeria — filtro de pastas excluídas (19/12/2026)
+
+Implementado inspirando-se no Simple Gallery (`ExcludedFoldersActivity`):
+
+- Nova opção **“Pastas da galeria”** no menu da galeria, com diálogo para
+  excluir a pasta atual (e subpastas) da visualização e remover exclusões.
+- Preferência persistida em `localStorage` (`pandora.gallery.excludedFolders`),
+  com `galleryExcludedRevision` incluída na chave do cache de `galleryMedia`.
+- Filtro de prefixo de caminho aplicado em `galleryMedia` (adaptador Android) e
+  na árvore de demonstração (`walk`), sem alterar o índice nativo.
+- Sintaxe compatível com o WebView 74 (sem `?.`/`??`); validação de lógica do
+  filtro executada em Node e `node --check` nos dois arquivos alterados.
+
+Demais prioridades do grupo (desempenho, miniaturas, cache, seleção avançada,
+visualizadores, edição e padronização) já estavam implementadas e validadas na
+base 0.39 — ver seção de revisão abaixo. Pendência real: validação em aparelho.
+
 ### Revisão da Galeria e visualizadores (grupo amplo, 19/12/2026)
 
 Referências APKs externas (RS File Manager, EX File Manager, Galeria) não foram
