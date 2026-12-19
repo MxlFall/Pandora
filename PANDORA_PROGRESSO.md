@@ -1,27 +1,154 @@
 # Pandora · reconstrução 0.39
 
-## Planejamento da atualização (19/12/2026)
+## Planejamento da atualização (lista principal — rekonstruída pelo ChatGPT, adotada em 19/12/2026)
 
-1. **Gerenciador de arquivos e desempenho — iniciado:** E/S do explorador em
-   thread de I/O, debounce de atualização, seleção com arraste/intervalo,
-   miniaturas com cache em disco LRU e suporte a APK/XAPK/PSD/SVG, remoção de
-   ações decorativas. Implementado e validado no CI; **falta teste em aparelho**.
-2. **Galeria e visualizadores — iniciado:** revisão estrutural concluída e filtro
-   de pastas excluídas implementado. Demais recursos já existiam na base 0.39.
-   **Falta teste em aparelho.**
-3. **Biblioteca e leitores — verificado na base 0.39:** leitura de EPUB/DOCX/FB2
-   como texto, ordenação natural de páginas em CBZ/CBR/CB7/CBT, modos de leitura
-   (ocidental, vertical, mangá, páginas duplas), marcadores, editor de PDF com
-   escolha explícita de cópia ou alteração do original e abertura compartilhada
-   com o gerenciador. **Falta teste em aparelho.**
-4. **Música e áudio — verificado na base 0.39:** serviço de reprodução com
-   MediaSession/ExoPlayer, fila, edição de tags ID3 em lote com capa e letras.
-   **Falta teste em aparelho.**
-5. **Integração, revisão dos demais módulos e acabamento — em análise:** todos os
-   módulos estão acessíveis na tela inicial; acabamento fino pendente.
-6. **Validação e lançamento — pendente** (validação em aparelho, versão e
-   publicação somente com autorização do mantenedor).
+Versão alvo da atualização: **0.40 (build 86)**, partindo da 0.39 (build 85).
+Legenda: 🟢 implementado no código · 🟡 iniciado/parcial ou aguardando validação · ⚪ pendente.
+A lista abaixo é a referência principal de acompanhamento, independentemente de
+quem estiver programando. Observações de verificação do Vibe estão no final da seção.
 
+### Grupo 1 — Gerenciador de arquivos e desempenho
+| Trabalho | Estado |
+|---|---|
+| Otimização da abertura de pastas | 🟢 |
+| Listagem e ordenação em segundo plano | 🟢 |
+| Renomeação em segundo plano | 🟢 |
+| Criação de arquivos em segundo plano | 🟢 |
+| Preservação da posição de rolagem | 🟢 |
+| Otimização da atualização das pastas | 🟢 |
+| Seleção por toque longo | 🟢 |
+| Seleção arrastando o dedo | 🟢 |
+| Rolagem automática durante seleção | 🟢 |
+| Seleção em lote por intervalo | 🟢 |
+| Inverter e limpar seleção | 🟢 |
+| Cache persistente de miniaturas | 🟢 |
+| Miniaturas APK e XAPK | 🟡 |
+| Miniaturas PSD e PSB | 🟡 |
+| Miniaturas SVG e SVGZ | 🟢 |
+| Otimização do consumo de memória | 🟡 |
+| Desempenho da renomeação em lote | 🟡 |
+| Revisão das operações de copiar e mover | ⚪ |
+| Central de operações em segundo plano | ⚪ |
+| Até três operações simultâneas | ⚪ |
+| Progresso e cancelamento de operações | 🟡 |
+| Revisão da compactação e extração | ⚪ |
+| Revisão da lixeira e exclusão | 🟡 |
+| Validação de desempenho no Moto E7 | ⚪ |
+
+### Grupo 2 — Galeria e visualizadores
+| Trabalho | Estado |
+|---|---|
+| Estrutura da galeria | 🟡 |
+| Pastas com capas e contagem | 🟡 |
+| Otimização do carregamento de mídias | 🟡 |
+| Carregamento progressivo de miniaturas | 🟡 |
+| Integração com o cache do explorador | ⚪ |
+| Filtros por tipo de mídia | 🟡 |
+| Modos de visualização e colunas | 🟡 |
+| Proporção original e quadrada | 🟡 |
+| Seleção avançada na galeria | ⚪ |
+| Integração entre galeria e gerenciador | 🟡 |
+| Visualizador unificado de mídias | 🟡 |
+| Zoom, rotação e gestos | 🟡 |
+| Visualização em tela cheia | 🟡 |
+| Navegação entre imagens | 🟡 |
+| Editor de imagens | 🟡 |
+| Revisão dos controles de vídeo | 🟡 |
+| Gestos de brilho e volume | 🟡 |
+| Miniplayer de vídeo | 🟡 |
+| Padronização dos menus | ⚪ |
+| Fidelidade funcional à Galeria de referência | ⚪ |
+
+### Grupo 3 — Biblioteca e leitores
+| Trabalho | Estado |
+|---|---|
+| Estrutura da biblioteca | 🟡 |
+| Ordenação natural das páginas ZIP/CBZ | 🟢 |
+| Leitores CBR e CBZ | 🟡 |
+| Suporte CB7 e CBT | ⚪ |
+| Leitor PDF | 🟡 |
+| Leitor EPUB | 🟡 |
+| Leitor DOCX | 🟡 |
+| Suporte FB2 | ⚪ |
+| Modos de leitura | 🟡 |
+| Zoom e navegação entre páginas | 🟡 |
+| Exportação de páginas | 🟡 |
+| Marcadores de leitura | ⚪ |
+| Progresso de leitura | 🟡 |
+| Capas dos livros e quadrinhos | 🟡 |
+| Organização por coleções | ⚪ |
+| Otimização de arquivos grandes | ⚪ |
+| Revisão completa dos leitores | ⚪ |
+
+### Grupo 4 — Música e áudio
+| Trabalho | Estado |
+|---|---|
+| Estrutura do módulo de música | 🟡 |
+| Organização por artistas e álbuns | 🟡 |
+| Capas de álbuns | 🟡 |
+| Reprodução de áudio | 🟡 |
+| Reprodução em segundo plano | 🟡 |
+| Miniplayer | 🟡 |
+| Listas de reprodução | 🟡 |
+| Fila de reprodução | 🟡 |
+| Revisão dos formatos de áudio | ⚪ |
+| Editor de metadados baseado no iTag | 🟡 |
+| Edição de capas e informações | 🟡 |
+| Padronização do reprodutor | ⚪ |
+| Otimização do consumo de recursos | ⚪ |
+| Validação completa do módulo | ⚪ |
+
+### Grupo 5 — Integração e acabamento geral
+| Trabalho | Estado |
+|---|---|
+| Identidade visual do Pandora | 🟢 |
+| Logos e ícones principais | 🟢 |
+| Organização da tela inicial | 🟢 |
+| Padronização dos menus | 🟡 |
+| Padronização das barras de ferramentas | 🟡 |
+| Padronização dos modos de seleção | 🟡 |
+| Integração entre os módulos | 🟡 |
+| Revisão dos favoritos | ⚪ |
+| Revisão do módulo de aplicativos | ⚪ |
+| Revisão do conversor | ⚪ |
+| Revisão dos arquivos compactados | ⚪ |
+| Revisão do armazenamento interno e SD | 🟡 |
+| Eliminação de funções redundantes | 🟡 |
+| Correção de funções sem funcionamento | ⚪ |
+| Otimização geral da interface | 🟡 |
+| Revisão de permissões | 🟡 |
+
+### Grupo 6 — Validação e lançamento
+| Trabalho | Estado |
+|---|---|
+| Recuperação da base 0.39 | 🟢 |
+| Automação das verificações do GitHub | 🟢 |
+| Compilação Kotlin | 🟢 |
+| 189 testes unitários aprovados, conforme CI | 🟢 |
+| Preservação da assinatura original | 🟢 |
+| Correção e validação no Android 10 | 🟡 |
+| Validação no Android 15 | ⚪ |
+| Testes de regressão | 🟡 |
+| Testes de desempenho no Moto E7 | ⚪ |
+| Testes com grandes quantidades de arquivos | ⚪ |
+| Verificação de consumo de memória | ⚪ |
+| Consolidação das branches | ⚪ |
+| Atualização para versão 0.40 | ⚪ |
+| Geração do APK assinado | ⚪ |
+| Publicação da atualização | ⚪ |
+
+**Verificações do Vibe sobre itens desta lista (19/12/2026):**
+
+- Grupo 2, "Seleção avançada na galeria" (⚪ na lista): já existe no código
+  (toque longo, arraste e intervalo) e passou nos testes de instrumentação do CI
+  (`selection-runtime`). Na prática está 🟢 no código; falta validação no Moto E7.
+- Grupo 3, "Suporte FB2", "Suporte CB7 e CBT" e "Marcadores de leitura" (⚪ na
+  lista): já existem no código (`PandoraBookReader`, `PandoraArchiveFormats` e
+  prefs de marcadores do leitor). Provavelmente mais avançados que a marcação.
+- Grupo 1, "Rolagem automática durante seleção": implementada (código compila);
+  validação em aparelho pendente.
+- Nenhum item foi considerado concluído só por compilar: itens 🟢 de código ainda
+  dependem da validação em aparelho para fechar o grupo.
 
 ## Sessão Vibe — branch `vibe/pandora-039-3f2f4d` (19/12/2026)
 
