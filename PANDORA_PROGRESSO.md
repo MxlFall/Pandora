@@ -29,8 +29,19 @@ Incorporado seletivamente desta sessão:
 - PR #3 (base biblioteca) permanece como registro da sessão anterior; o
   trabalho corrente continua nesta branch.
 
-Validação: compilação e testes pelo `Pandora Reconstruction Checks` automático
-a cada push; validação em aparelho (Moto E7) pendente.
+Validação: **compilação Kotlin e 189 testes unitários em sucesso** no
+`Pandora Reconstruction Checks` automático a cada push (run 50525359233).
+Validações feitas pela CI: `compileDebugKotlin`, `compileDebugUnitTestKotlin` e
+`testDebugUnitTest`. Validação em aparelho (Moto E7) pendente.
+
+Notas técnicas da rodada de CI:
+
+- `boundsInRoot`/`positionInRoot` são extensões de `androidx.compose.ui.layout`
+  e exigem import explícito; `scrollBy` não existe no Foundation resolvido pelo
+  Compose BOM 2024.12.01 — o auto-scroll usa `layoutInfo` + `scrollToItem`
+  (avanço item a item a cada 70 ms) e `scope.launch` com receiver explícito.
+- Um teste de `ExplorerSelection` foi corrigido: com alvo desconhecido, a função
+  retorna o próprio alvo (comportamento documentado).
 
 ## Continuidade 17/12/2026 — ChatGPT, Grupo 1 (parcial)
 
