@@ -179,19 +179,30 @@
   }
   let moduleHideContext=null;
   function moduleHideMenu(){
-    const t=current(),paths=selectedNames(t).map(n=>filePath(t.path,n));
-    if(!paths.length||!isNativeFolder(t.path))return;
-    moduleHideContext={id:t.id,path:pathKey(t.path),paths};
+    const t=current();let paths=[],contextPath=pathKey(t.path);
+    if(t.kind==='folder'){
+      if(!isNativeFolder(t.path))return;
+      paths=selectedNames(t).map(n=>filePath(t.path,n));
+    }else if(t.kind==='gallery'){
+      paths=gallerySelected(t).map(f=>f.type==='folder'?[...f.path]:filePath(f.path,f.name));
+    }else if(t.kind==='module'){
+      paths=modulePicked(t).map(r=>r.path);
+    }else return;
+    paths=paths.filter(p=>Array.isArray(p)&&isNativeFolder(p)&&p.length>=2);
+    if(!paths.length||!t.selected.size)return;
+    moduleHideContext={id:t.id,path:contextPath,paths};
     const icons={gallery:'image',video:'video',audio:'music',book:'books',app:'app',convert:'convert',archive:'archive'};
     const body=menuHeading('Esconder do módulo','eye',true)+'<div class="module-hide-grid">'+Object.entries(moduleLabels).map(([kind,label])=>'<label class="module-hide-choice"><input type="checkbox" value="'+kind+'" data-module-hide-choice '+(paths.every(path=>hiddenInModule(kind,path))?'checked':'')+'>'+icon(icons[kind])+'<span>'+esc(label)+'</span></label>').join('')+'</div><div class="module-hide-actions"><button data-menu="main">'+iconLabel('close','Cancelar')+'</button><button data-menu="modulehide:apply">'+iconLabel('check','Aplicar')+'</button></div>';
     openMenu(body,'module-hide-menu');
   }
   function moduleRulesDialog(kind){
     const rules=hiddenRulePaths(kind);
-    modal('Mostrar escondidos','<p>'+esc(moduleLabels[kind]||'')+' · '+rules.length+' regra(s)</p><p class="note">Arquivos e pastas ocultados apenas deste módulo. Remover uma regra torna seus itens visíveis novamente, respeitando os outros filtros.</p>'+
-      (rules.length?rules.map((rule,i)=>'<div class="module-rule-row"><span>'+esc(displayPath(rule))+'</span><button data-rule-remove="'+i+'" data-rule-kind="'+kind+'" aria-label="Reexibir">'+icon('restore')+'</button></div>').join(''):'<p>Nenhum item escondido deste módulo.</p>'));
+    modal('Gerenciar escondidos','<p>'+esc(moduleLabels[kind]||'')+' · '+rules.length+' item(ns) ou pasta(s) ocultada(s)</p><p class="note">Ocultar afeta somente este módulo; os arquivos não são alterados. Use reexibir para mostrar o item novamente.</p>'+
+      (rules.length?rules.map((rule,i)=>'<div class="module-rule-row"><span>'+esc(displayPath(rule))+'</span><button data-rule-remove="'+i+'" data-rule-kind="'+kind+'" aria-label="Reexibir">'+icon('restore')+'</button></div>').join('')+'<div class="dialog-actions"><button class="action secondary" data-rule-clear="'+kind+'">Reexibir todos</button></div>':'<p>Nenhum item escondido deste módulo.</p>'));
   }
   $('modal').addEventListener('click',e=>{
+    const clear=e.target.closest('[data-rule-clear]');
+    if(clear){const kind=clear.dataset.ruleClear;if(moduleLabels[kind]){moduleRules[kind]=[];persistModuleRules();render();moduleRulesDialog(kind);}return;}
     const btn=e.target.closest('[data-rule-remove]');if(!btn)return;
     e.preventDefault();e.stopImmediatePropagation();
     const kind=btn.dataset.ruleKind,i=Number(btn.dataset.ruleRemove);
@@ -2791,8 +2802,12 @@
     if(((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='gallery'){
       const t=current();
       moduleMainMenu();
+      if(selectionMode){
+        if(window.PandoraAndroid&&gallerySelected(t).length)$('menu').insertAdjacentHTML('beforeend','<button class="submenu-row" data-menu="modulehide">'+iconLabel('eye','Esconder do módulo')+'</button>');
+        return;
+      }
       if(!selectionMode){
-        $('menu').insertAdjacentHTML('beforeend','<button class="submenu-row" data-menu="modulehidden:menu">'+iconLabel('eye','Escondidos')+icon('chevron')+'</button>');
+        $('menu').insertAdjacentHTML('beforeend','<button class="submenu-row" data-menu="modulehidden:menu">'+iconLabel('eye','Escondidos ('+hiddenRulePaths('gallery').length+')')+icon('chevron')+'</button>');
         const first=$('menu').querySelector('.submenu-row');
         (first == null ? void 0 : first.insertAdjacentHTML('beforebegin', '<button class="submenu-row" data-menu="gallery:refresh">' + iconLabel('refresh', 'Atualizar') + '</button>'));
       }
@@ -2800,7 +2815,7 @@
     }
     if(((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='module'){
       const t=current(),installed=t.title==='Aplicativos'&&moduleMode(t)==='Instalados';
-      if(selectionMode){const rows=modulePicked(t);showMenu([[rangeLabel(t),'selectrange'],...(rows.length?[['Propriedades','module:selected:info'],['Adicionar aos favoritos','module:selected:favorite'],['Apagar','module:selected:delete'],...(moduleSameFolder(rows)?[['Localizar na pasta','module:selected:locate']]:[])]:[])],'Opções de seleção');return;}
+      if(selectionMode){const rows=modulePicked(t),canHide=window.PandoraAndroid&&rows.some(r=>Array.isArray(r.path)&&isNativeFolder(r.path));showMenu([[rangeLabel(t),'selectrange'],...(canHide?[['Esconder do módulo','modulehide']]:[]),...(rows.length?[['Propriedades','module:selected:info'],['Adicionar aos favoritos','module:selected:favorite'],['Apagar','module:selected:delete'],...(moduleSameFolder(rows)?[['Localizar na pasta','module:selected:locate']]:[])]:[])],'Opções de seleção');return;}
       showMenu(installed?[['Visualização ›','module:view'],['Atualizar','module:refresh']]:[['Visualização ›','module:view'],['Atualizar','module:refresh'],['Escondidos ›','modulehidden:menu'],...((t._moduleSelectionRows||[]).length?[['Selecionar','select'],['Selecionar por intervalo','selectrange']]:[]),...(['Música','Vídeo'].includes(t.title)?[[metadataBusy?'Analisando metadados…':'Analisar metadados','module:metadata']]:[])]);return
     }
     return moduleMainMenu();
@@ -2811,7 +2826,7 @@
     if(action==='gallery:refresh'&&((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='gallery'){hideMenu();galleryCache.clear();galleryDirty=true;requestMediaIndex(true);render();return}
     if(action==='modulehide'){
       const t=current();
-      if(!isNativeFolder(t.path)||!t.selected.size)return;
+      if(!t.selected.size)return;
       moduleHideMenu();return;
     }
     if(action==='modulehide:apply'){

@@ -50,15 +50,14 @@ import kotlinx.coroutines.withContext
 import com.caverock.androidsvg.SVG
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.security.MessageDigest
-import java.util.UUID
 
 /**
  * Miniaturas sob demanda, sem carregar imagens grandes na thread da interface.
- * Cache em memória limitado em bytes e cache persistente em disco com política
- * LRU por espaço ocupado. A chave inclui identidade do arquivo, tamanho, data de
- * modificação, dimensão solicitada e versão do gerador, então mudanças no
- * original invalidam a miniatura automaticamente.
+ * Cache único compartilhado com a Galeria, os módulos e o WebView: mesmo
+ * diretório (pandora-thumbs-v3), mesma chave de identidade do arquivo e política
+ * LRU por espaço ocupado. Pedidos acima de 192 px usam a variante .pxN no mesmo
+ * cache; SVG/SVGZ mantêm variante própria porque o WebView rasteriza separadamente.
+ * Mudanças no original invalidam a miniatura automaticamente.
  */
 private object PreviewCache : LruCache<String, Bitmap>(12 * 1024 * 1024) {
     override fun sizeOf(key: String, bitmap: Bitmap): Int = bitmap.byteCount
@@ -96,14 +95,67 @@ private val photoTypes = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic
 private val videoTypes = setOf("mp4", "mkv", "mov", "webm", "avi", "3gp", "m4v")
 private val audioTypes = setOf("mp3", "m4a", "flac", "wav", "ogg", "opus", "aac")
 private val archiveTypes = setOf("zip", "rar", "7z", "tar", "gz", "cbr", "cbz", "cb7")
-private val documentTypes = setOf("pdf", "cbz", "cbr", "cb7", "cbt")
+private val documentTypes = setOf("pdf", "cbz", "cbr", "cb7", "cbt", "epub", "docx")
 
 /** Evita reconverter repetidamente arquivos cujo decode já falhou. */
 private val thumbnailCooldown = PandoraThumbnailCooldown()
 
-private const val THUMB_GENERATOR_VERSION = 2
-private const val DISK_CACHE_LIMIT_BYTES = 32L * 1024 * 1024
-private const val GALLERY_DISK_THUMB_MAX_PX = 192
+private const val SHARED_THUMB_PX = 192
+
+/** Mesma regra de formato MIME do cache nativo para não divergir no WebView. */
+private val pngThumbnailExtensions = setOf("png", "webp", "gif", "apng", "apk", "xapk", "psd", "psb", "ipv", "rpgmvp", "png_")
+private val sharedThumbName = Regex("[a-f0-9-]{36}(\\.px\\d+)?")
+
+/** Diretório único de miniaturas persistentes de todo o aplicativo. */
+internal fun pandoraThumbnailDir(ctx: Context): File = File(ctx.cacheDir, "pandora-thumbs-v3")
+
+private var legacyCacheCleared = false
+
+/** Remove o cache antigo do explorador para restar um único cache no aparelho. */
+private fun clearLegacyCache(ctx: Context) {
+    if (legacyCacheCleared) return
+    legacyCacheCleared = true
+    runCatching { File(ctx.cacheDir, "pandora-thumbs").deleteRecursively() }
+}
+
+/** LRU único: mesma regra e limite do cache nativo, incluindo as variantes. */
+private fun trimSharedCache(ctx: Context) {
+    val prefs = ctx.getSharedPreferences("pandora.thumbnail.cache", 0)
+    val limitMb = PandoraMediaBudget.thumbnailLimitMb(prefs.getInt("limitMb", 64))
+    if (limitMb == 0) return
+    val limit = PandoraMediaBudget.thumbnailDiskBytes(limitMb)
+    val files = pandoraThumbnailDir(ctx).listFiles()
+        ?.filter { it.isFile && sharedThumbName.matches(it.name) }
+        ?.sortedBy { it.lastModified() }.orEmpty()
+    var size = files.sumOf { it.length() }
+    var count = files.size
+    for (file in files) {
+        if (size <= limit && count <= 1800) break
+        val bytes = file.length()
+        if (file.delete()) { size -= bytes; count-- }
+    }
+}
+
+/** Gravação atômica; o primeiro gravador define o conteúdo, como no cache nativo. */
+private fun saveSharedAtomic(ctx: Context, key: String, bytes: ByteArray) {
+    if (bytes.isEmpty() || bytes.size > 2_000_000L) return
+    val dir = pandoraThumbnailDir(ctx)
+    dir.mkdirs()
+    val target = File(dir, key)
+    if (target.exists()) return
+    val temp = File(dir, key + ".tmp")
+    runCatching {
+        temp.writeBytes(bytes)
+        if (!temp.renameTo(target)) temp.delete()
+    }
+    trimSharedCache(ctx)
+}
+
+private fun compressThumb(bitmap: Bitmap, png: Boolean): ByteArray? = try {
+    ByteArrayOutputStream().use { output ->
+        if (bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 85, output)) output.toByteArray() else null
+    }
+} catch (_: Exception) { null }
 
 private fun decodeScaled(file: File, requestedPx: Int): Bitmap? {
     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -217,48 +269,6 @@ private fun loadBitmap(ctx: Context, file: File, isDirectory: Boolean, requested
     } catch (_: Exception) { null }
 }
 
-private fun diskThumbFile(ctx: Context, key: String): File {
-    val dir = File(ctx.cacheDir, "pandora-thumbs")
-    dir.mkdirs()
-    val digest = MessageDigest.getInstance("MD5").digest(key.toByteArray(Charsets.UTF_8))
-    val name = digest.joinToString("") { "%02x".format(it) }
-    return File(dir, "$name.png")
-}
-
-/** Miniaturas de até 192 px geradas pela galeria (pandora-thumbs-v3) podem ser reutilizadas. */
-private fun galleryDiskThumbFile(ctx: Context, file: File, modified: Long, size: Long): File? {
-    val base = file.absolutePath + ":" + modified + ":" + size +
-        if (file.extension.equals("xapk", true)) ":xapk-icon-v2" else ""
-    val key = UUID.nameUUIDFromBytes(base.toByteArray(Charsets.UTF_8)).toString()
-    val candidate = File(File(ctx.cacheDir, "pandora-thumbs-v3"), key)
-    return candidate.takeIf { it.isFile && it.length() in 1L..2_000_000L }
-}
-
-/** LRU por espaço em disco: remove os mais antigos até caber no limite. */
-private fun trimDiskCache(dir: File?) {
-    val files = dir?.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") }?.toMutableList() ?: return
-    var total = files.sumOf { it.length() }
-    while (total > DISK_CACHE_LIMIT_BYTES) {
-        val oldest = files.minByOrNull { it.lastModified() } ?: break
-        val length = oldest.length()
-        if (!oldest.delete()) break
-        total -= length
-        files.remove(oldest)
-    }
-}
-
-/** Gravação atômica: grava temporário na mesma pasta e renomeia. */
-private fun saveDiskAtomic(ctx: Context, key: String, bitmap: Bitmap) {
-    val target = diskThumbFile(ctx, key)
-    val temp = File(target.parentFile, target.name + ".tmp")
-    runCatching {
-        temp.outputStream().buffered().use { bitmap.compress(Bitmap.CompressFormat.PNG, 85, it) }
-        if (target.exists() && !target.delete()) return@runCatching
-        if (!temp.renameTo(target)) temp.delete()
-    }
-    trimDiskCache(target.parentFile)
-}
-
 @Composable
 internal fun FilePreview(
     file: File,
@@ -271,39 +281,41 @@ internal fun FilePreview(
     val context = LocalContext.current
     val density = LocalDensity.current
     val requestedPx = with(density) { size.toPx() }.toInt().coerceAtLeast(24)
-    val cacheKey = remember(file.absolutePath, fileSize, lastModified, requestedPx) {
+    val ext = file.extension.lowercase()
+    val modified = lastModified.takeIf { it > 0L } ?: file.lastModified()
+    val fileLength = fileSize.takeIf { it > 0L } ?: file.length()
+    val baseKey = pandoraThumbnailKey(file, modified, fileLength)
+    val sharedBase = ext !in setOf("svg", "svgz")
+    val generationPx = if (sharedBase && requestedPx <= SHARED_THUMB_PX) SHARED_THUMB_PX else requestedPx
+    val diskKey = if (sharedBase && requestedPx <= SHARED_THUMB_PX) baseKey else baseKey + ".px" + generationPx
+    val cacheKey = remember(file.absolutePath, fileLength, modified, requestedPx) {
         listOf(
-            file.absolutePath, fileSize.toString(), lastModified.toString(),
-            requestedPx.toString(), THUMB_GENERATOR_VERSION.toString()
+            file.absolutePath, fileLength.toString(), modified.toString(),
+            requestedPx.toString(), diskKey
         ).joinToString("|")
     }
     var bitmap by remember(cacheKey) { mutableStateOf(PreviewCache.get(cacheKey)) }
     LaunchedEffect(cacheKey) {
         if (bitmap != null) return@LaunchedEffect
         bitmap = withContext(Dispatchers.IO) {
-            if (thumbnailCooldown.blocked(cacheKey)) return@withContext null
-            val disk = diskThumbFile(context, cacheKey)
-            val fromDisk = if (disk.isFile) {
+            clearLegacyCache(context)
+            if (thumbnailCooldown.blocked(diskKey)) return@withContext null
+            val disk = File(pandoraThumbnailDir(context), diskKey)
+            val fromDisk = if (disk.isFile && disk.length() in 1L..2_000_000L) {
                 BitmapFactory.decodeFile(disk.absolutePath)?.also {
                     disk.setLastModified(System.currentTimeMillis())
                 }
             } else null
-            val fromGallery = if (fromDisk == null && requestedPx <= GALLERY_DISK_THUMB_MAX_PX) {
-                val modified = lastModified.takeIf { it > 0L } ?: file.lastModified()
-                val size = fileSize.takeIf { it > 0L } ?: file.length()
-                galleryDiskThumbFile(context, file, modified, size)?.let {
-                    BitmapFactory.decodeFile(it.absolutePath)?.also { bitmap ->
-                        it.setLastModified(System.currentTimeMillis())
-                    }
-                }
-            } else null
-            val result = fromDisk ?: fromGallery ?: ThumbLoader.load(cacheKey) {
-                val produced = loadBitmap(context, file, isDirectory, requestedPx)
-                if (produced == null) thumbnailCooldown.record(cacheKey)
+            val result = fromDisk ?: ThumbLoader.load(diskKey) {
+                val produced = loadBitmap(context, file, isDirectory, generationPx)
+                if (produced == null) thumbnailCooldown.record(diskKey)
                 produced
             }
             if (result != null) {
-                if (fromDisk == null && fromGallery == null) saveDiskAtomic(context, cacheKey, result)
+                if (fromDisk == null) {
+                    val png = diskKey != baseKey || ext in pngThumbnailExtensions
+                    compressThumb(result, png)?.let { saveSharedAtomic(context, diskKey, it) }
+                }
                 PreviewCache.put(cacheKey, result)
             }
             result
@@ -318,7 +330,6 @@ internal fun FilePreview(
                 modifier = Modifier.size(size)
             )
         } else {
-            val ext = file.extension.lowercase()
             val icon = when {
                 isDirectory -> Icons.Outlined.Folder
                 ext in photoTypes || ext == "psd" || ext == "psb" || ext == "svg" || ext == "svgz" ->

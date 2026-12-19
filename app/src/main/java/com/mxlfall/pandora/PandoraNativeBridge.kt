@@ -46,10 +46,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         return file.parentFile?.canonicalPath ?: file.canonicalPath
     }
     private fun thumbnailKey(file: File, modified: Long, size: Long): String =
-        UUID.nameUUIDFromBytes(
-            (file.absolutePath + ":" + modified + ":" + size + if(file.extension.equals("xapk",true))":xapk-icon-v2" else "")
-                .toByteArray(Charsets.UTF_8)
-        ).toString()
+        pandoraThumbnailKey(file, modified, size)
     private fun registerThumbnail(file: File): String {
         val info=PandoraDirectoryInfo.read(file)
         return registerThumbnail(file,info.modified,info.size)
@@ -63,14 +60,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val info=PandoraDirectoryInfo.read(file)
         return info.regularFile && key==thumbnailKey(file,info.modified,info.size)
     }
-    private val diskThumbnails by lazy { File(activity.cacheDir,"pandora-thumbs-v3").apply{mkdirs()} }
+    private val diskThumbnails by lazy { pandoraThumbnailDir(activity).apply{mkdirs()} }
     private val diskLock=Any()
     private val thumbPrefs = activity.getSharedPreferences("pandora.thumbnail.cache",0)
     @Volatile private var diskLimitMb = PandoraMediaBudget.thumbnailLimitMb(thumbPrefs.getInt("limitMb",64))
     private var diskBytes = -1L
     private var diskCount = 0
     private var diskWrites = 0
-    private val thumbFilename = Regex("[a-f0-9-]{36}")
+    private val thumbFilename = Regex("[a-f0-9-]{36}(\\.px\\d+)?")
     // Called under diskLock. Only generated thumbnails are eligible for deletion.
     private fun trimDiskLocked() {
         val limit = PandoraMediaBudget.thumbnailDiskBytes(diskLimitMb)

@@ -65,18 +65,18 @@ quem estiver programando. Observações de verificação do Vibe estão no final
 | Estrutura da biblioteca | 🟡 |
 | Ordenação natural das páginas ZIP/CBZ | 🟢 |
 | Leitores CBR e CBZ | 🟡 |
-| Suporte CB7 e CBT | ⚪ |
+| Suporte CB7 e CBT | 🟢 |
 | Leitor PDF | 🟡 |
 | Leitor EPUB | 🟡 |
 | Leitor DOCX | 🟡 |
-| Suporte FB2 | ⚪ |
+| Suporte FB2 | 🟢 |
 | Modos de leitura | 🟡 |
 | Zoom e navegação entre páginas | 🟡 |
 | Exportação de páginas | 🟡 |
-| Marcadores de leitura | ⚪ |
+| Marcadores de leitura | 🟢 |
 | Progresso de leitura | 🟡 |
 | Capas dos livros e quadrinhos | 🟡 |
-| Organização por coleções | ⚪ |
+| Organização por coleções | 🟢 |
 | Otimização de arquivos grandes | ⚪ |
 | Revisão completa dos leitores | ⚪ |
 
@@ -110,7 +110,7 @@ quem estiver programando. Observações de verificação do Vibe estão no final
 | Integração entre os módulos | 🟡 |
 | Revisão dos favoritos | ⚪ |
 | Revisão do módulo de aplicativos | ⚪ |
-| Revisão do conversor | ⚪ |
+| Revisão do conversor | 🟡 |
 | Revisão dos arquivos compactados | ⚪ |
 | Revisão do armazenamento interno e SD | 🟡 |
 | Eliminação de funções redundantes | 🟡 |
@@ -572,3 +572,27 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     extraídas isoladamente por `visual-regression.cjs`; substituído por
     verificação segura de `t.path`, e a suíte de regressão JS do CI passou
     também localement antes do reenvio. CI final verde.
+
+- Cache único, lixeira órfã e "Esconder do módulo" (19/12/2026):
+  - **Cache de miniaturas unificado**: explorador Compose (`FilePreview`), Galeria,
+    módulos e WebView passam a usar o mesmo cache — diretório `pandora-thumbs-v3`,
+    chave canônica `pandoraThumbnailKey` (compartilhada em
+    `PandoraThumbnailKey.kt`) e LRU com a mesma regra/limite do cache nativo.
+    Pedidos até 192 px usam a chave base (gerados a 192 px, formato compatível
+    com o MIME do WebView); pedidos maiores usam variante `.pxN` no mesmo cache,
+    agora incluído no LRU nativo. SVG/SVGZ ficam em variante própria porque o
+    WebView rasteriza separadamente. O cache antigo `pandora-thumbs` é removido
+    uma vez por processo. Capas EPUB/DOCX também no explorador.
+  - **TrashActivity órfã removida**: a tela Compose da lixeira não tinha ponto de
+    entrada e a lixeira principal (WebView) já é completa (visualizar, miniaturas,
+    restaurar, apagar). Remoção de código morto, sem perder funcionalidade.
+  - **Esconder do módulo organizado**: a ação agora funciona também na seleção da
+    Galeria (mídias e álbuns/pastas) e na seleção dos módulos (somente caminhos
+    nativos; apps de pacote são ignorados). O gerenciador "Gerenciar escondidos"
+    mostra contagem, caminho de cada regra, reexibição individual e "Reexibir
+    todos"; o menu da Galeria exibe o número de itens ocultos.
+  - Testes: 4 testes JVM novos da chave de cache; 9 verificações JS novas do
+    esconder por módulo; suítes JS anteriores e `visual-regression.cjs` sem
+    regressões. Status da lista principal corrigidos: CB7/CBT, FB2, marcadores,
+    coleções e conversor já existiam no código. Compilação Kotlin e testes pelo
+    CI; validação em aparelho pendente. Sem versão, assinatura ou APK.
