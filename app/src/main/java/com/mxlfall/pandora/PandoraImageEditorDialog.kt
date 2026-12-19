@@ -174,7 +174,7 @@ internal class PandoraImageEditorDialog(
 
     private fun showCropOptions(){
         val ratios=listOf("Livre","1:1","4:3","16:9","2:3","3:2","9:16","16:10","Personalizado")
-        options.addView(text("Proportion do recorte",13f))
+        options.addView(text("Proporção do recorte",13f))
         options.addView(spinner(ratios,ratioChoice){index->
             ratioChoice=index
             when(index){
@@ -198,7 +198,7 @@ internal class PandoraImageEditorDialog(
         width.hint="Largura";height.hint="Altura"
         val panel=LinearLayout(context).apply{orientation=LinearLayout.HORIZONTAL;setPadding(dp(16),dp(8),dp(16),dp(8))}
         panel.addView(width,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f));panel.addView(height,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
-        AlertDialog.Builder(context).setTitle("Proportion personalizada").setView(panel).setNegativeButton("Cancelar",null).setPositiveButton("Aplicar"){_,_->
+        AlertDialog.Builder(context).setTitle("Proporção personalizada").setView(panel).setNegativeButton("Cancelar",null).setPositiveButton("Aplicar"){_,_->
             val w=width.text.toString().toDoubleOrNull();val h=height.text.toString().toDoubleOrNull()
             if(w!=null&&h!=null&&w>0&&h>0){ratioChoice=8;editor.applyCropRatio(w/h)}else Toast.makeText(context,"Informe dois números maiores que zero.",Toast.LENGTH_SHORT).show()
         }.show()
@@ -243,7 +243,7 @@ internal class PandoraImageEditorDialog(
         val width=numberEdit(editor.spec.resizeWidth?:base.first)
         val height=numberEdit(editor.spec.resizeHeight?:base.second)
         width.hint="Largura";height.hint="Altura"
-        val keep=CheckBox(context).apply{text="Manter proportion";isChecked=editor.spec.keepAspectRatio;setTextColor(palette.bright)}
+        val keep=CheckBox(context).apply{text="Manter proporção";isChecked=editor.spec.keepAspectRatio;setTextColor(palette.bright)}
         var updating=false
         fun updatedWidth(value:Int?):Int?{
             if(!keep.isChecked||value==null)return value
@@ -288,10 +288,10 @@ internal class PandoraImageEditorDialog(
             editor.spec=editor.spec.copy(keepAspectRatio=checked)
             if(checked)watchWidth()
         }
-        options.addView(text("Dimensiones da cópia",13f))
+        options.addView(text("Dimensões da cópia",13f))
         options.addView(row(width,height))
         options.addView(keep)
-        options.addView(text("A prévia segue a proportion; a exportação respeita o limite de memória do aparelho.",13f))
+        options.addView(text("A prévia segue a proporção; a exportação respeita o limite de memória do aparelho.",13f))
     }
 
     private fun buildRequest():JSONObject{

@@ -691,3 +691,24 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     ou APK.
   - CI verde no run 50542407908 (commit 27ec47e), incluindo os novos
     testes JVM de realocacao de letras. Nenhum APK publicado.
+
+- Grupo 2 — Editor de imagens composto e interface completa (19/12/2026):
+  - **Nova tela de edição** com Transformar, Recorte, Filtros, Desenho e
+    Redimensionar. Rotação, espelhamento, recorte livre, proporções fixas e
+    personalizadas, filtros com prévias, desenho com cor, espessura, desfazer e
+    limpar, além de largura/altura com opção de manter proporção.
+  - **Motor composto compartilhado entre prévia e exportação**: as etapas são
+    aplicadas na mesma ordem e com as mesmas coordenadas normalizadas. O
+    recorte acompanha rotações e espelhamentos; o original permanece intacto e
+    a cópia é salva em `Documents/Pandora/Imagens Editadas` em PNG ou JPEG com
+    qualidade configurável. Metadados comuns são preservados quando o Android
+    permite; a cópia salva pode ser compartilhada pelo editor.
+  - **Limites de estabilidade**: imagens animadas continuam recusadas, com até
+    200 traços e 20 mil pontos por edição, orçamento de memória por aparelho e
+    validação de origem, destino, tamanho e data antes de publicar a cópia.
+  - Testes JVM de rotação, recorte, proporções, redimensionamento, orçamento
+    de pixels e configurações inválidas adicionados em
+    `PandoraImageEditorEngineTest`. CI verde no run 50546168451 (commit
+    2e305a5), com compilação Kotlin e testes JVM. Validação visual, gestos e
+    desempenho em aparelho real continuam pendentes. Sem versão, assinatura,
+    merge na main ou publicação de APK.
