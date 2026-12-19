@@ -317,3 +317,19 @@ const largeMedia=Array.from({length:25001},(_,i)=>({path:['root','Pictures'],nam
 openNativeMediaTest(largeMedia,25000);
 assert.deepEqual(mediaRequest.items[mediaRequest.index],['root','Pictures','photo25000.jpg']);
 console.log('Pandora native media target and bounded viewer queue checks OK');
+
+
+ 
+// Index publication stays responsive while the native scanner produces pages.
+const publishIndexStart=adapter.indexOf('  function shouldPublishIndex('),publishIndexEnd=adapter.indexOf('  function publishGalleryRows(',publishIndexStart);
+assert.ok(publishIndexStart>=0&&publishIndexEnd>publishIndexStart);
+const shouldPublishIndex=new Function(adapter.slice(publishIndexStart,publishIndexEnd)+';return shouldPublishIndex')();
+const publishScan={rows:[],publishedCount:0,lastPublish:0};
+assert.equal(shouldPublishIndex(publishScan,0),false);
+publishScan.rows.push(1);assert.equal(shouldPublishIndex(publishScan,100),true);
+publishScan.publishedCount=1;publishScan.lastPublish=100;
+publishScan.rows.push(2);assert.equal(shouldPublishIndex(publishScan,1299),false);
+assert.equal(shouldPublishIndex(publishScan,1300),true);
+publishScan.publishedCount=2;assert.equal(shouldPublishIndex(publishScan,3000),false);
+assert.match(adapter,/if\(scan.nativeDone\)releaseIndexSnapshot\(scan.id\)/);
+console.log('Pandora index publication throttling and release regression checks OK');
