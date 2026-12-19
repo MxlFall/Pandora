@@ -5,6 +5,9 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
@@ -14,6 +17,24 @@ import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class PandoraImageEditorEngineInstrumentedTest {
+    private fun withEditorView(block:(PandoraImageEditorView)->Unit){
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync{
+            val view=PandoraImageEditorView(instrumentation.targetContext)
+            view.original=Bitmap.createBitmap(200,200,Bitmap.Config.ARGB_8888)
+            val size=View.MeasureSpec.makeMeasureSpec(200,View.MeasureSpec.EXACTLY)
+            view.measure(size,size);view.layout(0,0,200,200)
+            try{block(view)}finally{view.release();view.original?.recycle()}
+        }
+    }
+
+    private fun send(view:View,action:Int,x:Float,y:Float){
+        val time=SystemClock.uptimeMillis()
+        val event=MotionEvent.obtain(time,time,action,x,y,0)
+        view.dispatchTouchEvent(event)
+        event.recycle()
+    }
+
     @Test fun rotationPreservesImageAndDimensions(){
         val source=Bitmap.createBitmap(100,50,Bitmap.Config.ARGB_8888)
         val canvas=Canvas(source)
@@ -34,6 +55,49 @@ class PandoraImageEditorEngineInstrumentedTest {
         val output=PandoraImageEditorEngine.render(source,spec)
         assertEquals(Color.BLUE,output.getPixel(50,50))
         output.recycle();source.recycle()
+    }
+
+    @Test fun cropGestureMovesRectangle(){
+        withEditorView { view->
+            view.changeTool(PandoraImageEditorView.Tool.CROP)
+            view.spec=view.spec.copy(crop=PandoraEditCrop(.25f,.25f,.75f,.75f))
+            send(view,MotionEvent.ACTION_DOWN,100f,100f)
+            send(view,MotionEvent.ACTION_MOVE,125f,125f)
+            send(view,MotionEvent.ACTION_UP,125f,125f)
+            val crop=view.spec.crop!!
+            assertEquals(.375f,crop.left,.02f)
+            assertEquals(.375f,crop.top,.02f)
+            assertEquals(.875f,crop.right,.02f)
+            assertEquals(.875f,crop.bottom,.02f)
+        }
+    }
+
+    @Test fun fixedRatioCornerGestureKeepsRatio(){
+        withEditorView { view->
+            view.changeTool(PandoraImageEditorView.Tool.CROP)
+            view.applyCropRatio(1.0)
+            send(view,MotionEvent.ACTION_DOWN,200f,200f)
+            send(view,MotionEvent.ACTION_MOVE,150f,150f)
+            send(view,MotionEvent.ACTION_UP,150f,150f)
+            val crop=view.spec.crop!!
+            assertEquals(.75f,crop.right,.02f)
+            assertEquals(.75f,crop.bottom,.02f)
+            assertEquals(crop.right-crop.left,crop.bottom-crop.top,.02f)
+        }
+    }
+
+    @Test fun drawGestureAddsNormalizedStroke(){
+        withEditorView { view->
+            view.changeTool(PandoraImageEditorView.Tool.DRAW)
+            send(view,MotionEvent.ACTION_DOWN,50f,50f)
+            send(view,MotionEvent.ACTION_MOVE,100f,100f)
+            send(view,MotionEvent.ACTION_UP,100f,100f)
+            assertEquals(1,view.spec.strokes.size)
+            val points=view.spec.strokes.single().points
+            assertEquals(2,points.size)
+            assertEquals(.5f,points.last().x,.02f)
+            assertEquals(.5f,points.last().y,.02f)
+        }
     }
 
     @Test fun composedExportCreatesReadableCopy(){
