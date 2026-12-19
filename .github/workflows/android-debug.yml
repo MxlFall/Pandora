@@ -5,6 +5,7 @@ on:
     branches: [vibe/pandora-039-3f2f4d]
     paths:
       - 'app/**'
+      - '!app/src/androidTest/**'
       - '*.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/android-debug.yml'

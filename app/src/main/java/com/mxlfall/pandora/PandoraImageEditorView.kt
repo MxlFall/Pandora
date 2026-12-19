@@ -129,7 +129,7 @@ internal class PandoraImageEditorView(context:Context):View(context){
         return PandoraEditCrop(left,top,right,bottom)
     }
     private fun nearCorner(rect:RectF,x:Float,y:Float):Int{
-        val radius=dp(28)
+        val radius=min(dp(28).toFloat(),min(rect.width(),rect.height())/3f).coerceAtLeast(1f)
         val corners=listOf(floatArrayOf(rect.left,rect.top),floatArrayOf(rect.right,rect.top),floatArrayOf(rect.right,rect.bottom),floatArrayOf(rect.left,rect.bottom))
         corners.forEachIndexed{index,point->if(abs(x-point[0])<=radius&&abs(y-point[1])<=radius)return index+3}
         return 0
