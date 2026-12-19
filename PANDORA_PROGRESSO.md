@@ -714,3 +714,15 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     accessible by integration`; o build de depuração não foi executado. Validação
     visual, gestos e desempenho em aparelho real continuam pendentes. Sem versão,
     assinatura, merge na main ou publicação de APK.
+
+- CI — build de depuração automático por push (19/12/2026):
+  - `android-debug.yml` ganhou acionamento por push somente na branch
+    `vibe/pandora-039-3f2f4d`, com filtros para `app/**`, arquivos Gradle e o
+    próprio workflow. Commits exclusivamente de documentação não disparam build.
+  - O acionamento manual `workflow_dispatch` foi preservado e nenhum workflow de
+    publicação foi alterado. A limitação de dispatch foi resolvida sem tokens
+    adicionais, usando o mesmo padrão de push do `android-checks.yml`.
+  - Run 50550607258 verde no commit 9931af3: sintaxe JS, testes JVM,
+    `assembleDebug` e upload do artefato de depuração concluídos. Nenhum release,
+    versão, assinatura ou merge na main foi alterado; validação em aparelho real
+    continua pendente.
