@@ -25,7 +25,7 @@ internal object PandoraBookReader {
         Limited(input).use{stream->
             val x=XmlPullParserFactory.newInstance().newPullParser()
             x.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES,true)
-            x.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL,false)
+            runCatching{x.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL,false)}
             x.setInput(stream,null)
             var events=0
             while(true){
