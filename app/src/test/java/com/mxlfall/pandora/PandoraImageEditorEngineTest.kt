@@ -1,0 +1,52 @@
+package com.mxlfall.pandora
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class PandoraImageEditorEngineTest {
+    @Test fun rotationSwapsDimensionsOnlyForRightAngles(){
+        assertEquals(1200 to 800,PandoraImageEditorEngine.transformedSize(1200,800,0))
+        assertEquals(800 to 1200,PandoraImageEditorEngine.transformedSize(1200,800,90))
+        assertEquals(800 to 1200,PandoraImageEditorEngine.transformedSize(1200,800,270))
+        assertEquals(1200 to 800,PandoraImageEditorEngine.transformedSize(1200,800,180))
+    }
+
+    @Test fun normalizedCropBecomesBoundedPixels(){
+        assertEquals(PandoraEditRect(300,200,900,600),PandoraImageEditorEngine.cropPixels(1200,800,PandoraEditCrop(.25f,.25f,.75f,.75f)))
+        assertEquals(PandoraEditRect(0,0,1200,800),PandoraImageEditorEngine.cropPixels(1200,800,null))
+        val tiny=PandoraImageEditorEngine.cropPixels(100,100,PandoraEditCrop(.001f,.001f,.002f,.002f))
+        assertEquals(1,tiny.width)
+        assertEquals(1,tiny.height)
+    }
+
+    @Test fun resizeCanUseWidthHeightOrFreeDimensions(){
+        assertEquals(800 to 600,PandoraImageEditorEngine.resolveResize(1200,900,800,null,true))
+        assertEquals(1000 to 750,PandoraImageEditorEngine.resolveResize(1200,900,null,750,true))
+        assertEquals(800 to 750,PandoraImageEditorEngine.resolveResize(1200,900,800,750,false))
+        assertEquals(1200 to 900,PandoraImageEditorEngine.resolveResize(1200,900,null,null,true))
+    }
+
+    @Test fun composedOutputUsesRotationCropAndPreviewLimit(){
+        val spec=PandoraImageEditSpec(rotation=90,crop=PandoraEditCrop(.1f,.3f,.9f,.7f),resizeWidth=800)
+        val full=PandoraImageEditorEngine.outputSize(1200,800,spec)
+        assertEquals(800 to 600,full)
+        val preview=PandoraImageEditorEngine.outputSize(1200,800,spec,400)
+        assertEquals(400 to 300,preview)
+    }
+
+    @Test fun pixelBudgetBoundsNormalAndExtremeImages(){
+        val normal=PandoraImageEditorEngine.fitPixelBudget(4000,3000,1_000_000)
+        assertTrue(normal.first.toLong()*normal.second<=1_000_000)
+        val extreme=PandoraImageEditorEngine.fitPixelBudget(Int.MAX_VALUE,1,1_000_000)
+        assertTrue(extreme.first.toLong()*extreme.second<=1_000_000)
+        assertTrue(extreme.first>=1&&extreme.second>=1)
+    }
+
+    @Test fun invalidComposedSettingsAreRejected(){
+        assertThrows(IllegalArgumentException::class.java){PandoraImageEditorEngine.validate(PandoraImageEditSpec(rotation=45))}
+        assertThrows(IllegalArgumentException::class.java){PandoraImageEditorEngine.validate(PandoraImageEditSpec(filter="unknown"))}
+        assertThrows(IllegalArgumentException::class.java){PandoraImageEditorEngine.validate(PandoraImageEditSpec(crop=PandoraEditCrop(.8f,0f,.2f,1f)))}
+        assertThrows(IllegalArgumentException::class.java){PandoraImageEditorEngine.validate(PandoraImageEditSpec(resizeWidth=0))}
+        assertThrows(IllegalArgumentException::class.java){PandoraImageEditorEngine.validate(PandoraImageEditSpec(strokes=listOf(PandoraEditStroke(0,0f,listOf(PandoraEditPoint(0f,0f))))))}
+    }
+}
