@@ -275,3 +275,45 @@ galleryNavigate(['SD','Fotos']);assert.deepEqual(t.path,['SD','Fotos']);assert.e
 page.scrollTop=27;galleryNavigate([]);assert.deepEqual(t.path,[]);assert.equal(t._scrollTop,381);assert.equal(t.galleryPageLimit,144);assert.equal(t._resetScroll,true);assert.equal(rendered,2);
 `)(assert);
 console.log('Pandora gallery album navigation and scroll restoration checks OK');
+
+
+ 
+// Native directory pages must be contiguous, complete and consistent.
+const directoryPageStart=adapter.indexOf('  function acceptDirectoryPage('),directoryPageEnd=adapter.indexOf('  function requestDirectory(',directoryPageStart);
+assert.ok(directoryPageStart>=0&&directoryPageEnd>directoryPageStart);
+const acceptDirectoryPage=new Function(adapter.slice(directoryPageStart,directoryPageEnd)+';return acceptDirectoryPage')();
+const directoryToken={offset:0,count:null,rows:[]};
+const directoryTotal=30001;
+for(let offset=0;offset<directoryTotal;){
+ const size=Math.min(512,directoryTotal-offset);
+ const rows=Array.from({length:size},(_,i)=>['file'+(offset+i),'image']);
+ assert.equal(acceptDirectoryPage(directoryToken,{ok:true,count:directoryTotal,next:offset+size,items:rows}),offset+size===directoryTotal);
+ offset+=size;
+}
+assert.equal(directoryToken.rows.length,directoryTotal);
+assert.deepEqual(directoryToken.rows[directoryTotal-1],['file30000','image']);
+for(const response of [
+ {ok:true,count:2,next:1,items:[]},
+ {ok:true,count:2,next:0,items:[]},
+ {ok:true,count:3,next:1,items:[['a','file']]},
+ {ok:false,message:'A pasta mudou'}
+]) assert.throws(()=>acceptDirectoryPage({offset:0,count:2,rows:[]},response));
+assert.equal(acceptDirectoryPage({offset:0,count:null,rows:[]},{ok:true,count:0,next:0,items:[]}),true);
+console.log('Pandora native directory page assembly: 30,001 entries, malformed response and empty directory OK');
+
+// Opening a media tile must never fall back to another item when the selected
+// item is filtered or its storage root becomes unavailable.
+const nativeMediaStart=adapter.indexOf('  function openNativeMedia('),nativeMediaEnd=adapter.indexOf('  function nativeFolderMedia(',nativeMediaStart);
+assert.ok(nativeMediaStart>=0&&nativeMediaEnd>nativeMediaStart);
+let mediaRequest=null,mediaAlerts=[];
+const openNativeMediaTest=new Function('isNativeFolder','galleryFileKey','toast','perform',adapter.slice(nativeMediaStart,nativeMediaEnd)+';return openNativeMedia')(
+ p=>p[0]==='root',f=>JSON.stringify([...f.path,f.name]),m=>mediaAlerts.push(m),(command,payload)=>{assert.equal(command,'mediaViewer');mediaRequest=payload});
+const mixedMedia=[{path:['other'],name:'unavailable.jpg'},{path:['root','Pictures'],name:'selected.jpg'}];
+openNativeMediaTest(mixedMedia,1);
+assert.deepEqual(mediaRequest.items[mediaRequest.index],['root','Pictures','selected.jpg']);
+mediaRequest=null;openNativeMediaTest(mixedMedia,0);
+assert.equal(mediaRequest,null);assert.equal(mediaAlerts.length,1);
+const largeMedia=Array.from({length:25001},(_,i)=>({path:['root','Pictures'],name:'photo'+i+'.jpg'}));
+openNativeMediaTest(largeMedia,25000);
+assert.deepEqual(mediaRequest.items[mediaRequest.index],['root','Pictures','photo25000.jpg']);
+console.log('Pandora native media target and bounded viewer queue checks OK');
