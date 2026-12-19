@@ -38,12 +38,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.scrollBy
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.grid.scrollBy
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -405,10 +403,10 @@ class LocalExplorerActivity : ComponentActivity() {
                             autoScroll = null
                             autoDirection = direction
                             if (direction != 0f) {
-                                autoScroll = launch {
+                                autoScroll = scope.launch {
                                     while (true) {
-                                        onScroll(direction * 24f)
-                                        delay(16)
+                                        onScroll(direction)
+                                        delay(70)
                                     }
                                 }
                             }
@@ -1132,7 +1130,13 @@ class LocalExplorerActivity : ComponentActivity() {
                                     containerOrigin[0] = it.positionInRoot()
                                     containerHeight[0] = it.size.height
                                 }
-                                .then(selectionDragModifier(onScroll = { delta -> gridState.scrollBy(delta) })),
+                                .then(selectionDragModifier(onScroll = { direction ->
+                                    val info = gridState.layoutInfo
+                                    val firstIndex = info.visibleItemsInfo.firstOrNull()?.index ?: 0
+                                    val target = (firstIndex + if (direction < 0) -1 else 1)
+                                        .coerceIn(0, info.totalItemsCount - 1)
+                                    if (target != firstIndex) gridState.scrollToItem(target, 0)
+                                })),
                             state = gridState,
                             columns = GridCells.Fixed(cols),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -1193,7 +1197,13 @@ class LocalExplorerActivity : ComponentActivity() {
                                     containerOrigin[0] = it.positionInRoot()
                                     containerHeight[0] = it.size.height
                                 }
-                                .then(selectionDragModifier(onScroll = { delta -> listState.scrollBy(delta) })),
+                                .then(selectionDragModifier(onScroll = { direction ->
+                                    val info = listState.layoutInfo
+                                    val firstIndex = info.visibleItemsInfo.firstOrNull()?.index ?: 0
+                                    val target = (firstIndex + if (direction < 0) -1 else 1)
+                                        .coerceIn(0, info.totalItemsCount - 1)
+                                    if (target != firstIndex) listState.scrollToItem(target, 0)
+                                })),
                             state = listState
                         ) {
                             items(visible, key = { it.absolutePath }) { file ->
