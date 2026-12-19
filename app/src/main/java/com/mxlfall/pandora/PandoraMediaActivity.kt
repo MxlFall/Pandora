@@ -958,7 +958,7 @@ class PandoraMediaActivity:ComponentActivity(){
         back.setOnClickListener{start=(start-pageSize).coerceAtLeast(0);showGroup()}
         next.setOnClickListener{if(start+pageSize<ordered.size){start+=pageSize;showGroup()}}
         dialog=AlertDialog.Builder(this).setTitle("Camadas · "+rasterCount).setView(ScrollView(this).apply{addView(panel)})
-            .setNegativeButton("Voltar",null).setPositiveButton("Exportar PNG",null).create()
+            .setNegativeButton("Voltar",null).setPositiveButton("Salvar imagem PNG",null).create()
         dialog.setOnDismissListener{
             closed=true;++revision;layerJob?.cancel(true);layerJob=null;preview.setImageDrawable(null);shown?.recycle()
             clearThumbs();thumbWorker.shutdownNow()
@@ -1004,7 +1004,7 @@ class PandoraMediaActivity:ComponentActivity(){
         }
         executor.execute{
             val result=try{
-                val folder=session.bridge.conversionFolder()
+                val folder=session.bridge.exportFolder()
                 val name=PandoraConflictNames.fit(doc.file.nameWithoutExtension,"_camadas.png")
                 var target=File(folder,name)
                 for(i in 1..10000){if(!target.exists())break;target=File(folder,PandoraConflictNames.candidate(name,false,i))}
@@ -1048,7 +1048,7 @@ class PandoraMediaActivity:ComponentActivity(){
                 if(layerExportDialog===dialog){layerExportDialog=null;layerExportCancel=null;dialog.dismiss()}
                 if(dead)return@runOnUiThread
                 busy=false;updateNav();setStatus("")
-                Toast.makeText(this,result.fold({"Salvo em Cópia de Conversão: "+it},{it.message?:"Falha ao exportar."}),Toast.LENGTH_LONG).show()
+                Toast.makeText(this,result.fold({"Salvo em Exportações: "+it},{it.message?:"Falha ao exportar."}),Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -1269,7 +1269,7 @@ class PandoraMediaActivity:ComponentActivity(){
             val result=runCatching{
                 val source=session.bridge.viewerFile(request.path)
                 val ext=source.extension.lowercase()
-                val folder=session.bridge.conversionFolder()
+                val folder=session.bridge.exportFolder()
                 val stem=source.nameWithoutExtension+if(request.privateCopy)" - sem EXIF" else ""
                 var target=File(folder,stem+"."+request.ext)
                 var suffix=1
@@ -1317,7 +1317,7 @@ class PandoraMediaActivity:ComponentActivity(){
             runOnUiThread{
                 if(dead)return@runOnUiThread
                 busy=false;updateNav();setStatus("")
-                Toast.makeText(this,if(result.isSuccess)"Salvo em Documents/Pandora/Cópia de Conversão: "+result.getOrNull() else result.exceptionOrNull()?.message?:"Falha na conversão.",Toast.LENGTH_LONG).show()
+                Toast.makeText(this,if(result.isSuccess)"Salvo em Documents/Pandora/Exportações: "+result.getOrNull() else result.exceptionOrNull()?.message?:"Falha na conversão.",Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -1750,7 +1750,7 @@ class PandoraMediaActivity:ComponentActivity(){
         pauseGif();busy=true;updateNav();setStatus("Exportando quadros…")
         executor.execute{
             val result=runCatching{
-                val folder=session.bridge.conversionFolder()
+                val folder=session.bridge.exportFolder()
                 val extension=if(all)"zip" else "png"
                 val stem=source.nameWithoutExtension+if(all)"_quadros"else "_quadro_"+(frame+1)
                 var target=File(folder,"$stem.$extension");var suffix=1
@@ -1781,7 +1781,7 @@ class PandoraMediaActivity:ComponentActivity(){
             runOnUiThread{
                 if(dead)return@runOnUiThread
                 busy=false;updateNav();setStatus("")
-                Toast.makeText(this,if(result.isSuccess)"Salvo em Cópia de Conversão: "+result.getOrNull() else result.exceptionOrNull()?.message?:"Falha na exportação.",Toast.LENGTH_LONG).show()
+                Toast.makeText(this,if(result.isSuccess)"Salvo em Exportações: "+result.getOrNull() else result.exceptionOrNull()?.message?:"Falha na exportação.",Toast.LENGTH_LONG).show()
             }
         }
     }

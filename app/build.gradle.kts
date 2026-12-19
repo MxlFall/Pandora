@@ -62,6 +62,7 @@ dependencies {
     implementation("pl.droidsonroids.gif:android-gif-drawable:1.2.29")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 }

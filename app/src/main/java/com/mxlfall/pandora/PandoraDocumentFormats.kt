@@ -83,6 +83,15 @@ internal object PandoraDocumentFormats {
         return if(order!=0)order else left.compareTo(right)
     }
     val pageOrder=Comparator<String>(::comparePages)
+    /** Fila de arquivos do mesmo tipo na pasta, em ordem natural, para navegação
+     *  entre arquivos no visualizador. Se o arquivo atual não se encaixar, mantém
+     *  somente ele. */
+    fun documentQueue(folder:File?,current:File,documentKind:String,limit:Int=500):List<File>{
+        if(folder==null)return listOf(current)
+        val siblings=folder.listFiles()?.filter{it.isFile&&it.canRead()&&kind(it.name)==documentKind}
+            ?.sortedWith(Comparator{a,b->comparePages(a.name,b.name)})?.take(limit).orEmpty()
+        return if(siblings.size>1&&current in siblings)siblings else listOf(current)
+    }
     // Retained for compatibility with existing tests and callers.
     fun naturalKey(name:String)=Regex("\\d+").replace(name.lowercase(Locale.ROOT)){it.value.padStart(20,'0')}
 }

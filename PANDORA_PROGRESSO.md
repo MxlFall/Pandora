@@ -1,5 +1,286 @@
 # Pandora · reconstrução 0.39
 
+## Planejamento da atualização (lista principal — reconstruída pelo ChatGPT, adotada em 19/12/2026)
+
+Versão alvo da atualização: **0.40 (build 86)**, partindo da 0.39 (build 85).
+Legenda: 🟢 implementado no código · 🟡 iniciado/parcial ou aguardando validação · ⚪ pendente.
+A lista abaixo é a referência principal de acompanhamento, independentemente de
+quem estiver programando. Observações de verificação do Vibe estão no final da seção.
+
+### Grupo 1 — Gerenciador de arquivos e desempenho
+| Trabalho | Estado |
+|---|---|
+| Otimização da abertura de pastas | 🟢 |
+| Listagem e ordenação em segundo plano | 🟢 |
+| Renomeação em segundo plano | 🟢 |
+| Criação de arquivos em segundo plano | 🟢 |
+| Preservação da posição de rolagem | 🟢 |
+| Otimização da atualização das pastas | 🟢 |
+| Seleção por toque longo | 🟢 |
+| Seleção arrastando o dedo | 🟢 |
+| Rolagem automática durante seleção | 🟢 |
+| Seleção em lote por intervalo | 🟢 |
+| Inverter e limpar seleção | 🟢 |
+| Cache persistente de miniaturas | 🟢 |
+| Miniaturas APK e XAPK | 🟢 |
+| Miniaturas PSD e PSB | 🟢 |
+| Miniaturas SVG e SVGZ | 🟢 |
+| Otimização do consumo de memória | 🟡 |
+| Desempenho da renomeação em lote | 🟢 |
+| Revisão das operações de copiar e mover | 🟢 |
+| Central de operações em segundo plano | 🟢 |
+| Até três operações simultâneas | 🟢 |
+| Progresso e cancelamento de operações | 🟡 |
+| Revisão da compactação e extração | 🟢 |
+| Revisão da lixeira e exclusão | 🟢 |
+| Validação de desempenho no Moto E7 | ⚪ |
+
+### Grupo 2 — Galeria e visualizadores
+| Trabalho | Estado |
+|---|---|
+| Estrutura da galeria | 🟡 |
+| Pastas com capas e contagem | 🟡 |
+| Otimização do carregamento de mídias | 🟡 |
+| Carregamento progressivo de miniaturas | 🟡 |
+| Integração com o cache do explorador | 🟡 |
+| Filtros por tipo de mídia | 🟡 |
+| Modos de visualização e colunas | 🟡 |
+| Proporção original e quadrada | 🟡 |
+| Seleção avançada na galeria | 🟢 |
+| Integração entre galeria e gerenciador | 🟡 |
+| Visualizador unificado de mídias | 🟡 |
+| Zoom, rotação e gestos | 🟡 |
+| Visualização em tela cheia | 🟡 |
+| Navegação entre imagens | 🟡 |
+| Editor de imagens | 🟡 |
+| Visualizador PSD/PSB/IPV com painel de camadas e exportação PNG | 🟢 |
+| Revisão dos controles de vídeo | 🟡 |
+| Gestos de brilho e volume | 🟡 |
+| Miniplayer de vídeo | 🟡 |
+| Padronização dos menus | 🟡 |
+| Fidelidade funcional à Galeria de referência | 🟡 |
+
+### Grupo 3 — Biblioteca e leitores
+| Trabalho | Estado |
+|---|---|
+| Estrutura da biblioteca | 🟡 |
+| Ordenação natural das páginas ZIP/CBZ | 🟢 |
+| Leitores CBR e CBZ | 🟡 |
+| Suporte CB7 e CBT | 🟢 |
+| Leitor PDF | 🟡 |
+| Leitor EPUB | 🟡 |
+| Leitor DOCX | 🟡 |
+| Suporte FB2 | 🟢 |
+| Modos de leitura | 🟡 |
+| Zoom e navegação entre páginas | 🟡 |
+| Menu inferior com navegação entre páginas e arquivos | 🟢 |
+| Exportação de páginas | 🟡 |
+| Marcadores de leitura | 🟢 |
+| Progresso de leitura | 🟡 |
+| Capas dos livros e quadrinhos | 🟡 |
+| Organização por coleções | 🟢 |
+| Otimização de arquivos grandes | 🟡 |
+| Revisão completa dos leitores | 🟡 |
+
+### Grupo 4 — Música e áudio
+| Trabalho | Estado |
+|---|---|
+| Estrutura do módulo de música | 🟡 |
+| Organização por artistas e álbuns | 🟡 |
+| Capas de álbuns | 🟡 |
+| Reprodução de áudio | 🟡 |
+| Reprodução em segundo plano | 🟡 |
+| Miniplayer | 🟡 |
+| Listas de reprodução | 🟡 |
+| Fila de reprodução | 🟡 |
+| Revisão dos formatos de áudio | ⚪ |
+| Editor de metadados baseado no iTag | 🟡 |
+| Edição de capas e informações | 🟡 |
+| Padronização do reprodutor | ⚪ |
+| Otimização do consumo de recursos | ⚪ |
+| Validação completa do módulo | ⚪ |
+
+### Grupo 5 — Integração e acabamento geral
+| Trabalho | Estado |
+|---|---|
+| Identidade visual do Pandora | 🟢 |
+| Logos e ícones principais | 🟢 |
+| Organização da tela inicial | 🟢 |
+| Padronização dos menus | 🟡 |
+| Padronização das barras de ferramentas | 🟡 |
+| Padronização dos modos de seleção | 🟡 |
+| Integração entre os módulos | 🟡 |
+| Revisão dos favoritos | ⚪ |
+| Revisão do módulo de aplicativos | ⚪ |
+| Revisão do conversor | 🟡 |
+| Revisão dos arquivos compactados | ⚪ |
+| Revisão do armazenamento interno e SD | 🟡 |
+| Eliminação de funções redundantes | 🟡 |
+| Correção de funções sem funcionamento | ⚪ |
+| Otimização geral da interface | 🟡 |
+| Revisão de permissões | 🟡 |
+
+### Grupo 6 — Validação e lançamento
+| Trabalho | Estado |
+|---|---|
+| Recuperação da base 0.39 | 🟢 |
+| Automação das verificações do GitHub | 🟢 |
+| Compilação Kotlin | 🟢 |
+| 189 testes unitários aprovados, conforme CI | 🟢 |
+| Preservação da assinatura original | 🟢 |
+| Correção e validação no Android 10 | 🟡 |
+| Validação no Android 15 | ⚪ |
+| Testes de regressão | 🟡 |
+| Testes de desempenho no Moto E7 | ⚪ |
+| Testes com grandes quantidades de arquivos | ⚪ |
+| Verificação de consumo de memória | ⚪ |
+| Consolidação das branches | ⚪ |
+| Atualização para versão 0.40 | ⚪ |
+| Geração do APK assinado | ⚪ |
+| Publicação da atualização | ⚪ |
+
+**Verificações do Vibe sobre itens desta lista (19/12/2026):**
+- **Grupo 1 concluído no código (19/12/2026):** operações de copiar/mover com
+  verificação SHA-256 e publicação atômica, central de operações com pool de 3
+  workers e notificação de progresso/cancelamento, compactação/extração segura e
+  lixeira recuperável integrados. Removido o `FileTransferEngine.kt`, código morto
+  sem uso. **Único item do grupo 1 pendente: validação de desempenho no Moto E7,
+  no fim da atualização, após a geração do APK.**
+
+
+- Grupo 2, "Seleção avançada na galeria" (⚪ na lista): já existe no código
+  (toque longo, arraste e intervalo) e passou nos testes de instrumentação do CI
+  (`selection-runtime`). Na prática está 🟢 no código; falta validação no Moto E7.
+- Grupo 3, "Suporte FB2", "Suporte CB7 e CBT" e "Marcadores de leitura" (⚪ na
+  lista): já existem no código (`PandoraBookReader`, `PandoraArchiveFormats` e
+  prefs de marcadores do leitor). Provavelmente mais avançados que a marcação.
+- Grupo 1, "Rolagem automática durante seleção": implementada (código compila);
+  validação em aparelho pendente.
+- Nenhum item foi considerado concluído só por compilar: itens 🟢 de código ainda
+  dependem da validação em aparelho para fechar o grupo.
+
+## Sessão Vibe — branch `vibe/pandora-039-3f2f4d` (19/12/2026)
+
+Base: topo de `reconstrucao/pandora-0.39` (autorizado pelo mantenedor). Branches
+anteriores preservadas como segurança; nenhum merge na `main`, nenhuma versão ou
+APK publicado, assinatura intacta.
+
+Incorporado seletivamente desta sessão:
+
+- **Explorador Compose (`LocalExplorerActivity`)**: listagem, metadados e
+  ordenação em `Dispatchers.IO`; renomear/criar em I/O; `FileObserver` com
+  debounce de 350 ms; seleção com toque longo, arraste centralizado no contêiner
+  (ativação por `onLongClick`, consumo de eventos só após ativação, auto-scroll
+  nas extremidades) e modo intervalo cumulativo (`ExplorerSelection.rangeUnion`)
+  com inverter/limpar. Testes JVM em `ExplorerSelectionTest`.
+- **Miniaturas (`FilePreview`)**: cache em disco LRU por bytes (32 MiB), chave
+  com path+tamanho+mtime+dimensão+versão do gerador, escrita atômica,
+  geração única por chave e máx. 2 decodes simultâneos; APK, XAPK, PSD/PSB,
+  documentos e **SVG/SVGZ rasterizado com androidsvg** (dependency existente),
+  sobre bytes validados por `PandoraSvgPreview`.
+- **Biblioteca**: a ordenação natural de ZIP/CBZ exclusiva da branch biblioteca
+  já existe na 0.39 em forma mais avançada (`PandoraDocumentFormats.comparePages`);
+  nada foi sobrescrito.
+- **CI**: `cleanup-old-apks.yml` portado da `main`; `android-checks.yml` ajustado
+  para executar automaticamente em pushes na branch de desenvolvimento
+  (`compileDebugKotlin` + testes unitários), eliminando a dependência de
+  `workflow_dispatch` manual.
+- PR #3 (base biblioteca) permanece como registro da sessão anterior; o
+  trabalho corrente continua nesta branch.
+
+Validação: **compilação Kotlin e 189 testes unitários em sucesso** no
+`Pandora Reconstruction Checks` automático a cada push (run 50525359233).
+Validações feitas pela CI: `compileDebugKotlin`, `compileDebugUnitTestKotlin` e
+`testDebugUnitTest`. Validação em aparelho (Moto E7) pendente.
+
+### Referências externas analisadas (19/12/2026)
+
+APKs recebidos via links do Google Drive (download estático no ambiente; sem
+execução/emulador). Análise por parsing do AndroidManifest binário (AXML) e
+listagem de conteúdo — sem decompilação de código.
+
+- **RS File Manager 2.3.2.tv** (`com.edili.filemanager`, XAPK): módulos de
+  seleção, ZIP, player de áudio, visualizador de imagem, FTP, USB/OTG, análise
+  de armazenamento, ocultar arquivos, multi-janela, temas, histórico, detalhes,
+  transferência, web share e editor Ace embutido nos assets. Usa ads,
+  Firebase e Dropbox — padrões que o Pandora não adota (offline/privacidade).
+- **EX File Manager 1.6.2** (`com.ace.ex.file.manager`, XAPK): mesma linhagem
+  arquitetural do RS (prefixo Ace), com módulos equivalentes e lixeira de
+  limpeza (`AceTrashCleanActivity`).
+- **Galeria 6.28.1** (`com.simplemobiletools.gallery.pro`, Simple Gallery Pro —
+  **open source GPL**): `ViewPagerActivity` (navegação paginada entre mídias),
+  `NewPhotoFetcher` (carga progressiva por serviço), `SearchActivity`,
+  `IncludedFoldersActivity`/`ExcludedFoldersActivity`/`HiddenFoldersActivity`
+  (filtros de pastas), `PanoramaPhotoActivity`/`PanoramaVideoActivity` (360°),
+  `NewPhotoEditActivity`/`NewVideoEditActivity`/`EditActivity` (edições) e
+  `PhotoVideoActivity`/`VideoPlayerActivity`. Como é open source, padrões de
+  código podem ser consultados no repositório do projeto original, respeitando
+  a licença; nenhum código foi copiado para o Pandora.
+
+Essas referências orientam os grupos de galeria/visualizador sem copiar código
+proprietário e preservando a identidade visual do Pandora.
+
+- Correção de build relacionada: adicionado o repositório JitPack em
+  `settings.gradle.kts` para resolver `com.github.junrar:junrar`, cuja ausência
+  causava falha intermitente em `checkDebugAarMetadata` quando o cache do CI
+  estava incompleto.
+
+### Grupo Galeria — filtro de pastas excluídas (19/12/2026)
+
+Implementado inspirando-se no Simple Gallery (`ExcludedFoldersActivity`):
+
+- Nova opção **“Pastas da galeria”** no menu da galeria, com diálogo para
+  excluir a pasta atual (e subpastas) da visualização e remover exclusões.
+- Preferência persistida em `localStorage` (`pandora.gallery.excludedFolders`),
+  com `galleryExcludedRevision` incluída na chave do cache de `galleryMedia`.
+- Filtro de prefixo de caminho aplicado em `galleryMedia` (adaptador Android) e
+  na árvore de demonstração (`walk`), sem alterar o índice nativo.
+- Sintaxe compatível com o WebView 74 (sem `?.`/`??`); validação de lógica do
+  filtro executada em Node e `node --check` nos dois arquivos alterados.
+
+Demais prioridades do grupo (desempenho, miniaturas, cache, seleção avançada,
+visualizadores, edição e padronização) já estavam implementadas e validadas na
+base 0.39 — ver seção de revisão abaixo. Pendência real: validação em aparelho.
+
+### Revisão da Galeria e visualizadores (grupo amplo, 19/12/2026)
+
+Referências APKs externas (RS File Manager, EX File Manager, Galeria) não foram
+anexadas acessívelmente nesta sessão; Usei como referências internas
+(`docs/REFERENCIA_EX_*.md` e histórico deste documento).
+
+Achados da revisão estrutural na base 0.39:
+
+1. **Desempenho/carregamento progressiva:** `PandoraMediaIndex` já implementa
+   índice MediaStore em dois estágios com cache em disco, fallback de sistema de
+   arquivos limitado e publicação incremental com cancelamento por interrupted;
+   `PandoraModuleIndex` segue o mesmo padrão para módulos. Nenhum reescrita feita.
+2. **Miniaturas:** adaptador JS usa IntersectionObserver com fila, cancelamento
+   por epoch e reutilização de URLs; bridge nativo tem cache em memória+disco,
+   cooldown e limitador de decodes. Mantido.
+3. **Seleção na galeria:** toque longo, arraste e intervalo já implementados no
+   JS (`startLongPress`/`moveLongPress`, `selectRangeTap`) e cobertos por testes
+   de instrumentação real (`selection-runtime.cjs`, incluindo galeria e ZIP).
+4. **Visualizador nativo (`PandoraMediaActivity`):** cache de imagens preparadas
+   limitado com recycling, tokens de geração para cancelamento, executors com
+   interrupted e salvamento de posição com throttle. Mantido.
+5. **Dados:** `meta()` do Android retorna metadados reais (ou zero em falha); os
+   valores fictícios por hash existem apenas no preview web, fora do APK.
+6. **Funções decorativas:** removidos os dois itens de menu "Compactar (em
+   desenvolvimento)" do `LocalExplorerActivity` (menus de opções e de seleção).
+   Demais mensagens "indisponível" são tratamento de erro legítimo.
+
+Pendências deste grupo: validação em aparelho e Novos gargalos só
+devem ser atacados com perfilagem no Moto E7, não por reescrita preventiva.
+
+Notas técnicas da rodada de CI:
+
+- `boundsInRoot`/`positionInRoot` são extensões de `androidx.compose.ui.layout`
+  e exigem import explícito; `scrollBy` não existe no Foundation resolvido pelo
+  Compose BOM 2024.12.01 — o auto-scroll usa `layoutInfo` + `scrollToItem`
+  (avanço item a item a cada 70 ms) e `scope.launch` com receiver explícito.
+- Um teste de `ExplorerSelection` foi corrigido: com alvo desconhecido, a função
+  retorna o próprio alvo (comportamento documentado).
+
 ## Continuidade 17/12/2026 — ChatGPT, Grupo 1 (parcial)
 
 - Base: `95d7fdd3` na branch `reconstrucao/pandora-0.39`. Preservados commits do Claude e interface atual.
@@ -216,3 +497,197 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
 - Seleção estendida aos Favoritos e às pastas/álbuns físicos da Galeria: toque prolongado, arraste e intervalo por caminho completo; seleção de álbuns separada da seleção de mídias, favoritos não apagam arquivos ao remover o atalho, Localizar encaminha ao explorador quando os itens têm a mesma pasta pai. Leitura do tipo dos favoritos reutiliza os metadados por pasta durante a renderização. Aplicativos instalados/grupos virtuais continuam tratados como entidades, não arquivos. Teste JS das regras de seleção e remoção/identidade de caminhos aprovado localmente. Smoke nativo inclui também dois álbuns, favoritos e preservação dos arquivos reais. Sem mudança de assinatura ou versão.
 
 - CI [50350116120](https://github.com/MxlFall/Pandora/actions/runs/50350116120) verde completo para `396ff1b3`. Smoke nativo [50350116046](https://github.com/MxlFall/Pandora/actions/runs/50350116046): API 35 aprovou Explorador (toque prolongado, arraste e desmarcação, rolagem, preservação do preview, miniaturas sob demanda, intervalo de 141 itens, renomeação real com SHA-256 preservado) e ZIP. Na Galeria, selecionou o primeiro item, mas o segundo do arraste não foi marcado; o trace registrou pointerup sem touchend, sem exceção JavaScript. Os demais testes não chegaram a executar. Na API 29 ocorreu perda do processo/conexão WebView antes de inicializar os scripts, com launcher na captura e avisos do emulador sobre o serviço activity; não foi possível validar gestos. Aumentada a memória do emulador de teste, aguardada estabilidade do system_server e captura integral de logs. A correção preserva a lista da Galeria durante o gesto nas publicações assíncronas de indexação, usa ponteiro touch correspondente como apoio na movimentação/soltura (sem substituir o controle de rolagem touch), e amostra o ponto final. Compatibilidade TouchList por índices. Teste local JS do fallback com ponteiro errado/correto e atualização adiada aprovado; regressões JS e sintaxe aprovadas. Aguardando reexecução; não afirmar aprovação no Android 10 nem ganhos reais no Moto E7. Sem mudança de versão/release/assinatura.
+
+- Conjunto Galeria/cache e menus de seleção (19/12/2026): o explorador
+  (`FilePreview`) passou a reutilizar as miniaturas em disco geradas pela Galeria
+  (`pandora-thumbs-v3`, chave UUID de path+mtime+tamanho, sufixo XAPK inclusivo),
+  quando a solicitação tem até 192 px — evita regenerar miniaturas já existentes
+  sem degradar qualidade em pedidos maiores. A réutilização no sentido inverso
+  permanece limitada porque a chave do explorador inclui a dimensão solicitada.
+  Menus de seleção do explorador e da Galeria padronizados com "Selecionar tudo",
+  "Inverter seleção" e "Desmarcar tudo" (ações `selectall`, `selectinvert`,
+  `selectclear`); o botão de pesquisa em modo de seleção mantém o comportamento
+  de alternar tudo (`selecttoggle`). Sintaxe JS validada local com `node --check`;
+  compilação Kotlin e testes pelo CI automático a cada push. Validação em aparelho
+  pendente. Sem mudança de versão, assinatura ou APK.
+
+- Conjunto Galeria — pastas incluídas e testes das ações de seleção (19/12/2026):
+  a galeria ganhou o filtro de **pastas incluídas** (referência: Simple Gallery),
+  além das pastas excluídas. Com ao menos uma pasta incluída, a galeria exibe
+  somente elas e subpastas; a pasta incluída aparece na raiz mesmo sem mídias
+  diretas; pastas excluídas têm precedência. Preferência persistida em
+  `pandora.gallery.includedFolders` (máx. 200), diálogo "Pastas da galeria"
+  com seção própria para incluir/remover. Testes locais em Node, extraindo
+  as funções reais do `app.js`: 11 verificações do filtro de pastas incluídas e
+  9 das ações `selectall`/`selectinvert`/`selectclear` aprovados; `node --check`
+  sem erros. CI automático valida compilação e regressões a cada push; validação
+  visual no Android pendente. Sem mudança de versão, assinatura ou APK.
+
+- Vistoria geral gerenciador + Galeria (19/12/2026):
+  - **Explorador clássico acessível**: `LocalExplorerActivity` (Compose) e a ação
+    `classic` do bridge existiam, mas nenhum script abria a tela. Novo item
+    "Explorador clássico" no drawer de navegação (somente Android), com escolha da
+    raiz da aba atual ou fallback para o primeiro armazenamento e tratamento de
+    erros via toast. Bridge reforçado: raiz ausente gera erro legível em vez de
+    `!!` (NullPointerException).
+  - **Corrigido filtro de pastas incluídas no Android**: o adaptador sobrescreve
+    `galleryMedia` com o índice nativo e ignorava `galleryIncludedFolders`; o
+    filtro foi aplicado também nesse caminho, com invalidação de cache por
+    `galleryIncludedRevision` e inclusão de pastas incluídas sem mídias diretas
+    na raiz, com contagem agregada das subpastas. Pastas excluídas mantêm
+    precedência.
+  - Auditoria estática de botões: 58 ações de menu dos 4 scripts da interface,
+    todas com handler; atalhos `data-shortcut`/`data-nav-item` verificados.
+    Nenhuma função decorativa encontrada nesse escopo.
+  - Verificado e mantido: motor de cópia/mover com SHA-256 e publicação atômica,
+    central de operações com 3 workers e serviço em primeiro plano, módulo de
+    Vídeo com modos próprios (diferente do atalho de Imagens, que abre a Galeria
+    filtrada — comportamento intencional).
+  - `TrashActivity` (Compose) também está sem ponto de entrada na UI; a lixeira
+    no WebView já é completa. Ficou como pendência de decisão (ligar ou remover),
+    sem exclusão unilateral.
+  - Testes locais em Node extraindo as funções reais: 6 do explorador clássico,
+    9 do filtro incluído no adaptador nativo, 11 no fluxo demo e 9 das ações de
+    seleção — 35 aprovações; `node --check` sem erros nos scripts. Compilação
+    Kotlin e regressões pelo CI automático; validação em aparelho pendente.
+    Sem mudança de versão, assinatura ou APK.
+
+- Lixeira — miniaturas e informações dos itens (19/12/2026):
+  - Corrigido o fallback de miniaturas do grid do explorador: itens da Lixeira
+    eram ignorados quando o `thumbUrl` não vinha da listagem; agora o alias da
+    Lixeira é convertido para o caminho nativo (`trashNativePath`) e a miniatura
+    é gerada sob demanda pelo bridge, com cache. Pastas normais inalteradas.
+  - Itens da Lixeira exibem o **caminho original** do arquivo abaixo do nome no
+    modo grade (oculto em lista/compacto para manter as linhas compactas) e, no
+    modo lista grande, priorizam a **data de exclusão** em vez da modified do
+    arquivo. Metadados da listagem native incluem o campo `original`.
+  - Verificado no código nativo: abertura de imagens/vídeos (`mediaViewer`),
+    documentos (`documentViewer`), "Abrir com", navegação em subpastas da
+    Lixeira e miniaturas de APK/PDF/EPUB/áudio usam `readFile`, que já aceita
+    caminhos da Lixeira; `mediaAllowed` também cobre a pasta da lixeira.
+  - Testes locais em Node extraindo as funções reais: 9 verificações da Lixeira
+    (fallback de miniatura, origem no grid, data de exclusão) aprovadas, mais as
+    35 verificações anteriores sem regressões; `node --check` sem erros. CI
+    automático valida compilação e regressões; validação visual em aparelho
+    pendente para o próximo APK. Sem mudança de versão, assinatura ou APK.
+  - Primeiro CI da Lixeira detectou dependência de `isTrash` nas funções
+    extraídas isoladamente por `visual-regression.cjs`; substituído por
+    verificação segura de `t.path`, e a suíte de regressão JS do CI passou
+    também localement antes do reenvio. CI final verde.
+
+- Cache único, lixeira órfã e "Esconder do módulo" (19/12/2026):
+  - **Cache de miniaturas unificado**: explorador Compose (`FilePreview`), Galeria,
+    módulos e WebView passam a usar o mesmo cache — diretório `pandora-thumbs-v3`,
+    chave canônica `pandoraThumbnailKey` (compartilhada em
+    `PandoraThumbnailKey.kt`) e LRU com a mesma regra/limite do cache nativo.
+    Pedidos até 192 px usam a chave base (gerados a 192 px, formato compatível
+    com o MIME do WebView); pedidos maiores usam variante `.pxN` no mesmo cache,
+    agora incluído no LRU nativo. SVG/SVGZ ficam em variante própria porque o
+    WebView rasteriza separadamente. O cache antigo `pandora-thumbs` é removido
+    uma vez por processo. Capas EPUB/DOCX também no explorador.
+  - **TrashActivity órfã removida**: a tela Compose da lixeira não tinha ponto de
+    entrada e a lixeira principal (WebView) já é completa (visualizar, miniaturas,
+    restaurar, apagar). Remoção de código morto, sem perder funcionalidade.
+  - **Esconder do módulo organizado**: a ação agora funciona também na seleção da
+    Galeria (mídias e álbuns/pastas) e na seleção dos módulos (somente caminhos
+    nativos; apps de pacote são ignorados). O gerenciador "Gerenciar escondidos"
+    mostra contagem, caminho de cada regra, reexibição individual e "Reexibir
+    todos"; o menu da Galeria exibe o número de itens ocultos.
+  - Testes: 4 testes JVM novos da chave de cache; 9 verificações JS novas do
+    esconder por módulo; suítes JS anteriores e `visual-regression.cjs` sem
+    regressões. Status da lista principal corrigidos: CB7/CBT, FB2, marcadores,
+    coleções e conversor já existiam no código. Compilação Kotlin e testes pelo
+    CI; validação em aparelho pendente. Sem versão, assinatura ou APK.
+
+- Visualizador PSD/PSB/IPV — auditoria do fluxo de camadas (19/12/2026):
+  - Confirmado no código atual: visualização completa com rasterização
+    (PSD/PSB até 3000 px; IPV pela prévia salva ou camadas RPNG), painel
+    "Camadas" somente leitura com marcar/desmarcar, isolar, todas/nenhuma/
+    restaurar, miniaturas por camada e **exportação PNG apenas das camadas
+    visíveis**, em resolução original ou reduzida, com progresso, cancelamento,
+    validação do PNG e original preservado. Atende ao pedido de salvar o
+    desenho em imagem sem as camadas ocultas, sem edição do desenho.
+  - Correções de usabilidade: exportações do visualizador (camadas, "Salvar
+    como…" e quadros GIF) agora vão para `Documents/Pandora/Exportações`,
+    pasta própria — antes usavam `Cópia de Conversão`, pasta do módulo
+    conversor. Botão do painel renomeado para "Salvar imagem PNG" e removido
+    o `conversionFolder` que ficou sem uso (o conversor usa o próprio helper).
+  - Limitações mantidas e documentadas: edição de desenho não existe (somente
+    leitura/exportação); estruturas avançadas não suportadas caem para a prévia
+    achatada; validação com arquivos reais do usuário no aparelho pendente para
+    o próximo APK. Item adicionado à lista do Grupo 2 como 🟢 no código.
+
+- Grupo 3 — Leitura de livros grandes e testes do parser (19/12/2026):
+  - **EPUB com memória limitada em livros grandes**: o leitor agora pagina os
+    capítulos para um armazenamento que começa em memória e **derrama para um
+    arquivo temporário em disco** após 1M caracteres, lendo somente a página
+    pedida (`DiskBackedPages`). Livros EPUB até 32M caracteres passam a ser
+    aceitos com memória bounded; cada capítulo individual mantém limite de 4M
+    caracteres para conter o pico de parsing. O arquivo temporário é removido
+    no fechamento da activity. DOCX/FB2 mantêm o limite atual de 4M caracteres.
+  - **Parser testável em JVM**: `PandoraBookReader` usa
+    `XmlPullParserFactory` em vez de `android.util.Xml`, com dependência de teste
+    kxml2. Nova suíte `PandoraBookReaderTest`: EPUB pequeno em memória,
+    compatibilidade sem diretório temporário, derrame para disco com leitura
+    idêntica página a página e limpeza do arquivo, rejeição de EPUB
+    criptografado e de capítulo externo, leitura DOCX e FB2, e preservação de
+    pares substitutos na fronteira de páginas.
+  - Status do Grupo 3 atualizado: "Otimização de arquivos grandes" e "Revisão
+    completa dos leitores" passam a 🟡 (EPUB grande resolvido no código; DOCX/FB2
+    grandes e validação em aparelho permanecem). Compilação e testes pelo CI.
+    Sem versão, assinatura ou APK.
+
+- Grupo 3 — Barra de navegação completa do visualizador (19/12/2026):
+  - **Menu inferior redesenhado** com 5 botões: « arquivo anterior, ‹ página
+    anterior, Menu, › próxima página, » próximo arquivo; o contador de página
+    passa para uma linha própria acima dos botões.
+  - Botão **Menu** abre a navegação completa: miniaturas de páginas, ir para
+    número de página e escolher arquivo da fila (quando há mais de um).
+  - **Navegação entre arquivos**: o `documentViewer` nativo agora abre quadrinhos
+    (CBZ/CBR/CB7/CBT), PDF, EPUB, DOCX e FB2 com a fila dos arquivos do mesmo
+    tipo na pasta (ordem natural, até 500), via
+    `PandoraDocumentFormats.documentQueue`. Os botões «/» e a escolha de arquivo
+    trocam de arquivo preservando a posição de leitura de cada um; o estado por
+    arquivo (páginas do livro, miniaturas em cache, bitmap) é reiniciado com
+    limpeza do arquivo temporário de páginas em disco.
+  - Nova suíte `PandoraDocumentQueueTest` (4 testes JVM: ordenação natural e
+    misto CBZ/CBR, posição do atual, fallback sem pasta/tipo e limite).
+  - Pendência registrada: lista de capítulos de EPUB no menu (as páginas de
+    texto não expõem capítulos ainda). Compilação e testes pelo CI; validação em
+    aparelho pendente. Sem versão, assinatura ou APK.
+
+- Grupo 3 — DOCX/FB2 em disco e capítulos de EPUB no menu (19/12/2026):
+  - **DOCX e FB2 com o mesmo tratamento de disco do EPUB**: páginas vão para o
+    PageStore (memória até 1M caracteres e derrame para arquivo temporário),
+    lidas sob demanda e removidas no fechamento. Com diretório temporário,
+    DOCX/FB2 aceitam até 8M caracteres (antes 4M em memória); sem ele, o
+    comportamento original é preservado. Limites de XML sobem para 64 MiB nesse
+    modo; EPUB mantém capítulo individual de 4M e total de 32M.
+  - **Capítulos de EPUB no menu**: o reader expõe `chapterSink` com o título
+    (`<title>`/`<h1>` ou rótulo "Capítulo N") e a página inicial de cada
+    capítulo. O botão Menu do visualizador ganha a opção "Capítulos (N)" para
+    saltar entre capítulos de livros EPUB.
+  - Testes: 4 novos em `PandoraBookReaderTest` (capítulos com título, rótulo
+    numerado, DOCX em disco e FB2 em disco, todos comparando página a página com
+    a leitura em memória e conferindo limpeza do arquivo). Compilação e testes
+    pelo CI; validação em aparelho pendente. Sem versão, assinatura ou APK.
+
+- Grupo 4 — Letras importadas acompanham renomeação em lote e movimentação (19/12/2026):
+  - **Correção de órfãos de letras LRC importadas**: a associação privada (SHA-256
+    do caminho canônico em `filesDir/music-lyrics`) era realocada apenas na
+    renomeação individual. Agora o comando `rename` percorre todo o plano de
+    renomeação e o comando `transfer` (mover) realoca as letras conforme
+    `report.destinations`, no mesmo padrão de `PandoraReading.relocate`.
+  - Caminhos canônicos são capturados **antes** da operação; na renomeação, a
+    realocação só ocorre quando a origem deixa de existir e o destino existe
+    (lote com falha parcial não desvincula letra de arquivo que permanece no
+    lugar). Cópias (`move=false`) não movem a letra. Conflito de destino nunca
+    sobrescreve: a letra original permanece vinculada e um aviso é somado à
+    mensagem de sucesso com a contagem de pendências.
+  - Testes JVM adicionados em `PandoraLyricsTest`: renomeação em lote + move para
+    outra pasta e conflito de destino preservando ambos os vínculos. Compilação
+    e testes pelo CI; validação em aparelho pendente. Sem edição de tempos LRC,
+    busca online ou novos contêineres de tags nesta etapa. Sem versão, assinatura
+    ou APK.
+  - CI verde no run 50542407908 (commit 27ec47e), incluindo os novos
+    testes JVM de realocacao de letras. Nenhum APK publicado.

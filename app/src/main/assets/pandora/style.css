@@ -989,3 +989,4 @@ body,button,input,select,textarea{font-family:Roboto,system-ui,sans-serif}
 #pathSelectionBottom button{min-width:0;width:100%;min-height:36px;display:flex;flex-direction:row;justify-content:center;align-items:center;gap:3px;padding:3px 1px;font:calc(10px * var(--ui-scale))/1.1 Arial,sans-serif;white-space:nowrap}
 #pathSelectionBottom button>span{font:inherit;min-width:0;overflow:hidden;text-overflow:ellipsis}
 #pathSelectionBottom button>.p-icon{width:15px;height:15px;flex:0 0 15px}
+.file-original{display:block;width:100%;font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}.list-view .file-original,.compact-view .file-original{display:none}

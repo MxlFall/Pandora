@@ -46,10 +46,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         return file.parentFile?.canonicalPath ?: file.canonicalPath
     }
     private fun thumbnailKey(file: File, modified: Long, size: Long): String =
-        UUID.nameUUIDFromBytes(
-            (file.absolutePath + ":" + modified + ":" + size + if(file.extension.equals("xapk",true))":xapk-icon-v2" else "")
-                .toByteArray(Charsets.UTF_8)
-        ).toString()
+        pandoraThumbnailKey(file, modified, size)
     private fun registerThumbnail(file: File): String {
         val info=PandoraDirectoryInfo.read(file)
         return registerThumbnail(file,info.modified,info.size)
@@ -63,14 +60,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val info=PandoraDirectoryInfo.read(file)
         return info.regularFile && key==thumbnailKey(file,info.modified,info.size)
     }
-    private val diskThumbnails by lazy { File(activity.cacheDir,"pandora-thumbs-v3").apply{mkdirs()} }
+    private val diskThumbnails by lazy { pandoraThumbnailDir(activity).apply{mkdirs()} }
     private val diskLock=Any()
     private val thumbPrefs = activity.getSharedPreferences("pandora.thumbnail.cache",0)
     @Volatile private var diskLimitMb = PandoraMediaBudget.thumbnailLimitMb(thumbPrefs.getInt("limitMb",64))
     private var diskBytes = -1L
     private var diskCount = 0
     private var diskWrites = 0
-    private val thumbFilename = Regex("[a-f0-9-]{36}")
+    private val thumbFilename = Regex("[a-f0-9-]{36}(\\.px\\d+)?")
     // Called under diskLock. Only generated thumbnails are eligible for deletion.
     private fun trimDiskLocked() {
         val limit = PandoraMediaBudget.thumbnailDiskBytes(diskLimitMb)
@@ -379,11 +376,12 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         }else null,relative)
     }
     private fun readFile(parts:JSONArray):File=if(parts.optString(0)=="Lixeira")trashFile(parts)else resolve(parts)
-    internal fun conversionFolder():File{
+    /** Destino das exportações do visualizador (imagens, camadas e quadros GIF). */
+    internal fun exportFolder():File{
         val root=rootFiles["Armazenamento interno"]?:error("Armazenamento interno indisponível.")
-        val folder=File(root,"Documents/Pandora/Cópia de Conversão")
+        val folder=File(root,"Documents/Pandora/Exportações")
         require(PandoraPathPolicy.isChild(root.canonicalPath,folder.canonicalPath)){"Destino inválido."}
-        require(folder.isDirectory||folder.mkdirs()){"Não foi possível criar a pasta de conversão."}
+        require(folder.isDirectory||folder.mkdirs()){"Não foi possível criar a pasta de exportações."}
         return folder
     }
     private data class NestedZip(val file:File,val depth:Int)
@@ -1603,26 +1601,33 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     RenamePlan(original, target)
                 }
                 val prior=plan.filter{it.source.isFile}.associate{it.source.name to PandoraReading.key(it.source)}
-                val single=plan.singleOrNull()?.takeIf{it.source.isFile&&it.source!=it.target}
                 val lyricDirectory=File(activity.filesDir,"music-lyrics")
-                val oldLyricPath=single?.source?.canonicalPath
+                val lyricMoves=plan.filter{it.source.isFile&&it.source!=it.target}.map{it.source.canonicalPath to it.target}
                 val message=if(saf.useSaf(folder))saf.rename(folder,plan)else BatchRename.apply(plan)
                 PandoraReading.relocate(activity,prior,plan.associate{it.source.name to it.target.name},folder)
-                val lyricWarning=if(single!=null&&oldLyricPath!=null){
-                    runCatching{PandoraLyrics.relocateImported(lyricDirectory,oldLyricPath,single.target)}.exceptionOrNull()
-                }else null
-                success(message+if(lyricWarning!=null)" A letra importada foi mantida no vínculo anterior."else "")
+                val lyricWarnings=lyricMoves.count{(oldCanonical,target)->
+                    if(File(oldCanonical).exists()||!target.isFile)return@count false
+                    runCatching{PandoraLyrics.relocateImported(lyricDirectory,oldCanonical,target)}.exceptionOrNull()!=null
+                }
+                success(message+if(lyricWarnings>0)" $lyricWarnings letra(s) importada(s) permanece(ram) no vínculo anterior."else "")
             }
             "transfer" -> {
                 val sources = try{selected(request)}catch(e:Exception){return transferPreflightFailure(e,request)}
                 val destination = try{resolve(request.getJSONArray("destination"))}catch(e:Exception){return transferPreflightFailure(e,request)}
                 val move = request.optBoolean("move", false)
                 val prior=if(move)sources.filter{it.isFile}.associate{it.name to PandoraReading.key(it)}else emptyMap()
+                val lyricDirectory=File(activity.filesDir,"music-lyrics")
+                val lyricSources=if(move)sources.filter{it.isFile}.map{it.name to it.canonicalPath}else emptyList()
                 val report = try{saf.transfer(sources,destination,move)}catch(e:Exception){return transferPreflightFailure(e,request)}
                 if(move)PandoraReading.relocate(activity,prior,report.destinations,destination)
+                val lyricWarnings=if(move)lyricSources.count{(name,oldCanonical)->
+                    val destName=report.destinations[name]?:return@count false
+                    runCatching{PandoraLyrics.relocateImported(lyricDirectory,oldCanonical,File(destination,destName))}.exceptionOrNull()!=null
+                }else 0
                 JSONObject().put("ok", report.errors.isEmpty())
                     .put("completed", report.completed)
-                    .put("message", report.summary()).put("errors",JSONArray(report.errors)).put("retryNames",JSONArray(report.retryNames)).put("destinations",JSONObject(report.destinations)).toString()
+                    .put("message", report.summary()+if(lyricWarnings>0)" $lyricWarnings letra(s) importada(s) permanece(ram) no vínculo anterior."else "")
+                    .put("errors",JSONArray(report.errors)).put("retryNames",JSONArray(report.retryNames)).put("destinations",JSONObject(report.destinations)).toString()
             }
             "documentViewer" -> {
                 val requested = request.getJSONArray("path")
@@ -1641,6 +1646,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     }
                     if(file !in paths)paths.add(0,file)
                     paths.distinct()
+                }else if(kind in setOf("cbz","pdf","epub","docx","fb2") && requested.optString(0)!="Lixeira"){
+                    PandoraDocumentFormats.documentQueue(file.parentFile,file,kind)
                 }else listOf(file)
                 val token=PandoraDocumentSessions.put(PandoraDocumentSession(queue,queue.indexOf(file).coerceAtLeast(0),kind,shuffle=if(request.has("shuffle"))request.getBoolean("shuffle") else null))
                 activity.runOnUiThread{
@@ -2112,7 +2119,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             "classic" -> {
                 val file = resolve(request.getJSONArray("path"))
-                val root = rootFiles[request.getJSONArray("path").getString(0)]!!
+                val root = rootFiles[request.getJSONArray("path").getString(0)] ?: error("Armazenamento indisponível.")
                 activity.runOnUiThread {
                     activity.startActivity(
                         Intent(activity, LocalExplorerActivity::class.java)
