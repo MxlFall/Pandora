@@ -902,14 +902,6 @@ class LocalExplorerActivity : ComponentActivity() {
                                         }
                                     )
                                 }
-                                DropdownMenuItem(
-                                    text = { Text("Compactar (em desenvolvimento)") },
-                                    leadingIcon = { Icon(Icons.Outlined.FolderCopy, contentDescription = null) },
-                                    onClick = {
-                                        topMenu = false
-                                        notice = "Compactação estará disponível no módulo Compactador."
-                                    }
-                                )
                             }
                             DropdownMenu(
                                 expanded = newMenu,
@@ -1078,14 +1070,6 @@ class LocalExplorerActivity : ComponentActivity() {
                                     onClick = {
                                         batchFiles = visible.filter { it.absolutePath in selected }
                                         moreMenu = false
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Compactar (em desenvolvimento)") },
-                                    leadingIcon = { Icon(Icons.Outlined.FolderCopy, contentDescription = null) },
-                                    onClick = {
-                                        moreMenu = false
-                                        notice = "Compactação estará disponível no módulo Compactador."
                                     }
                                 )
                                 DropdownMenuItem(
