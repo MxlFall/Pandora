@@ -746,13 +746,14 @@
   }).filter(Boolean);
   const galleryCache=new Map();
   let galleryScan=null,galleryError='',galleryTruncated=false;
+  function releaseIndexSnapshot(id){try{android.releaseIndexSnapshot(id)}catch(_){}}
+  function shouldPublishIndex(scan,now){return scan.rows.length>scan.publishedCount&&(scan.publishedCount===0||now-scan.lastPublish>=1200);}
   function publishGalleryRows(rows,status){
     indexedMedia=rows;galleryRevision++;galleryCache.clear();mediaStatus=status;
     if(current().kind==='gallery'&&!deferGestureRefresh(current()))render();
   }
   function pollGalleryIndex(scan){
     if(galleryScan!==scan)return;
-    let changed=false;
     try{
       // Bounded read per tick; never serialize the complete index through a callback.
       for(let i=0;i<4;i++){
@@ -760,15 +761,19 @@
         if(!batch.ok)break;
         for(const item of normalizeMedia(batch.items||[])){
           const key=pathKey([...item.path,item.name]);
-          if(!scan.keys.has(key)){scan.keys.add(key);scan.rows.push(item);changed=true}
+          if(!scan.keys.has(key)){scan.keys.add(key);scan.rows.push(item)}
         }
         scan.offset=Number(batch.next)||0;
         if(scan.offset>=Number(batch.available||0))break;
       }
     }catch(e){scan.result={ok:false,message:'Falha na leitura da Galeria.'}}
-    if(changed&&!scan.keepOld&&(!scan.result||!scan.result.ok||scan.offset<Number(scan.result.count||0)))publishGalleryRows(scan.rows.slice(),'partial');
+    const now=Date.now();
+    if(!scan.keepOld&&shouldPublishIndex(scan,now)&&(!scan.result||!scan.result.ok||scan.offset<Number(scan.result.count||0))){
+      scan.publishedCount=scan.rows.length;scan.lastPublish=now;publishGalleryRows(scan.rows.slice(),'partial');
+    }
     if(scan.result&&(!scan.result.ok||scan.offset>=Number(scan.result.count||0))){
       clearInterval(scan.timer);galleryScan=null;indexRequestPending=false;fullRefreshPending=false;
+      if(scan.nativeDone)releaseIndexSnapshot(scan.id);
       galleryError=scan.result.ok?'':(scan.result.message||'Não foi possível concluir a indexação.');
       galleryTruncated=!!scan.result.truncated;
       lastMediaScan=Date.now();
@@ -782,10 +787,10 @@
     if(galleryScan){return}
     if(!force&&mediaStatus==='ready'&&Date.now()-lastMediaScan<MEDIA_REFRESH_AGE)return;
     galleryDirty=false;indexRequestPending=true;galleryError='';galleryTruncated=false;
-    const scan={id:'gallery'+(++counter),offset:0,rows:[],keys:new Set(),result:null,timer:null,keepOld:indexedMedia.length>0};
+    const scan={id:'gallery'+(++counter),offset:0,rows:[],keys:new Set(),result:null,timer:null,keepOld:indexedMedia.length>0,publishedCount:0,lastPublish:0,nativeDone:false};
     galleryScan=scan;
     mediaStatus=scan.keepOld?'partial':'loading';
-    callbacks.set(scan.id,response=>{if(galleryScan===scan){scan.result=response;pollGalleryIndex(scan)}});
+    callbacks.set(scan.id,response=>{scan.nativeDone=true;if(galleryScan===scan){scan.result=response;pollGalleryIndex(scan)}else releaseIndexSnapshot(scan.id)});
     try{
       android.submit(scan.id,'mediaIndexProgressive',JSON.stringify({scanId:scan.id}));
       scan.timer=setInterval(()=>pollGalleryIndex(scan),450);
@@ -2034,10 +2039,9 @@
   function videoResolution(r){const w=Number(r.width)||0,h=Number(r.height)||0;if(w<=0||h<=0)return 'Desconhecida';const short=Math.min(w,h);return short>=2160?'4K ou superior':short>=1080?'1080p':short>=720?'720p':short>=480?'480p':'Abaixo de 480p'}
   let moduleScan=null;
   function publishModuleRows(rows){moduleRows=rows;moduleDataRevision++}
-  function moduleRenderIfVisible(){if(((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='module')render()}
+  function moduleRenderIfVisible(){const t=current();if(t&&t.kind==='module'&&!deferGestureRefresh(t))render()}
   function pollModuleIndex(scan){
     if(moduleScan!==scan)return;
-    let changed=false;
     try{
       // Bound main-thread work per tick; stable IDs are offsets, not array sort order.
       for(let i=0;i<4;i++){
@@ -2046,15 +2050,16 @@
         for(const row of batch.items||[]){
           const id=scan.rows.length;
           scan.rows.push({...row,...(metadataCacheLocal.get(pathKey(row.path)+'|'+row.modified)||{}),id,name:row.name||row.path.slice(-1)[0],folder:row.path.slice(0,-1)});
-          changed=true;
         }
         scan.offset=Number(batch.next)||0;
         if(scan.offset>=Number(batch.available||0))break;
       }
     }catch(e){scan.result={ok:false,message:'Falha na leitura do índice.'}}
-    if(changed&&!scan.keepOld){publishModuleRows(scan.rows);moduleRenderIfVisible()}
+    const now=Date.now();
+    if(!scan.keepOld&&shouldPublishIndex(scan,now)){scan.publishedCount=scan.rows.length;scan.lastPublish=now;publishModuleRows(scan.rows);moduleRenderIfVisible()}
     if(scan.result&&(!scan.result.ok||scan.offset>=Number(scan.result.count||0))){
       clearInterval(scan.timer);moduleScan=null;
+      if(scan.nativeDone)releaseIndexSnapshot(scan.id);
       if(scan.result.ok){publishModuleRows(scan.rows);moduleState='ready';moduleError=scan.result.truncated?'Índice limitado: algumas pastas ou arquivos podem não aparecer.':''}
       else{moduleState='failed';moduleError=scan.result.message||'Não foi possível indexar o armazenamento.';moduleDirty=true}
       moduleRenderIfVisible();
@@ -2066,10 +2071,11 @@
     if(!force&&!moduleDirty&&moduleState==='ready')return;
     moduleState='loading';moduleDirty=false;moduleError='';
     const id='catalog'+(++counter),revision=++moduleRevision;
-    const scan={id,offset:0,rows:[],result:null,timer:null,keepOld:moduleRows.length>0};
+    const scan={id,offset:0,rows:[],result:null,timer:null,keepOld:moduleRows.length>0,publishedCount:0,lastPublish:0,nativeDone:false};
     moduleScan=scan;
     callbacks.set(id,r=>{
-      if(revision!==moduleRevision||moduleScan!==scan)return;
+      scan.nativeDone=true;
+      if(revision!==moduleRevision||moduleScan!==scan){releaseIndexSnapshot(id);return}
       scan.result=r;pollModuleIndex(scan);
     });
     try{
