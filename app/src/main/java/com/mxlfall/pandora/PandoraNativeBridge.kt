@@ -1240,6 +1240,42 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         require(files.map{it.canonicalPath}.distinct().size==files.size){"Seleção contém arquivos repetidos."}
         return files
     }
+    private fun imageEditSpec(request:JSONObject):PandoraImageEditSpec{
+        fun optionalInt(name:String)=if(request.has(name)&&!request.isNull(name))request.getInt(name)else null
+        val crop=request.optJSONObject("crop")?.let{value->
+            PandoraEditCrop(value.getDouble("left").toFloat(),value.getDouble("top").toFloat(),value.getDouble("right").toFloat(),value.getDouble("bottom").toFloat())
+        }
+        val strokeArray=request.optJSONArray("strokes")
+        val strokes=if(strokeArray==null)emptyList()else{
+            require(strokeArray.length()<=200){"Quantidade de traços excessiva."}
+            (0 until strokeArray.length()).map{index->
+                val stroke=strokeArray.getJSONObject(index)
+                val pointArray=stroke.getJSONArray("points")
+                require(pointArray.length() in 1..5000){"Traçado de desenho inválido."}
+                val points=(0 until pointArray.length()).map{pointIndex->
+                    val point=pointArray.getJSONArray(pointIndex)
+                    PandoraEditPoint(point.getDouble(0).toFloat(),point.getDouble(1).toFloat())
+                }
+                PandoraEditStroke(stroke.optInt("color",0xff000000.toInt()),stroke.getDouble("width").toFloat(),points)
+            }
+        }
+        val spec=PandoraImageEditSpec(
+            rotation=request.optInt("rotation",0),
+            flipHorizontal=request.optBoolean("flipHorizontal",false),
+            flipVertical=request.optBoolean("flipVertical",false),
+            crop=crop,
+            filter=request.optString("filter","none"),
+            brightness=request.optInt("brightness",0),
+            contrast=request.optInt("contrast",0),
+            saturation=request.optInt("saturation",100),
+            strokes=strokes,
+            resizeWidth=optionalInt("resizeWidth"),
+            resizeHeight=optionalInt("resizeHeight"),
+            keepAspectRatio=request.optBoolean("keepAspectRatio",true)
+        )
+        PandoraImageEditorEngine.validate(spec)
+        return spec
+    }
     private fun mutationPaths(command:String,request:JSONObject):List<String>{
         fun folder(key:String)=resolve(request.getJSONArray(key))
         fun names()=selected(request).map{it.canonicalPath}
@@ -1465,24 +1501,38 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             "moduleImageEdit"->{
                 val inputs=conversionInputs(request)
-                val mode=request.getString("mode");val limit=request.optInt("limit",1920)
+                val composed=request.optString("mode")=="composed"
+                val spec=if(composed)imageEditSpec(request)else null
                 val ext=request.optString("ext","png");val quality=request.optInt("quality",90)
-                val brightness=request.optInt("brightness",0);val contrast=request.optInt("contrast",0);val saturation=request.optInt("saturation",100)
-                PandoraImageEdit.checkColor(brightness,contrast,saturation)
-                require(mode in PandoraImageEdit.modes&&ext in setOf("png","jpg")&&limit in 128..4096&&quality in 1..100){"Configuração inválida."}
-                require(mode=="resize"||inputs.size==1){"Edição individual necessária."}
                 val folder=prepareModuleFolder("Imagens Editadas")
                 val cap=PandoraMediaBudget.imagePixels(memoryInfo.memoryClass,memoryInfo.isLowRamDevice).toLong()/2
                 val outputs=mutableListOf<String>();val errors=mutableListOf<String>()
                 PandoraOperation.total(inputs.size)
-                for(source in inputs){
-                    if(PandoraOperation.current.get()?.cancelled==true||Thread.currentThread().isInterrupted)break
+                if(composed){
+                    require(inputs.size==1){"Edição individual necessária."}
+                    val source=inputs.single()
                     try{
-                        outputs.add(PandoraImageEdit.apply(source,folder,mode,limit,ext,quality,cap,brightness,contrast,saturation).name)
-                    }catch(e:OperationCancelled){break}
+                        outputs.add(PandoraImageEditorEngine.applyComposed(source,folder,spec!!,ext,quality,cap).name)
+                        runCatching{android.media.MediaScannerConnection.scanFile(activity,arrayOf(File(folder,outputs.last()).path),null,null)}
+                    }catch(e:OperationCancelled){errors.add("Cancelado.")}
                     catch(e:Exception){errors.add(source.name+": "+PandoraStorageErrors.describe(e))}
-                    catch(_:OutOfMemoryError){errors.add(source.name+": Memória insuficiente.");break}
+                    catch(_:OutOfMemoryError){errors.add(source.name+": Memória insuficiente.")}
                     finally{PandoraOperation.next()}
+                }else{
+                    val mode=request.getString("mode");val limit=request.optInt("limit",1920)
+                    val brightness=request.optInt("brightness",0);val contrast=request.optInt("contrast",0);val saturation=request.optInt("saturation",100)
+                    PandoraImageEdit.checkColor(brightness,contrast,saturation)
+                    require(mode in PandoraImageEdit.modes&&ext in setOf("png","jpg")&&limit in 128..4096&&quality in 1..100){"Configuração inválida."}
+                    require(mode=="resize"||inputs.size==1){"Edição individual necessária."}
+                    for(source in inputs){
+                        if(PandoraOperation.current.get()?.cancelled==true||Thread.currentThread().isInterrupted)break
+                        try{
+                            outputs.add(PandoraImageEdit.apply(source,folder,mode,limit,ext,quality,cap,brightness,contrast,saturation).name)
+                        }catch(e:OperationCancelled){break}
+                        catch(e:Exception){errors.add(source.name+": "+PandoraStorageErrors.describe(e))}
+                        catch(_:OutOfMemoryError){errors.add(source.name+": Memória insuficiente.");break}
+                        finally{PandoraOperation.next()}
+                    }
                 }
                 if(outputs.size<inputs.size&&errors.isEmpty())errors.add("Operação incompleta; cópias concluídas mantidas.")
                 if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; cópias concluídas mantidas.")

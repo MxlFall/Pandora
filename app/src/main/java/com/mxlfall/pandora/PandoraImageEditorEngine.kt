@@ -52,6 +52,7 @@ internal object PandoraImageEditorEngine {
             require(crop.left>=0f&&crop.top>=0f&&crop.right<=1f&&crop.bottom<=1f&&crop.left<crop.right&&crop.top<crop.bottom){"Recorte inválido."}
         }
         require(spec.strokes.size<=200){"Quantidade de traços excessiva."}
+        require(spec.strokes.sumOf{it.points.size}<=20000){"Quantidade de pontos de desenho excessiva."}
         for(stroke in spec.strokes){
             require(stroke.width.isFinite()&&stroke.width in 0.001f..0.2f){"Espessura de desenho inválida."}
             require(stroke.points.isNotEmpty()&&stroke.points.size<=5000){"Traçado de desenho inválido."}
