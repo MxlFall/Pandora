@@ -856,11 +856,12 @@
       return {media:[],albums:[],hierarchy:[]};
     const filter=Array.isArray(tab.galleryFilter)?tab.galleryFilter:allGalleryFilters();
     const p=galleryPrefs(tab);
-    const key=JSON.stringify([filter,p.hidden,galleryRevision,rulesRevision,Boolean(tab.showModuleExcluded)]);
+    const key=JSON.stringify([filter,p.hidden,galleryRevision,rulesRevision,Boolean(tab.showModuleExcluded),galleryExcludedRevision]);
     const cached=galleryCache.get(key);
     if(cached){galleryCache.delete(key);galleryCache.set(key,cached);return cached}
     const media=indexedMedia.filter(f=>(p.hidden||(!f.name.startsWith('.')&&!f.path.some(n=>n.startsWith('.')))) &&
       galleryAllowed(f.name,f.type,f.path,filter) &&
+      !galleryFolderExcluded(f.path) &&
       (tab.showModuleExcluded||!hiddenInModule('gallery',filePath(f.path,f.name))));
     const result=buildGalleryAlbums(media);
     galleryCache.set(key,result);
