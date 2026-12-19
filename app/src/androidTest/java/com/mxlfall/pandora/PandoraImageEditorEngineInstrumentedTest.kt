@@ -5,11 +5,16 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.test.InstrumentationTestCase
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
 import java.io.File
 
-class PandoraImageEditorEngineInstrumentedTest:InstrumentationTestCase(){
-    fun testRotationPreservesImageAndDimensions(){
+@RunWith(AndroidJUnit4::class)
+class PandoraImageEditorEngineInstrumentedTest {
+    @Test fun rotationPreservesImageAndDimensions(){
         val source=Bitmap.createBitmap(100,50,Bitmap.Config.ARGB_8888)
         val canvas=Canvas(source)
         canvas.drawColor(Color.RED)
@@ -22,7 +27,7 @@ class PandoraImageEditorEngineInstrumentedTest:InstrumentationTestCase(){
         output.recycle();source.recycle()
     }
 
-    fun testDrawIsRenderedAtNormalizedPosition(){
+    @Test fun drawIsRenderedAtNormalizedPosition(){
         val source=Bitmap.createBitmap(100,100,Bitmap.Config.ARGB_8888)
         source.eraseColor(Color.RED)
         val spec=PandoraImageEditSpec(strokes=listOf(PandoraEditStroke(Color.BLUE,.2f,listOf(PandoraEditPoint(.5f,.5f)))))
@@ -31,8 +36,8 @@ class PandoraImageEditorEngineInstrumentedTest:InstrumentationTestCase(){
         output.recycle();source.recycle()
     }
 
-    fun testComposedExportCreatesReadableCopy(){
-        val root=File(instrumentation.targetContext.cacheDir,"image-editor-test")
+    @Test fun composedExportCreatesReadableCopy(){
+        val root=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"image-editor-test")
         root.deleteRecursively()
         try{
             assertTrue(root.mkdirs())

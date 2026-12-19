@@ -58,7 +58,7 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb install "$PANDORA_APK"
 adb install "$PANDORA_TEST_APK"
-result=$(adb shell am instrument -w -r com.mxlfall.pandora.test/android.test.InstrumentationTestRunner 2>&1) || true
+result=$(adb shell am instrument -w -r com.mxlfall.pandora.test/androidx.test.runner.AndroidJUnitRunner 2>&1) || true
 printf '%s\n' "$result"
 printf '%s\n' "$result" | grep -Eq 'OK \([0-9]+ tests?\)'
 printf '\nImage editor instrumentation passed on API 29.\n' >> "$GITHUB_STEP_SUMMARY"
