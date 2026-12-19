@@ -1506,14 +1506,15 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val ext=request.optString("ext","png");val quality=request.optInt("quality",90)
                 val folder=prepareModuleFolder("Imagens Editadas")
                 val cap=PandoraMediaBudget.imagePixels(memoryInfo.memoryClass,memoryInfo.isLowRamDevice).toLong()/2
-                val outputs=mutableListOf<String>();val errors=mutableListOf<String>()
+                val outputs=mutableListOf<String>();val outputPaths=mutableListOf<String>();val errors=mutableListOf<String>()
                 PandoraOperation.total(inputs.size)
                 if(composed){
                     require(inputs.size==1){"Edição individual necessária."}
                     val source=inputs.single()
                     try{
-                        outputs.add(PandoraImageEditorEngine.applyComposed(source,folder,spec!!,ext,quality,cap).name)
-                        runCatching{android.media.MediaScannerConnection.scanFile(activity,arrayOf(File(folder,outputs.last()).path),null,null)}
+                        val target=PandoraImageEditorEngine.applyComposed(source,folder,spec!!,ext,quality,cap)
+                        outputs.add(target.name);outputPaths.add(target.canonicalPath)
+                        runCatching{android.media.MediaScannerConnection.scanFile(activity,arrayOf(target.path),null,null)}
                     }catch(e:OperationCancelled){errors.add("Cancelado.")}
                     catch(e:Exception){errors.add(source.name+": "+PandoraStorageErrors.describe(e))}
                     catch(_:OutOfMemoryError){errors.add(source.name+": Memória insuficiente.")}
@@ -1527,7 +1528,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     for(source in inputs){
                         if(PandoraOperation.current.get()?.cancelled==true||Thread.currentThread().isInterrupted)break
                         try{
-                            outputs.add(PandoraImageEdit.apply(source,folder,mode,limit,ext,quality,cap,brightness,contrast,saturation).name)
+                            val target=PandoraImageEdit.apply(source,folder,mode,limit,ext,quality,cap,brightness,contrast,saturation)
+                            outputs.add(target.name);outputPaths.add(target.canonicalPath)
                         }catch(e:OperationCancelled){break}
                         catch(e:Exception){errors.add(source.name+": "+PandoraStorageErrors.describe(e))}
                         catch(_:OutOfMemoryError){errors.add(source.name+": Memória insuficiente.");break}
@@ -1537,7 +1539,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 if(outputs.size<inputs.size&&errors.isEmpty())errors.add("Operação incompleta; cópias concluídas mantidas.")
                 if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; cópias concluídas mantidas.")
                 JSONObject().put("ok",errors.isEmpty()&&outputs.size==inputs.size).put("completed",outputs.size)
-                    .put("outputs",JSONArray(outputs)).put("errors",JSONArray(errors))
+                    .put("outputs",JSONArray(outputs)).put("outputPaths",JSONArray(outputPaths)).put("errors",JSONArray(errors))
                     .put("message",outputs.size.toString()+"/"+inputs.size+" salvo(s) · Documents/Pandora/Imagens Editadas"+if(errors.isEmpty())""else " · "+errors.size+" falha(s)").toString()
             }
             "moduleConvert"->{

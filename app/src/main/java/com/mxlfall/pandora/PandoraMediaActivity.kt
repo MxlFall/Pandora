@@ -1080,88 +1080,9 @@ class PandoraMediaActivity:ComponentActivity(){
     }
 
     private fun imageEditDialog(source:File,path:String,modified:Long,size:Long,original:Bitmap){
-        val panel=row(false).apply{setPadding(dp(12),dp(4),dp(12),dp(8))}
-        val preview=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_CENTER;setBackgroundColor(palette.surface);contentDescription="Prévia da edição"}
-        panel.addView(preview,LinearLayout.LayoutParams(-1,dp(180)))
-        fun spinner(caption:String,options:List<String>):android.widget.Spinner{
-            panel.addView(label(caption,13f).apply{setTextColor(palette.ink)})
-            val view=android.widget.Spinner(this)
-            view.adapter=android.widget.ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,options)
-            panel.addView(view,LinearLayout.LayoutParams(-1,dp(44)))
-            return view
-        }
-        val modes=listOf("rotateRight","rotateLeft","rotate180","mirrorX","mirrorY","square","wide","portrait","photo","gray","resize","color")
-        val modePicker=spinner("Ferramenta",listOf("Girar à direita","Girar à esquerda","Girar 180°","Espelhar horizontalmente","Espelhar verticalmente","Recorte central 1:1","Recorte central 16:9","Recorte central 9:16","Recorte central 4:3","Tons de cinza","Redimensionar","Ajustes de cor")).apply{setSelection(modes.lastIndex)}
-        val sizes=listOf(480,720,1080,1920,2560,4096)
-        val limitPicker=spinner("Maior lado (sem ampliar)",sizes.map{"$it px"}).apply{setSelection(3)}
-        val colorPanel=row(false)
-        panel.addView(colorPanel)
-        var refresh:(()->Unit)?=null
-        fun slider(parent:LinearLayout,name:String,lower:Int,upper:Int,value:Int):SeekBar{
-            val caption=label(name+": "+value,13f).apply{setTextColor(palette.ink)}
-            parent.addView(caption)
-            val bar=SeekBar(this).apply{max=upper-lower;progress=value-lower;contentDescription=name}
-            parent.addView(bar)
-            bar.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
-                override fun onStartTrackingTouch(b:SeekBar){}
-                override fun onProgressChanged(b:SeekBar,p:Int,fromUser:Boolean){caption.text=name+": "+(p+lower)}
-                override fun onStopTrackingTouch(b:SeekBar){refresh?.invoke()}
-            })
-            return bar
-        }
-        val brightness=slider(colorPanel,"Brilho",-100,100,0)
-        val contrast=slider(colorPanel,"Contraste",-100,100,0)
-        val saturation=slider(colorPanel,"Saturação",0,200,100)
-        val format=spinner("Formato de saída",listOf("PNG · sem perdas","JPEG · fundo branco"))
-        val qualityPanel=row(false);panel.addView(qualityPanel)
-        val quality=slider(qualityPanel,"Qualidade JPEG",1,100,95)
-        panel.addView(label("Prévia reduzida. O original permanece intacto; a cópia não mantém os metadados.",12f).apply{setTextColor(palette.ink)})
-        val scroll=ScrollView(this).apply{addView(panel)}
-        var shown:Bitmap?=null
-        var closed=false
-        fun update(){
-            if(closed)return
-            val mode=modes[modePicker.selectedItemPosition.coerceIn(modes.indices)]
-            colorPanel.visibility=if(mode=="color")View.VISIBLE else View.GONE
-            // Keep the resize label and spinner together by hiding its preceding label.
-            val at=panel.indexOfChild(limitPicker)
-            if(at>0)panel.getChildAt(at-1).visibility=if(mode=="resize")View.VISIBLE else View.GONE
-            limitPicker.visibility=if(mode=="resize")View.VISIBLE else View.GONE
-            qualityPanel.visibility=if(format.selectedItemPosition==1)View.VISIBLE else View.GONE
-            val next=try{PandoraImageEdit.transform(original,mode,sizes[limitPicker.selectedItemPosition.coerceIn(sizes.indices)],
-                if(mode=="color")brightness.progress-100 else 0,if(mode=="color")contrast.progress-100 else 0,
-                if(mode=="color")saturation.progress else 100)}catch(_:Exception){original}catch(_:OutOfMemoryError){original}
-            preview.setImageBitmap(next)
-            shown?.takeIf{it!==original&&it!==next}?.recycle();shown=next
-        }
-        refresh={update()}
-        val listener=object:android.widget.AdapterView.OnItemSelectedListener{
-            override fun onNothingSelected(parent:android.widget.AdapterView<*>?){}
-            override fun onItemSelected(parent:android.widget.AdapterView<*>?,view:View?,position:Int,id:Long){update()}
-        }
-        modePicker.onItemSelectedListener=listener;limitPicker.onItemSelectedListener=listener;format.onItemSelectedListener=listener
-        val dialog=AlertDialog.Builder(this).setTitle("Editar imagem").setView(scroll)
-            .setNegativeButton("Cancelar",null).setPositiveButton("Salvar cópia"){_,_->
-                if(busy||dead)return@setPositiveButton
-                if(source.length()!=size||source.lastModified()!=modified){
-                    Toast.makeText(this,"A imagem mudou. Abra novamente.",Toast.LENGTH_LONG).show();return@setPositiveButton
-                }
-                val mode=modes[modePicker.selectedItemPosition.coerceIn(modes.indices)]
-                val request=org.json.JSONObject().put("paths",JSONArray().put(JSONArray(path)))
-                    .put("mode",mode).put("limit",sizes[limitPicker.selectedItemPosition.coerceIn(sizes.indices)])
-                    .put("ext",if(format.selectedItemPosition==1)"jpg"else "png").put("quality",quality.progress+1)
-                    .put("brightness",if(mode=="color")brightness.progress-100 else 0)
-                    .put("contrast",if(mode=="color")contrast.progress-100 else 0)
-                    .put("saturation",if(mode=="color")saturation.progress else 100)
-                saveImageEdit(request)
-            }.create()
-        dialog.setOnDismissListener{
-            closed=true;refresh=null;preview.setImageDrawable(null)
-            shown?.takeIf{it!==original}?.recycle();original.recycle()
-        }
-        dialog.show();update()
+        PandoraImageEditorDialog(this,source,path,modified,size,original){request,onSaved->saveImageEdit(request,onSaved)}.show()
     }
-    private fun saveImageEdit(request:org.json.JSONObject){
+    private fun saveImageEdit(request:org.json.JSONObject,onSaved:(File?)->Unit){
         busy=true;updateNav();setStatus("Editando…")
         val token=generation
         executor.execute{
@@ -1171,6 +1092,9 @@ class PandoraMediaActivity:ComponentActivity(){
             runOnUiThread{
                 if(dead||token!=generation)return@runOnUiThread
                 busy=false;updateNav();setStatus("")
+                val outputPaths=answer.optJSONArray("outputPaths")
+                val saved=if(answer.optBoolean("ok")&&outputPaths!=null&&outputPaths.length()>0)outputPaths.getString(0)else null
+                onSaved(saved?.let{File(it)})
                 Toast.makeText(this,answer.optString("message","Edição concluída."),Toast.LENGTH_LONG).show()
             }
         }

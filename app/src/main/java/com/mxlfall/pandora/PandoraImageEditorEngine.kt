@@ -79,6 +79,22 @@ internal object PandoraImageEditorEngine {
         return PandoraEditRect(left,top,right,bottom)
     }
 
+    fun rotateCrop(crop:PandoraEditCrop?,quarters:Int):PandoraEditCrop?{
+        if(crop==null)return null
+        var value=crop
+        repeat((quarters%4+4)%4){
+            value=PandoraEditCrop(1f-value.bottom,value.left,1f-value.top,value.right)
+        }
+        return value
+    }
+
+    fun flipCrop(crop:PandoraEditCrop?,horizontal:Boolean,vertical:Boolean):PandoraEditCrop?{
+        var value=crop?:return null
+        if(horizontal)value=value.copy(left=1f-value.right,right=1f-value.left)
+        if(vertical)value=value.copy(top=1f-value.bottom,bottom=1f-value.top)
+        return value
+    }
+
     fun resolveResize(width:Int,height:Int,requestedWidth:Int?,requestedHeight:Int?,keepAspectRatio:Boolean):Pair<Int,Int>{
         require(width>0&&height>0){"Dimensões inválidas."}
         requestedWidth?.let{require(it in 1..4096){"Largura inválida."}}

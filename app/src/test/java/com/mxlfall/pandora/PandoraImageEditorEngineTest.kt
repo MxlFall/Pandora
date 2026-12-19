@@ -19,6 +19,13 @@ class PandoraImageEditorEngineTest {
         assertEquals(1,tiny.height)
     }
 
+    @Test fun cropFollowsRotationAndFlips(){
+        val crop=PandoraEditCrop(.1f,.2f,.6f,.8f)
+        assertEquals(PandoraEditCrop(.2f,.1f,.8f,.6f),PandoraImageEditorEngine.rotateCrop(crop,1))
+        assertEquals(PandoraEditCrop(.4f,.2f,.9f,.8f),PandoraImageEditorEngine.flipCrop(crop,true,false))
+        assertEquals(PandoraEditCrop(.1f,.2f,.6f,.8f),PandoraImageEditorEngine.rotateCrop(PandoraImageEditorEngine.rotateCrop(crop,1),3))
+    }
+
     @Test fun resizeCanUseWidthHeightOrFreeDimensions(){
         assertEquals(800 to 600,PandoraImageEditorEngine.resolveResize(1200,900,800,null,true))
         assertEquals(1000 to 750,PandoraImageEditorEngine.resolveResize(1200,900,null,750,true))

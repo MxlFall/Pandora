@@ -1,0 +1,244 @@
+package com.mxlfall.pandora
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.view.MotionEvent
+import android.view.View
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+internal class PandoraImageEditorView(context:Context):View(context){
+    enum class Tool{NONE,CROP,DRAW}
+    private var currentSpec=PandoraImageEditSpec()
+    var spec:PandoraImageEditSpec
+        get()=currentSpec
+        set(value){currentSpec=value;render()}
+    var original:Bitmap?=null
+        set(value){field=value;render()}
+    var tool=Tool.NONE
+        set(value){field=value;currentStroke=null;drawingPoints.clear();render()}
+    var cropRatio:Double?=null
+    var drawColor=Color.BLACK
+    var drawWidth=.01f
+    var onSpecChanged:(()->Unit)?=null
+    private var rendered:Bitmap?=null
+    private val imageRect=RectF()
+    private var currentStroke:PandoraEditStroke?=null
+    private var drawingPoints=mutableListOf<PandoraEditPoint>()
+    private var dragMode=0
+    private var dragStartX=0f
+    private var dragStartY=0f
+    private var cropStart:PandoraEditCrop?=null
+    private val borderPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=2f;color=0xffeac16d.toInt()}
+    private val shadePaint=Paint().apply{color=0x99000000.toInt()}
+    private val handlePaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.FILL;color=Color.WHITE}
+
+    private fun dp(value:Int)=(value*resources.displayMetrics.density+.5f).toInt()
+
+    fun setTool(value:Tool){tool=value}
+    fun setDrawColor(value:Int){drawColor=value}
+    fun setDrawWidth(value:Float){drawWidth=value.coerceIn(.001f,.2f)}
+    fun updateCrop(value:PandoraEditCrop?){
+        currentSpec=currentSpec.copy(crop=value)
+        invalidate()
+    }
+    fun rotate(delta:Int){
+        val quarters=delta/90
+        spec=currentSpec.copy(rotation=(currentSpec.rotation+delta+360)%360,crop=PandoraImageEditorEngine.rotateCrop(currentSpec.crop,quarters))
+        onSpecChanged?.invoke()
+    }
+    fun flip(horizontal:Boolean){
+        spec=if(horizontal)currentSpec.copy(flipHorizontal=!currentSpec.flipHorizontal,crop=PandoraImageEditorEngine.flipCrop(currentSpec.crop,true,false))
+        else currentSpec.copy(flipVertical=!currentSpec.flipVertical,crop=PandoraImageEditorEngine.flipCrop(currentSpec.crop,false,true))
+        onSpecChanged?.invoke()
+    }
+    fun resetTransform(){
+        spec=currentSpec.copy(rotation=0,flipHorizontal=false,flipVertical=false,crop=null)
+        onSpecChanged?.invoke()
+    }
+    fun setCropRatio(value:Double?){
+        cropRatio=value
+        val source=original?:return
+        if(value==null){
+            if(currentSpec.crop==null)updateCrop(PandoraEditCrop(0f,0f,1f,1f))
+            return
+        }
+        val transformed=PandoraImageEditorEngine.transformedSize(source.width,source.height,currentSpec.rotation)
+        val (width,height)=PandoraImageEdit.cropSize(transformed.first,transformed.second,value)
+        val crop=PandoraEditCrop((transformed.first-width).toFloat()/2f/transformed.first,(transformed.second-height).toFloat()/2f/transformed.second,(transformed.first+width).toFloat()/2f/transformed.first,(transformed.second+height).toFloat()/2f/transformed.second)
+        spec=currentSpec.copy(crop=crop)
+        onSpecChanged?.invoke()
+    }
+    fun centerCrop(){
+        val source=original?:return
+        val transformed=PandoraImageEditorEngine.transformedSize(source.width,source.height,currentSpec.rotation)
+        spec=currentSpec.copy(crop=null)
+        onSpecChanged?.invoke()
+    }
+    fun release(){rendered?.recycle();rendered=null;currentStroke=null;drawingPoints.clear()}
+
+    private fun render(){
+        val source=original
+        if(source==null||source.isRecycled){rendered?.recycle();rendered=null;invalidate();return}
+        val renderSpec=if(tool==Tool.CROP)currentSpec.copy(crop=null,strokes=emptyList())else currentSpec
+        val next=try{PandoraImageEditorEngine.render(source,renderSpec,900)}catch(_:Exception){null}catch(_:OutOfMemoryError){null}?:return
+        rendered?.recycle()
+        rendered=next
+        invalidate()
+    }
+
+    private fun updateImageRect(){
+        val bitmap=rendered?:return
+        val availableWidth=(width-paddingLeft-paddingRight).coerceAtLeast(1)
+        val availableHeight=(height-paddingTop-paddingBottom).coerceAtLeast(1)
+        val scale=min(availableWidth.toFloat()/bitmap.width,availableHeight.toFloat()/bitmap.height)
+        val rectWidth=bitmap.width*scale;val rectHeight=bitmap.height*scale
+        val left=paddingLeft+(availableWidth-rectWidth)/2f
+        val top=paddingTop+(availableHeight-rectHeight)/2f
+        imageRect.set(left,top,left+rectWidth,top+rectHeight)
+    }
+
+    private fun currentCrop():PandoraEditCrop=currentSpec.crop?:PandoraEditCrop(0f,0f,1f,1f)
+    private fun cropViewRect():RectF{
+        val crop=currentCrop()
+        return RectF(imageRect.left+crop.left*imageRect.width(),imageRect.top+crop.top*imageRect.height(),imageRect.left+crop.right*imageRect.width(),imageRect.top+crop.bottom*imageRect.height())
+    }
+    private fun normalizedPoint(x:Float,y:Float)=PandoraEditPoint(((x-imageRect.left)/imageRect.width()).coerceIn(0f,1f),((y-imageRect.top)/imageRect.height()).coerceIn(0f,1f))
+    private fun normalizedCrop(value:PandoraEditCrop):PandoraEditCrop{
+        val left=value.left.coerceIn(0f,.98f);val top=value.top.coerceIn(0f,.98f)
+        val right=value.right.coerceIn(left+.02f,1f);val bottom=value.bottom.coerceIn(top+.02f,1f)
+        return PandoraEditCrop(left,top,right,bottom)
+    }
+    private fun nearCorner(rect:RectF,x:Float,y:Float):Int{
+        val radius=dp(28)
+        val corners=listOf(floatArrayOf(rect.left,rect.top),floatArrayOf(rect.right,rect.top),floatArrayOf(rect.right,rect.bottom),floatArrayOf(rect.left,rect.bottom))
+        corners.forEachIndexed{index,point->if(abs(x-point[0])<=radius&&abs(y-point[1])<=radius)return index+3}
+        return 0
+    }
+    private fun drawCrop(canvas:Canvas){
+        val rect=cropViewRect()
+        canvas.drawRect(imageRect.left,imageRect.top,imageRect.right,rect.top,shadePaint)
+        canvas.drawRect(imageRect.left,rect.bottom,imageRect.right,imageRect.bottom,shadePaint)
+        canvas.drawRect(imageRect.left,rect.top,rect.left,rect.bottom,shadePaint)
+        canvas.drawRect(rect.right,rect.top,imageRect.right,rect.bottom,shadePaint)
+        canvas.drawRect(rect,borderPaint)
+        val radius=dp(5).toFloat()
+        listOf(floatArrayOf(rect.left,rect.top),floatArrayOf(rect.right,rect.top),floatArrayOf(rect.right,rect.bottom),floatArrayOf(rect.left,rect.bottom)).forEach{point->canvas.drawCircle(point[0],point[1],radius,handlePaint)}
+    }
+    private fun drawCurrentStroke(canvas:Canvas){
+        val stroke=currentStroke?:return
+        if(drawingPoints.isEmpty())return
+        val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND;color=stroke.color;strokeWidth=(stroke.width*imageRect.width()).coerceAtLeast(1f)}
+        if(drawingPoints.size==1){
+            val point=drawingPoints.first();canvas.drawPoint(imageRect.left+point.x*imageRect.width(),imageRect.top+point.y*imageRect.height(),paint)
+            return
+        }
+        val path=Path()
+        drawingPoints.forEachIndexed{index,point->
+            val x=imageRect.left+point.x*imageRect.width();val y=imageRect.top+point.y*imageRect.height()
+            if(index==0)path.moveTo(x,y)else path.lineTo(x,y)
+        }
+        canvas.drawPath(path,paint)
+    }
+
+    override fun onDraw(canvas:Canvas){
+        super.onDraw(canvas)
+        updateImageRect()
+        val bitmap=rendered?:return
+        canvas.drawBitmap(bitmap,null,imageRect,null)
+        if(tool==Tool.CROP)drawCrop(canvas)
+        if(currentStroke!=null)drawCurrentStroke(canvas)
+    }
+    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){super.onSizeChanged(w,h,oldw,oldh);updateImageRect()}
+
+    private fun touchCrop(event:MotionEvent):Boolean{
+        updateImageRect()
+        if(imageRect.isEmpty())return false
+        when(event.actionMasked){
+            MotionEvent.ACTION_DOWN->{
+                parent?.requestDisallowInterceptTouchEvent(true)
+                dragStartX=event.x;dragStartY=event.y;cropStart=currentCrop()
+                val rect=cropViewRect()
+                dragMode=if(cropRatio==null)nearCorner(rect,event.x,event.y)else 0
+                if(dragMode==0&&rect.contains(event.x,event.y))dragMode=1
+                if(dragMode==0&&cropRatio==null)dragMode=2
+                return dragMode!=0
+            }
+            MotionEvent.ACTION_MOVE->{
+                if(dragMode==0)return true
+                val start=cropStart?:return true
+                val dx=(event.x-dragStartX)/imageRect.width();val dy=(event.y-dragStartY)/imageRect.height()
+                val updated=when(dragMode){
+                    1->{
+                        val width=start.right-start.left;val height=start.bottom-start.top
+                        PandoraEditCrop((start.left+dx).coerceIn(0f,1f-width),(start.top+dy).coerceIn(0f,1f-height),(start.left+dx).coerceIn(0f,1f-width)+width,(start.top+dy).coerceIn(0f,1f-height)+height)
+                    }
+                    2->{
+                        val startPoint=normalizedPoint(dragStartX,dragStartY);val end=normalizedPoint(event.x,event.y)
+                        PandoraEditCrop(min(startPoint.x,end.x),min(startPoint.y,end.y),max(startPoint.x,end.x),max(startPoint.y,end.y))
+                    }
+                    3->start.copy(left=(start.left+dx).coerceIn(0f,start.right-.02f),top=(start.top+dy).coerceIn(0f,start.bottom-.02f))
+                    4->start.copy(right=(start.right+dx).coerceIn(start.left+.02f,1f),top=(start.top+dy).coerceIn(0f,start.bottom-.02f))
+                    5->start.copy(right=(start.right+dx).coerceIn(start.left+.02f,1f),bottom=(start.bottom+dy).coerceIn(start.top+.02f,1f))
+                    else->start.copy(left=(start.left+dx).coerceIn(0f,start.right-.02f),bottom=(start.bottom+dy).coerceIn(start.top+.02f,1f))
+                }
+                updateCrop(normalizedCrop(updated))
+                return true
+            }
+            MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{
+                parent?.requestDisallowInterceptTouchEvent(false)
+                if(dragMode!=0)onSpecChanged?.invoke()
+                dragMode=0;cropStart=null
+                return true
+            }
+        }
+        return true
+    }
+
+    private fun touchDraw(event:MotionEvent):Boolean{
+        updateImageRect()
+        if(imageRect.isEmpty())return false
+        when(event.actionMasked){
+            MotionEvent.ACTION_DOWN->{
+                if(!imageRect.contains(event.x,event.y))return false
+                parent?.requestDisallowInterceptTouchEvent(true)
+                drawingPoints=mutableListOf(normalizedPoint(event.x,event.y))
+                currentStroke=PandoraEditStroke(drawColor,drawWidth,emptyList())
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_MOVE->{
+                if(currentStroke==null)return false
+                val point=normalizedPoint(event.x,event.y)
+                val previous=drawingPoints.last()
+                if(abs(point.x-previous.x)+abs(point.y-previous.y)<.002f)return true
+                if(currentSpec.strokes.sumOf{it.points.size}+drawingPoints.size<20000)drawingPoints.add(point)
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{
+                parent?.requestDisallowInterceptTouchEvent(false)
+                val stroke=currentStroke?.copy(points=drawingPoints.toList())
+                currentStroke=null;drawingPoints.clear()
+                if(event.actionMasked==MotionEvent.ACTION_UP&&stroke!=null&&currentSpec.strokes.size<200&&currentSpec.strokes.sumOf{it.points.size}+stroke.points.size<=20000){
+                    spec=currentSpec.copy(strokes=currentSpec.strokes+stroke)
+                }else render()
+                onSpecChanged?.invoke()
+                return true
+            }
+        }
+        return true
+    }
+
+    override fun onTouchEvent(event:MotionEvent):Boolean=when(tool){
+        Tool.CROP->touchCrop(event)
+        Tool.DRAW->touchDraw(event)
+        Tool.NONE->false
+    }
+}
