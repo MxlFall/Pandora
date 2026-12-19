@@ -2,7 +2,7 @@ name: Pandora Reconstruction Checks
 
 on:
   push:
-    branches: [reconstrucao/pandora-0.39]
+    branches: [reconstrucao/pandora-0.39, vibe/pandora-039-3f2f4d]
     paths:
       - 'app/**'
       - '*.gradle.kts'

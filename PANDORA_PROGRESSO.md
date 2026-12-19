@@ -1,5 +1,37 @@
 # Pandora · reconstrução 0.39
 
+## Sessão Vibe — branch `vibe/pandora-039-3f2f4d` (19/12/2026)
+
+Base: topo de `reconstrucao/pandora-0.39` (autorizado pelo mantenedor). Branches
+anteriores preservadas como segurança; nenhum merge na `main`, nenhuma versão ou
+APK publicado, assinatura intacta.
+
+Incorporado seletivamente desta sessão:
+
+- **Explorador Compose (`LocalExplorerActivity`)**: listagem, metadados e
+  ordenação em `Dispatchers.IO`; renomear/criar em I/O; `FileObserver` com
+  debounce de 350 ms; seleção com toque longo, arraste centralizado no contêiner
+  (ativação por `onLongClick`, consumo de eventos só após ativação, auto-scroll
+  nas extremidades) e modo intervalo cumulativo (`ExplorerSelection.rangeUnion`)
+  com inverter/limpar. Testes JVM em `ExplorerSelectionTest`.
+- **Miniaturas (`FilePreview`)**: cache em disco LRU por bytes (32 MiB), chave
+  com path+tamanho+mtime+dimensão+versão do gerador, escrita atômica,
+  geração única por chave e máx. 2 decodes simultâneos; APK, XAPK, PSD/PSB,
+  documentos e **SVG/SVGZ rasterizado com androidsvg** (dependency existente),
+  sobre bytes validados por `PandoraSvgPreview`.
+- **Biblioteca**: a ordenação natural de ZIP/CBZ exclusiva da branch biblioteca
+  já existe na 0.39 em forma mais avançada (`PandoraDocumentFormats.comparePages`);
+  nada foi sobrescrito.
+- **CI**: `cleanup-old-apks.yml` portado da `main`; `android-checks.yml` ajustado
+  para executar automaticamente em pushes na branch de desenvolvimento
+  (`compileDebugKotlin` + testes unitários), eliminando a dependência de
+  `workflow_dispatch` manual.
+- PR #3 (base biblioteca) permanece como registro da sessão anterior; o
+  trabalho corrente continua nesta branch.
+
+Validação: compilação e testes pelo `Pandora Reconstruction Checks` automático
+a cada push; validação em aparelho (Moto E7) pendente.
+
 ## Continuidade 17/12/2026 — ChatGPT, Grupo 1 (parcial)
 
 - Base: `95d7fdd3` na branch `reconstrucao/pandora-0.39`. Preservados commits do Claude e interface atual.

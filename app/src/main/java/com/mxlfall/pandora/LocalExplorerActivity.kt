@@ -21,6 +21,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,9 +37,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -45,6 +49,7 @@ import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -90,9 +95,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -103,6 +112,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -149,7 +160,10 @@ class LocalExplorerActivity : ComponentActivity() {
         val activeWindow = tabs.first { it.id == activeTabId }
         val current = activeWindow.folder
         var files by remember { mutableStateOf<List<File>>(emptyList()) }
+        var visible by remember { mutableStateOf<List<File>>(emptyList()) }
+        var fileMeta by remember { mutableStateOf<Map<String, ExplorerFileMeta>>(emptyMap()) }
         var refresh by remember { mutableIntStateOf(0) }
+        var refreshJob by remember { mutableStateOf<Job?>(null) }
         var options by remember { mutableStateOf(settings.load(initialRoot)) }
         var applyAll by remember { mutableStateOf(settings.applyToAll) }
         var topMenu by remember { mutableStateOf(false) }
@@ -159,6 +173,14 @@ class LocalExplorerActivity : ComponentActivity() {
         var bottomNewMenu by remember { mutableStateOf(false) }
         var selectionMode by remember { mutableStateOf(false) }
         var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+        var selectionAnchor by remember { mutableStateOf<String?>(null) }
+        var rangeMode by remember { mutableStateOf(false) }
+        val itemBounds = remember { HashMap<String, Rect>() }
+        val containerOrigin = remember { arrayOfNulls<Offset>(1) }
+        val containerHeight = remember { arrayOfNulls<Int>(1) }
+        var selectionDragActive by remember { mutableStateOf(false) }
+        val listState = rememberLazyListState()
+        val gridState = rememberLazyGridState()
         var pending by remember { mutableStateOf<TransferRequest?>(null) }
         var busy by remember { mutableStateOf(false) }
         var searchMode by remember { mutableStateOf(false) }
@@ -264,9 +286,27 @@ class LocalExplorerActivity : ComponentActivity() {
             searchTerm = ""
         }
         LaunchedEffect(activeTabId, current.absolutePath, refresh, allowed, foregroundRevision) {
-            files = if (allowed) withContext(Dispatchers.IO) {
-                current.listFiles()?.toList() ?: emptyList()
-            } else emptyList()
+            val result: Pair<List<File>, Map<String, ExplorerFileMeta>> = if (allowed) withContext(Dispatchers.IO) {
+                val list = current.listFiles()?.toList() ?: emptyList()
+                val meta = list.associate { item ->
+                    item.absolutePath to ExplorerFileMeta(
+                        size = if (item.isDirectory) 0L else item.length(),
+                        directory = item.isDirectory,
+                        lastModified = item.lastModified()
+                    )
+                }
+                list to meta
+            } else emptyList<File>() to emptyMap()
+            files = result.first
+            fileMeta = result.second
+        }
+
+        LaunchedEffect(files, options, searchTerm) {
+            visible = withContext(Dispatchers.IO) {
+                options.visibleAndSorted(files).filter {
+                    it.name.contains(searchTerm, ignoreCase = true)
+                }
+            }
         }
 
         DisposableEffect(activeTabId, current.absolutePath, allowed) {
@@ -276,16 +316,137 @@ class LocalExplorerActivity : ComponentActivity() {
                     CREATE or DELETE or MOVED_TO or MOVED_FROM or CLOSE_WRITE
                 ) {
                     override fun onEvent(event: Int, path: String?) {
-                        runOnUiThread { refresh++ }
+                        runOnUiThread {
+                            refreshJob?.cancel()
+                            refreshJob = scope.launch {
+                                delay(350)
+                                refresh++
+                            }
+                        }
                     }
                 }.also { it.startWatching() }
             } else null
-            onDispose { observer?.stopWatching() }
+            onDispose {
+                observer?.stopWatching()
+                refreshJob?.cancel()
+            }
         }
 
-        val visible = remember(files, options, searchTerm) {
-            options.visibleAndSorted(files).filter {
-                it.name.contains(searchTerm, ignoreCase = true)
+        val visiblePaths = rememberUpdatedState(visible.map { it.absolutePath }.toSet())
+
+        LaunchedEffect(selectionMode) {
+            if (!selectionMode) {
+                selectionAnchor = null
+                rangeMode = false
+            }
+        }
+
+        LaunchedEffect(visible) {
+            val anchor = selectionAnchor
+            if (anchor != null && visible.none { it.absolutePath == anchor }) {
+                selectionAnchor = null
+            }
+        }
+
+        fun toggleSelected(path: String) {
+            if (rangeMode) {
+                val anchor = selectionAnchor
+                if (anchor == null) {
+                    selectionAnchor = path
+                    selected = selected + path
+                } else {
+                    selected = ExplorerSelection.rangeUnion(
+                        selected, visible.map { it.absolutePath }, anchor, path
+                    )
+                    selectionAnchor = null
+                }
+            } else {
+                selected = if (path in selected) selected - path else selected + path
+            }
+        }
+
+        fun trackItemBounds(path: String): Modifier = Modifier
+            .onGloballyPositioned { coords -> itemBounds[path] = coords.boundsInRoot() }
+
+        fun itemAt(position: Offset): String? {
+            val paths = visiblePaths.value
+            return itemBounds.entries.firstOrNull { (other, bounds) ->
+                other in paths &&
+                    position.x >= bounds.left && position.x <= bounds.right &&
+                    position.y >= bounds.top && position.y <= bounds.bottom
+            }?.key
+        }
+
+        fun selectionDragModifier(onScroll: suspend (Float) -> Unit): Modifier = Modifier.pointerInput(Unit) {
+            val slop = with(density) { 12.dp.toPx() }
+            val edge = with(density) { 48.dp.toPx() }
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var activated = false
+                var addMode = true
+                var lastHit: String? = null
+                var autoScroll: Job? = null
+                var autoDirection = 0f
+                val updateAutoScroll: (Offset) -> Unit = { position ->
+                    val origin = containerOrigin[0]
+                    val height = containerHeight[0]
+                    if (origin != null && height != null) {
+                        val direction = when {
+                            position.y < origin.y + edge -> -1f
+                            position.y > origin.y + height - edge -> 1f
+                            else -> 0f
+                        }
+                        if (direction != autoDirection) {
+                            autoScroll?.cancel()
+                            autoScroll = null
+                            autoDirection = direction
+                            if (direction != 0f) {
+                                autoScroll = launch {
+                                    while (true) {
+                                        onScroll(direction * 24f)
+                                        delay(16)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        val origin = containerOrigin[0]
+                        val position = if (origin == null) change.position
+                        else Offset(origin.x + change.position.x, origin.y + change.position.y)
+                        if (!activated) {
+                            if (selectionDragActive) {
+                                val firstHit = itemAt(position) ?: break
+                                activated = true
+                                selectionMode = true
+                                addMode = firstHit !in selected
+                                if (addMode) selected = selected + firstHit
+                                lastHit = firstHit
+                                updateAutoScroll(position)
+                            } else {
+                                val dx = change.position.x - down.position.x
+                                val dy = change.position.y - down.position.y
+                                if (dx * dx + dy * dy > slop * slop) break
+                            }
+                        } else {
+                            change.consume()
+                            val hit = itemAt(position)
+                            if (hit != null && hit != lastHit) {
+                                lastHit = hit
+                                selected = if (addMode) selected + hit else selected - hit
+                            }
+                            updateAutoScroll(position)
+                        }
+                    }
+                } finally {
+                    autoScroll?.cancel()
+                    selectionDragActive = false
+                }
             }
         }
 
@@ -369,41 +530,49 @@ class LocalExplorerActivity : ComponentActivity() {
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        try {
-                            if (action == "move") {
-                                dialog = null
-                                pasteFiles()
-                            } else {
-                                val name = inputName.trim()
-                                require(name.isNotEmpty() && '/' !in name && name != "." && name != "..") {
-                                    "Nome inválido."
-                                }
-                                if (action == "rename") {
-                                    val original = target ?: error("Selecione um arquivo.")
-                                    val destination = File(original.parentFile, name)
-                                    require(!destination.exists() || destination == original) {
-                                        "Já existe outro arquivo com esse nome."
-                                    }
-                                    require(destination == original || original.renameTo(destination)) {
-                                        "Não foi possível renomear."
-                                    }
-                                    notice = "Nome atualizado."
-                                } else {
-                                    val filename = if (action == "newText" && !name.endsWith(".txt", true))
-                                        name + ".txt" else name
-                                    val created = File(current, filename)
-                                    require(!created.exists()) { "Esse nome já existe." }
-                                    val ok = if (action == "newFolder") created.mkdir() else created.createNewFile()
-                                    require(ok) { "Não foi possível criar o item." }
-                                    notice = "Criado: " + filename
-                                }
-                                refresh++
-                                dialog = null
-                                target = null
-                            }
-                        } catch (e: Exception) {
-                            notice = e.message ?: "Operação não permitida."
+                        if (action == "move") {
                             dialog = null
+                            pasteFiles()
+                        } else if (!busy) {
+                            val name = inputName.trim()
+                            val filename = if (action == "newText" && !name.endsWith(".txt", true))
+                                name + ".txt" else name
+                            if (name.isEmpty() || '/' in name || name == "." || name == "..") {
+                                notice = "Nome inválido."
+                                dialog = null
+                            } else {
+                                busy = true
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            if (action == "rename") {
+                                                val original = target ?: error("Selecione um arquivo.")
+                                                val destination = File(original.parentFile, name)
+                                                require(!destination.exists() || destination == original) {
+                                                    "Já existe outro arquivo com esse nome."
+                                                }
+                                                require(destination == original || original.renameTo(destination)) {
+                                                    "Não foi possível renomear."
+                                                }
+                                            } else {
+                                                val created = File(current, filename)
+                                                require(!created.exists()) { "Esse nome já existe." }
+                                                val ok = if (action == "newFolder") created.mkdir() else created.createNewFile()
+                                                require(ok) { "Não foi possível criar o item." }
+                                            }
+                                        }
+                                        notice = if (action == "rename") "Nome atualizado." else "Criado: $filename"
+                                        refresh++
+                                        dialog = null
+                                        target = null
+                                    } catch (e: Exception) {
+                                        notice = e.message ?: "Operação não permitida."
+                                        dialog = null
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            }
                         }
                     }) { Text(if (action == "move") "Mover" else "Salvar") }
                 },
@@ -591,6 +760,13 @@ class LocalExplorerActivity : ComponentActivity() {
                                 modifier = Modifier.weight(1f).padding(start = 5.dp),
                                 style = MaterialTheme.typography.titleLarge
                             )
+                            if (rangeMode) {
+                                Text(
+                                    if (selectionAnchor == null) "intervalo" else "escolha o fim",
+                                    modifier = Modifier.padding(start = 5.dp),
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
                             val allSelected = visible.isNotEmpty() &&
                                 selected.size == visible.size
                             IconButton(onClick = {
@@ -670,6 +846,33 @@ class LocalExplorerActivity : ComponentActivity() {
                                         }
                                     )
                                 } else {
+                                    DropdownMenuItem(
+                                        text = { Text(if (rangeMode) "Intervalo: ativado" else "Selecionar por intervalo") },
+                                        leadingIcon = { Icon(Icons.Outlined.DateRange, contentDescription = null) },
+                                        onClick = {
+                                            rangeMode = !rangeMode
+                                            selectionAnchor = null
+                                            topMenu = false
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Inverter seleção") },
+                                        leadingIcon = { Icon(Icons.Outlined.InvertColors, contentDescription = null) },
+                                        enabled = visible.isNotEmpty(),
+                                        onClick = {
+                                            selected = ExplorerSelection.invert(visible.map { it.absolutePath }, selected)
+                                            topMenu = false
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Limpar seleção") },
+                                        leadingIcon = { Icon(Icons.Outlined.Close, contentDescription = null) },
+                                        enabled = selected.isNotEmpty(),
+                                        onClick = {
+                                            selected = emptySet()
+                                            topMenu = false
+                                        }
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Propriedades") },
                                         leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
@@ -920,19 +1123,24 @@ class LocalExplorerActivity : ComponentActivity() {
                             PreviewSize.SMALL -> 5
                         }
                         LazyVerticalGrid(
-                            modifier = Modifier.fillMaxSize().then(tabSwipe),
+                            modifier = Modifier.fillMaxSize().then(tabSwipe)
+                                .onGloballyPositioned {
+                                    containerOrigin[0] = it.positionInRoot()
+                                    containerHeight[0] = it.size.height
+                                }
+                                .then(selectionDragModifier(onScroll = { delta -> gridState.scrollBy(delta) })),
+                            state = gridState,
                             columns = GridCells.Fixed(cols),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             gridItems(visible, key = { it.absolutePath }) { file ->
                                 Column(
-                                    modifier = Modifier.fillMaxWidth().combinedClickable(
+                                    modifier = trackItemBounds(file.absolutePath)
+                                        .fillMaxWidth().combinedClickable(
                                         onClick = {
                                             if (selectionMode) {
-                                                selected = if (file.absolutePath in selected) {
-                                                    selected - file.absolutePath
-                                                } else selected + file.absolutePath
+                                                toggleSelected(file.absolutePath)
                                             } else if (file.isDirectory) {
                                                 navigateTo(file)
                                             } else openFile(file) { notice = it }
@@ -940,6 +1148,7 @@ class LocalExplorerActivity : ComponentActivity() {
                                         onLongClick = {
                                             selectionMode = true
                                             selected = selected + file.absolutePath
+                                            selectionDragActive = true
                                         }
                                     ).padding(horizontal = 2.dp, vertical = 7.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -949,14 +1158,17 @@ class LocalExplorerActivity : ComponentActivity() {
                                         verticalAlignment = Alignment.Top,
                                         horizontalArrangement = Arrangement.Center
                                     ) {
-                                        FilePreview(file, size)
+                                        FilePreview(
+                                            file, size,
+                                            lastModified = fileMeta[file.absolutePath]?.lastModified ?: 0L,
+                                            fileSize = fileMeta[file.absolutePath]?.size ?: 0L,
+                                            isDirectory = fileMeta[file.absolutePath]?.directory ?: false
+                                        )
                                         if (selectionMode) {
                                             FileSelectionMark(
                                                 checked = file.absolutePath in selected,
                                                 modifier = Modifier.clickable {
-                                                    selected = if (file.absolutePath in selected)
-                                                        selected - file.absolutePath
-                                                    else selected + file.absolutePath
+                                                    toggleSelected(file.absolutePath)
                                                 }
                                             )
                                         }
@@ -971,32 +1183,46 @@ class LocalExplorerActivity : ComponentActivity() {
                         }
                     } else {
                         val compact = options.layout == ExplorerLayout.COMPACT
-                        LazyColumn(modifier = Modifier.fillMaxSize().then(tabSwipe)) {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize().then(tabSwipe)
+                                .onGloballyPositioned {
+                                    containerOrigin[0] = it.positionInRoot()
+                                    containerHeight[0] = it.size.height
+                                }
+                                .then(selectionDragModifier(onScroll = { delta -> listState.scrollBy(delta) })),
+                            state = listState
+                        ) {
                             items(visible, key = { it.absolutePath }) { file ->
+                                val itemMeta = fileMeta[file.absolutePath]
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().combinedClickable(
+                                    modifier = trackItemBounds(file.absolutePath)
+                                        .fillMaxWidth().combinedClickable(
                                         onClick = {
                                             if (selectionMode) {
-                                                selected = if (file.absolutePath in selected) {
-                                                    selected - file.absolutePath
-                                                } else selected + file.absolutePath
+                                                toggleSelected(file.absolutePath)
                                             } else if (file.isDirectory) navigateTo(file)
                                             else openFile(file) { notice = it }
                                         },
                                         onLongClick = {
                                             selectionMode = true
                                             selected = selected + file.absolutePath
+                                            selectionDragActive = true
                                         }
                                     ).padding(horizontal = 12.dp,
                                         vertical = if (compact) 5.dp else 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    FilePreview(file, if (compact) 30.dp else 48.dp)
+                                    FilePreview(
+                                        file, if (compact) 30.dp else 48.dp,
+                                        lastModified = itemMeta?.lastModified ?: 0L,
+                                        fileSize = itemMeta?.size ?: 0L,
+                                        isDirectory = itemMeta?.directory ?: false
+                                    )
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        if (!compact && file.isFile) Text(
-                                            Formatter.formatShortFileSize(this@LocalExplorerActivity, file.length()),
+                                        if (!compact && itemMeta != null && !itemMeta.directory) Text(
+                                            Formatter.formatShortFileSize(this@LocalExplorerActivity, itemMeta.size),
                                             style = MaterialTheme.typography.labelSmall
                                         )
                                     }
@@ -1004,9 +1230,7 @@ class LocalExplorerActivity : ComponentActivity() {
                                         FileSelectionMark(
                                             checked = file.absolutePath in selected,
                                             modifier = Modifier.clickable {
-                                                selected = if (file.absolutePath in selected)
-                                                    selected - file.absolutePath
-                                                else selected + file.absolutePath
+                                                toggleSelected(file.absolutePath)
                                             }
                                         )
                                     }
@@ -1042,6 +1266,12 @@ class LocalExplorerActivity : ComponentActivity() {
 }
 
 private data class TransferRequest(val items: List<File>, val move: Boolean)
+
+private data class ExplorerFileMeta(
+    val size: Long,
+    val directory: Boolean,
+    val lastModified: Long
+)
 
 @Composable
 private fun BottomAction(
