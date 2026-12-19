@@ -9,7 +9,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.media.ImageDecoder
+import android.graphics.ImageDecoder
 import java.io.File
 import java.nio.file.Files
 import java.util.UUID
@@ -198,7 +198,7 @@ internal object PandoraImageEditorEngine {
         if(width!=info.size.width||height!=info.size.height)decoder.setTargetSize(width,height)
     }
 
-    private val metadataTags by lazy{listOf(
+    private fun metadataTags():List<String>=listOf(
         android.media.ExifInterface.TAG_DATETIME,
         android.media.ExifInterface.TAG_DATETIME_ORIGINAL,
         android.media.ExifInterface.TAG_DATETIME_DIGITIZED,
@@ -214,12 +214,12 @@ internal object PandoraImageEditorEngine {
         android.media.ExifInterface.TAG_GPS_LONGITUDE_REF,
         android.media.ExifInterface.TAG_GPS_ALTITUDE,
         android.media.ExifInterface.TAG_GPS_ALTITUDE_REF
-    })
+    )
 
     private fun copyMetadata(source:File,target:File){
         val input=android.media.ExifInterface(source.absolutePath)
         val output=android.media.ExifInterface(target.absolutePath)
-        for(tag in metadataTags)input.getAttribute(tag)?.let{output.setAttribute(tag,it)}
+        for(tag in metadataTags())input.getAttribute(tag)?.let{output.setAttribute(tag,it)}
         output.saveAttributes()
     }
 
