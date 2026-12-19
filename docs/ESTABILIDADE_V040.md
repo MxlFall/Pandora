@@ -24,3 +24,6 @@
 ## Fora do fechamento estrutural atual
 
 A virtualização, a auditoria completa das operações SAF/cartão SD, o índice persistente em disco e as miniaturas públicas precisam de etapas próprias. A validação em aparelho físico, incluindo Moto E7, continua indispensável antes da release. Esta lista não constitui certificação de todos os caminhos de execução.
+
+### Retorno do visualizador em Android 10/15
+A primeira ampliação do smoke test revelou uma incompatibilidade real de sintaxe JavaScript no Android 10 (callback de retomada injetado diretamente pelo Kotlin). O callback agora usa uma verificação explícita de função. No Android 15 o diagnóstico registrou um toque em outro elemento após o retorno do visualizador; o teste recalibra a área nativa da WebView depois da transição, mantendo a asserção de navegação por toque real. A aprovação definitiva depende de nova execução nas duas APIs.

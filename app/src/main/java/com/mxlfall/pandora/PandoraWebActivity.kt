@@ -407,7 +407,7 @@ class PandoraWebActivity : ComponentActivity() {
                 mediaViewerChanged = false
                 val action = mediaViewerAction
                 mediaViewerAction = null
-                if(returningFromInternalViewer)webView.evaluateJavascript("window.PandoraResumeReading?.()",null)
+                if(returningFromInternalViewer)webView.evaluateJavascript("typeof window.PandoraResumeReading === 'function' && window.PandoraResumeReading()",null)
                 val internalViewer=returningFromInternalViewer
                 returningFromInternalViewer=false
                 val refresh = if(internalViewer&&!changed) "null" else "typeof pandoraAndroidRefresh === 'function' && !videoViewerState ? pandoraAndroidRefresh(" + changed + ") : null"

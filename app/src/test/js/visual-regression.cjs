@@ -364,3 +364,14 @@ assert.equal(chooseEviction(smallDirs,'active',3,25000),null);
 assert.throws(()=>acceptDirectoryPage({offset:0,count:null,rows:[]},{ok:true,count:'0',next:0,items:[]}));
 assert.throws(()=>acceptDirectoryPage({offset:0,count:null,rows:[]},{ok:true,count:513,next:513,items:Array.from({length:513},(_,i)=>['f'+i,'file'])}));
 console.log('Pandora active directory cache and strict page contract regression checks OK');
+
+// JavaScript injected directly by Kotlin bypasses the asset transpilation pipeline.
+const webActivitySource=fs.readFileSync(path.join(__dirname,'../../main/java/com/mxlfall/pandora/PandoraWebActivity.kt'),'utf8');
+assert.doesNotMatch(webActivitySource,/PandoraResumeReading\?\./);
+assert.match(webActivitySource,/typeof window\.PandoraResumeReading === 'function' && window\.PandoraResumeReading\(\)/);
+let readingResumes=0;
+const resumeScript=webActivitySource.match(/evaluateJavascript\("(typeof window\.PandoraResumeReading[^"]+)",null\)/)[1];
+new Function('window',resumeScript)({});
+new Function('window',resumeScript)({PandoraResumeReading:()=>readingResumes++});
+assert.equal(readingResumes,1);
+console.log('Pandora WebView resume callback compatibility checks OK');

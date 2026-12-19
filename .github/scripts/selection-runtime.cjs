@@ -222,6 +222,11 @@ async function tapGalleryNavigation(){
     }
     await waitFor(title+' did not return to WebView',()=>/ResumedActivity[^\n]*PandoraWebActivity/.test(adb('shell','dumpsys','activity','activities')),20);
     await waitFor(title+' lost album on viewer return',()=>evaluate("!selectionMode&&pathKey(current().path)==="+JSON.stringify(albumKey)),15);
+    // Native viewer transitions can change system insets and the WebView bounds.
+    // Recalibrate after the visible document has returned, then inject a real tap.
+    await waitFor(title+' WebView still hidden',()=>evaluate("document.visibilityState==='visible'"),15);
+    await delay(600);
+    await nativeBounds();
     await tap(global('#backBtn'));
     await waitFor(title+' back did not return to album list',()=>evaluate("current().kind==='gallery'&&current().path.length===0"),15);
   }
