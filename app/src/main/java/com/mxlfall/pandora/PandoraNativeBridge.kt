@@ -50,9 +50,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             (file.absolutePath + ":" + modified + ":" + size + if(file.extension.equals("xapk",true))":xapk-icon-v2" else "")
                 .toByteArray(Charsets.UTF_8)
         ).toString()
-    private fun registerThumbnail(
-        file: File, modified: Long = file.lastModified(), size: Long = file.length()
-    ): String {
+    private fun registerThumbnail(file: File): String {
+        val info=PandoraDirectoryInfo.read(file)
+        return registerThumbnail(file,info.modified,info.size)
+    }
+    private fun registerThumbnail(file: File, modified: Long, size: Long): String {
         val key = thumbnailKey(file,modified,size)
         mediaFiles[key] = file
         return "$ORIGIN/thumb/$key"
@@ -1101,12 +1103,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     return WebResourceResponse(mime,null,ByteArrayInputStream(bytes))
                 }
             }
+            if (!thumbnailVersionMatches(key,file)) return null
             val privateCached = readThumb(key)?.also { bytes -> synchronized(thumbnails) { thumbnails.put(key,bytes) } }
             if (privateCached != null) return WebResourceResponse(mime, null, ByteArrayInputStream(privateCached))
             if(canCooldown&&thumbnailCooldown.blocked(key))return null
             if(ext=="apk"||ext=="xapk"){
                 val bytes=(if(ext=="xapk")PandoraXapkPreview.icon(file,activity.cacheDir,::apkIcon)else apkIcon(file))?:return failed()
                 if(bytes.isEmpty())return failed()
+                if (!thumbnailVersionMatches(key,file)) return null
                 saveThumb(key,bytes)
                 return WebResourceResponse("image/png",null,ByteArrayInputStream(bytes))
             }
@@ -1123,6 +1127,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 }
                 else runCatching{PandoraRpgImage.thumbnail(file)}.getOrElse{PandoraRpgImage.thumbnail(file,rpgSessionKeys[rpgKeyScope(file)] ?: throw it)}
                 if(bytes.isEmpty())return failed()
+                if (!thumbnailVersionMatches(key,file)) return null
                 saveThumb(key,bytes)
                 return WebResourceResponse(mime,null,ByteArrayInputStream(bytes))
             }
@@ -1138,6 +1143,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 output.toByteArray()
             }}finally{bitmap.recycle()}
             if(bytes.isEmpty())return failed()
+            if (!thumbnailVersionMatches(key,file)) return null
             saveThumb(key,bytes)
             return WebResourceResponse(mime, null, ByteArrayInputStream(bytes))
         } catch (_: InterruptedException) {
