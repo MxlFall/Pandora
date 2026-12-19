@@ -9,9 +9,16 @@
 2. **Galeria e visualizadores — iniciado:** revisão estrutural concluída e filtro
    de pastas excluídas implementado. Demais recursos já existiam na base 0.39.
    **Falta teste em aparelho.**
-3. **Biblioteca e leitores — pendente** de grupo dedicado nesta branch.
-4. **Música e áudio — pendente** de grupo dedicado.
-5. **Integração, revisão dos demais módulos e acabamento — pendente.**
+3. **Biblioteca e leitores — verificado na base 0.39:** leitura de EPUB/DOCX/FB2
+   como texto, ordenação natural de páginas em CBZ/CBR/CB7/CBT, modos de leitura
+   (ocidental, vertical, mangá, páginas duplas), marcadores, editor de PDF com
+   escolha explícita de cópia ou alteração do original e abertura compartilhada
+   com o gerenciador. **Falta teste em aparelho.**
+4. **Música e áudio — verificado na base 0.39:** serviço de reprodução com
+   MediaSession/ExoPlayer, fila, edição de tags ID3 em lote com capa e letras.
+   **Falta teste em aparelho.**
+5. **Integração, revisão dos demais módulos e acabamento — em análise:** todos os
+   módulos estão acessíveis na tela inicial; acabamento fino pendente.
 6. **Validação e lançamento — pendente** (validação em aparelho, versão e
    publicação somente com autorização do mantenedor).
 
