@@ -1639,6 +1639,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     }
                     if(file !in paths)paths.add(0,file)
                     paths.distinct()
+                }else if(kind in setOf("cbz","pdf","epub","docx","fb2") && requested.optString(0)!="Lixeira"){
+                    PandoraDocumentFormats.documentQueue(file.parentFile,file,kind)
                 }else listOf(file)
                 val token=PandoraDocumentSessions.put(PandoraDocumentSession(queue,queue.indexOf(file).coerceAtLeast(0),kind,shuffle=if(request.has("shuffle"))request.getBoolean("shuffle") else null))
                 activity.runOnUiThread{

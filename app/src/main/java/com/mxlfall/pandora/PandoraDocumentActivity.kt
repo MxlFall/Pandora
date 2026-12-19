@@ -61,6 +61,8 @@ class PandoraDocumentActivity:ComponentActivity(){
     private lateinit var message:TextView
     private lateinit var previous:Button
     private lateinit var next:Button
+    private lateinit var previousFile:Button
+    private lateinit var nextFile:Button
     private lateinit var action:Button
     private lateinit var textView:TextView
     private lateinit var textScroll:ScrollView
@@ -338,11 +340,15 @@ class PandoraDocumentActivity:ComponentActivity(){
         stage.addView(audioPanel,FrameLayout.LayoutParams(-1,-1))
         message=label("",14f).apply{gravity=Gravity.CENTER;setPadding(dp(16),dp(10),dp(16),dp(10));setBackgroundColor(card);visibility=View.GONE}
         stage.addView(message,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
-        val footer=row().apply{setBackgroundColor(card);setPadding(dp(3),dp(3),dp(3),dp(3))}
-        previous=button("‹","Anterior"){move(-1)};footer.addWeighted(previous)
-        counter=label("",12f).apply{gravity=Gravity.CENTER};footer.addView(counter,LinearLayout.LayoutParams(0,dp(44),2f))
-        next=button("›","Próximo"){move(1)};footer.addWeighted(next)
-        action=button(if(visualPages)"Páginas"else "Ir para"){if(visualPages)pagePicker()else jump()};footer.addWeighted(action)
+        val footer=row(true).apply{setBackgroundColor(card);setPadding(dp(3),dp(3),dp(3),dp(3))}
+        counter=label("",12f).apply{gravity=Gravity.CENTER};footer.addView(counter,LinearLayout.LayoutParams(-1,dp(24)))
+        val footerButtons=row()
+        previousFile=button("«","Arquivo anterior"){changeFile(-1)};footerButtons.addWeighted(previousFile)
+        previous=button("‹","Página anterior"){move(-1)};footerButtons.addWeighted(previous)
+        action=button("Menu"){navigationMenu()};footerButtons.addWeighted(action)
+        next=button("›","Próxima página"){move(1)};footerButtons.addWeighted(next)
+        nextFile=button("»","Próximo arquivo"){changeFile(1)};footerButtons.addWeighted(nextFile)
+        footer.addView(footerButtons,LinearLayout.LayoutParams(-1,-2))
         if(session.kind!="audio")root.addView(footer)
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root){v,insets->
@@ -388,7 +394,8 @@ class PandoraDocumentActivity:ComponentActivity(){
             if(audioTrackPosition.text.toString()!=caption)audioTrackPosition.text=caption
         }
         previous.isEnabled=if(audio)player?.hasPreviousMediaItem()==true else position>0;next.isEnabled=if(audio)player?.hasNextMediaItem()==true else PandoraComicSpread.step(position,1,spreadMode)<count
-        action.isEnabled=count>1
+        previousFile.isEnabled=index>0;nextFile.isEnabled=index<session.files.lastIndex
+        action.isEnabled=count>1||session.files.size>1
     }
     private fun move(delta:Int){
         if(session.kind=="audio"){player?.let{if(delta<0)it.seekToPreviousMediaItem()else it.seekToNextMediaItem()}}
@@ -401,6 +408,41 @@ class PandoraDocumentActivity:ComponentActivity(){
             .setPositiveButton("Ir"){_,_->val n=input.text.toString().toLongOrNull();if(n!=null&&n in 1..count){
                 if(session.kind=="audio"){player?.seekTo((n-1).toInt(),0L)}else{page=n-1;load()}
             }else toast("Posição inválida.")}.show()
+    }
+    private fun changeFile(delta:Int){
+        if(session.files.size<2)return
+        val target=(index+delta).coerceIn(session.files.indices)
+        if(target==index)return
+        saveReading()
+        index=target
+        (bookPages as? PandoraBookReader.DiskBackedPages)?.close()
+        bookPages=null
+        adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear()
+        bitmap?.recycle();bitmap=null;displayedPage=-1
+        if(::pageImage.isInitialized)pageImage.setImageDrawable(null)
+        pages=1L
+        comicNames=null;currentText=""
+        title.text=file.name
+        val prefs=getSharedPreferences("pandora.reading",MODE_PRIVATE)
+        page=if(visualPages||bookKind||session.kind=="text")prefs.getLong(readingKey,0L).coerceAtLeast(0L)else 0L
+        load();nav()
+    }
+    private fun navigationMenu(){
+        val items=mutableListOf<Pair<String,()->Unit>>()
+        if(visualPages)items.add("Páginas (miniaturas)" to {pagePicker()})
+        items.add("Ir para página" to {jump()})
+        if(session.files.size>1)items.add("Arquivo (${session.files.size})" to {chooseFile()})
+        if(items.size==1){items[0].second();return}
+        AlertDialog.Builder(this).setTitle("Navegação")
+            .setItems(items.map{it.first}.toTypedArray()){d,which->d.dismiss();items[which].second()}.show()
+    }
+    private fun chooseFile(){
+        val names=session.files.map{it.name}
+        AlertDialog.Builder(this).setTitle("Arquivo")
+            .setSingleChoiceItems(names.toTypedArray(),index.coerceIn(names.indices)){d,which->
+                d.dismiss();if(which!=index)changeFile(which-index)
+            }
+            .setNegativeButton("Cancelar",null).show()
     }
     private fun pagePicker(){
         if(!visualPages||pageLoading||displayedPage<0||editingPdf){toast("Aguarde a página.");return}

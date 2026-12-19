@@ -73,6 +73,7 @@ quem estiver programando. Observações de verificação do Vibe estão no final
 | Suporte FB2 | 🟢 |
 | Modos de leitura | 🟡 |
 | Zoom e navegação entre páginas | 🟡 |
+| Menu inferior com navegação entre páginas e arquivos | 🟢 |
 | Exportação de páginas | 🟡 |
 | Marcadores de leitura | 🟢 |
 | Progresso de leitura | 🟡 |
@@ -635,3 +636,22 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     completa dos leitores" passam a 🟡 (EPUB grande resolvido no código; DOCX/FB2
     grandes e validação em aparelho permanecem). Compilação e testes pelo CI.
     Sem versão, assinatura ou APK.
+
+- Grupo 3 — Barra de navegação completa do visualizador (19/12/2026):
+  - **Menu inferior redesenhado** com 5 botões: « arquivo anterior, ‹ página
+    anterior, Menu, › próxima página, » próximo arquivo; o contador de página
+    passa para uma linha própria acima dos botões.
+  - Botão **Menu** abre a navegação completa: miniaturas de páginas, ir para
+    número de página e escolher arquivo da fila (quando há mais de um).
+  - **Navegação entre arquivos**: o `documentViewer` nativo agora abre quadrinhos
+    (CBZ/CBR/CB7/CBT), PDF, EPUB, DOCX e FB2 com a fila dos arquivos do mesmo
+    tipo na pasta (ordem natural, até 500), via
+    `PandoraDocumentFormats.documentQueue`. Os botões «/» e a escolha de arquivo
+    trocam de arquivo preservando a posição de leitura de cada um; o estado por
+    arquivo (páginas do livro, miniaturas em cache, bitmap) é reiniciado com
+    limpeza do arquivo temporário de páginas em disco.
+  - Nova suíte `PandoraDocumentQueueTest` (4 testes JVM: ordenação natural e
+    misto CBZ/CBR, posição do atual, fallback sem pasta/tipo e limite).
+  - Pendência registrada: lista de capítulos de EPUB no menu (as páginas de
+    texto não expõem capítulos ainda). Compilação e testes pelo CI; validação em
+    aparelho pendente. Sem versão, assinatura ou APK.
