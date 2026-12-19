@@ -520,3 +520,32 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
   9 das ações `selectall`/`selectinvert`/`selectclear` aprovados; `node --check`
   sem erros. CI automático valida compilação e regressões a cada push; validação
   visual no Android pendente. Sem mudança de versão, assinatura ou APK.
+
+- Vistoria geral gerenciador + Galeria (19/12/2026):
+  - **Explorador clássico acessível**: `LocalExplorerActivity` (Compose) e a ação
+    `classic` do bridge existiam, mas nenhum script abria a tela. Novo item
+    "Explorador clássico" no drawer de navegação (somente Android), com escolha da
+    raiz da aba atual ou fallback para o primeiro armazenamento e treatment de
+    erros via toast. Bridge reforçado: raiz ausente gera erro legível em vez de
+    `!!` (NullPointerException).
+  - **Corrigido filtro de pastas incluídas no Android**: o adaptador sobrescreve
+    `galleryMedia` com o índice nativo e ignorava `galleryIncludedFolders`; o
+    filtro foi aplicado também nesse caminho, com invalidação de cache por
+    `galleryIncludedRevision` e inclusão de pastas incluídas sem mídias diretas
+    na raiz, com contagem agregada das subpastas. Pastas excluídas mantêm
+    precedência.
+  - Auditoria estática de botões: 58 ações de menu dos 4 scripts da interface,
+    todas com handler; atalhos `data-shortcut`/`data-nav-item` verificados.
+    Nenhuma função decorativa encontrada nesse escopo.
+  - Verificado e mantido: motor de cópia/mover com SHA-256 e publicação atômica,
+    central de operações com 3 workers e serviço em primeiro plano, módulo de
+    Vídeo com modos próprios (diferente do atalho de Imagens, que abre a Galeria
+    filtrada — comportamento intencional).
+  - `TrashActivity` (Compose) também está sem ponto de entrada na UI; a lixeira
+    no WebView já é completa. Ficou como pendência de decisão (ligar ou remover),
+    sem exclusão unilateral.
+  - Testes locais em Node extraindo as funções reais: 6 do explorador clássico,
+    9 do filtro incluído no adaptador nativo, 11 no fluxo demo e 9 das ações de
+    seleção — 35 aprovações; `node --check` sem erros nos scripts. Compilação
+    Kotlin e regressões pelo CI automático; validação em aparelho pendente.
+    Sem mudança de versão, assinatura ou APK.

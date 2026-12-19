@@ -2112,7 +2112,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             "classic" -> {
                 val file = resolve(request.getJSONArray("path"))
-                val root = rootFiles[request.getJSONArray("path").getString(0)]!!
+                val root = rootFiles[request.getJSONArray("path").getString(0)] ?: error("Armazenamento indisponível.")
                 activity.runOnUiThread {
                     activity.startActivity(
                         Intent(activity, LocalExplorerActivity::class.java)

@@ -851,19 +851,33 @@
     }
     return {media,byFolder,albums:[...albumsByPath.values()],hierarchy:[...hierarchyByPath.values()]};
   }
+  function galleryPathIncluded(path){
+    if(!galleryIncludedFolders.length)return true;
+    return galleryIncludedFolders.some(inc=>inc.length<=path.length&&inc.every((part,i)=>path[i]===part));
+  }
   galleryMedia=function(tab) {
     if (mediaStatus==='loading' || mediaStatus==='failed')
       return {media:[],albums:[],hierarchy:[]};
     const filter=Array.isArray(tab.galleryFilter)?tab.galleryFilter:allGalleryFilters();
     const p=galleryPrefs(tab);
-    const key=JSON.stringify([filter,p.hidden,galleryRevision,rulesRevision,Boolean(tab.showModuleExcluded),galleryExcludedRevision]);
+    const key=JSON.stringify([filter,p.hidden,galleryRevision,rulesRevision,Boolean(tab.showModuleExcluded),galleryExcludedRevision,galleryIncludedRevision]);
     const cached=galleryCache.get(key);
     if(cached){galleryCache.delete(key);galleryCache.set(key,cached);return cached}
     const media=indexedMedia.filter(f=>(p.hidden||(!f.name.startsWith('.')&&!f.path.some(n=>n.startsWith('.')))) &&
       galleryAllowed(f.name,f.type,f.path,filter) &&
       !galleryFolderExcluded(f.path) &&
+      galleryPathIncluded(f.path) &&
       (tab.showModuleExcluded||!hiddenInModule('gallery',filePath(f.path,f.name))));
     const result=buildGalleryAlbums(media);
+    if(galleryIncludedFolders.length){
+      const have=new Set(result.albums.map(a=>pathKey(a.path)));
+      for(const inc of galleryIncludedFolders){
+        const k=pathKey(inc);
+        if(have.has(k))continue;
+        const h=result.hierarchy.find(a=>pathKey(a.path)===k);
+        result.albums.push({name:inc[inc.length-1],type:'folder',path:[...inc],count:h?h.count:0,size:h?h.size:0,cover:h?h.cover:null,modified:h?h.modified:0,created:null});
+      }
+    }
     galleryCache.set(key,result);
     while(galleryCache.size>3)galleryCache.delete(galleryCache.keys().next().value);
     return result;
@@ -2872,8 +2886,23 @@
     managerMainMenu();if(selectionMode)return;
     $('menu').insertAdjacentHTML('beforeend','<button class="submenu-row" data-menu="manager:windows">'+iconLabel('window','Gerenciar janelas')+'</button><button class="submenu-row" data-menu="manager:clipboard">'+iconLabel('paste','Área de transferência'+(clipboard?' ('+clipboard.items.length+')':''))+'</button>');
   };
+  function openClassicExplorer(){
+    const android=window.PandoraAndroid;
+    if(!android){toast('O explorador clássico está disponível apenas no Android.');return}
+    let alias=null;
+    try{
+      const t=current();
+      if(t&&Array.isArray(t.path)&&rootNames.has(t.path[0]))alias=t.path[0];
+      if(!alias){const r=readNativeRoots();if(r.ok&&r.roots.length)alias=r.roots[0].name}
+    }catch(_){}
+    if(!alias){toast('Nenhum armazenamento disponível.');return}
+    const id='classicExplorer';
+    callbacks.set(id,response=>{if(!response.ok)toast(response.message||'Não foi possível abrir o explorador clássico.');});
+    try{android.submit(id,'classic',JSON.stringify({path:[alias]}));}
+    catch(e){callbacks.delete(id);toast('Falha na comunicação com o Android.');}
+  }
   const managerCommand=command;
-  command=function(action){if(action==='manager:windows'){windowsDialog();return}if(action==='manager:clipboard'){clipboardDialog();return}return managerCommand(action)};
+  command=function(action){if(action==='manager:windows'){windowsDialog();return}if(action==='manager:clipboard'){clipboardDialog();return}if(action==='classic:explorer'){hideMenu();openClassicExplorer();return}return managerCommand(action)};
   // Storage analysis: read-only results, explicit navigation; never auto-delete duplicates.
   let storageScan=null,storageOptions={root:'',mode:'summary',min:100};
   const storageModes=[['summary','Analisar armazenamento'],['large','Arquivos grandes'],['duplicates','Arquivos duplicados'],['empty','Pastas vazias']];

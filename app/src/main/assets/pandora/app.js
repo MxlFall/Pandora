@@ -316,13 +316,14 @@ function saveGalleryExcludedFolders(){
  try{localStorage.setItem('pandora.gallery.excludedFolders',JSON.stringify(galleryExcludedFolders))}catch(e){}
  galleryExcludedRevision++;
 }
-let galleryIncludedFolders=[];
+let galleryIncludedFolders=[],galleryIncludedRevision=0;
 try{
  const savedIncluded=JSON.parse(localStorage.getItem('pandora.gallery.includedFolders')||'null');
  if(Array.isArray(savedIncluded))galleryIncludedFolders=savedIncluded.filter(x=>Array.isArray(x)&&x.length&&x.every(part=>typeof part==='string')).slice(0,200);
 }catch(e){}
 function saveGalleryIncludedFolders(){
  try{localStorage.setItem('pandora.gallery.includedFolders',JSON.stringify(galleryIncludedFolders))}catch(e){}
+ galleryIncludedRevision++;
 }
 function galleryFolderExcluded(path){
  for(const excluded of galleryExcludedFolders){
@@ -1076,6 +1077,7 @@ function navigationMenu(){
  const sections=groups.map(([title,items])=>'<details '+(title==='Armazenamento'||title==='Mídia'?'open':'')+'><summary>'+title+'</summary>'+
    (Array.isArray(items)?items.map(label=>'<button data-nav-item="'+label+'">'+iconLabel(labelIcon(label),label)+'</button>').join(''):items)+'</details>').join('');
  openMenu('<nav class="drawer"><strong>PANDORA</strong>'+sections+
+   (window.PandoraAndroid?'<button data-menu="classic:explorer">'+iconLabel('folder','Explorador clássico')+'</button>':'')+
    '<button data-menu="manager:windows">'+iconLabel('window','Janelas')+'</button>'+
    '<button data-menu="settings">'+iconLabel('settings','Configurações')+'</button></nav>','nav-menu');
 }
