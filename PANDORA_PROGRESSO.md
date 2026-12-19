@@ -599,7 +599,7 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     CI; validação em aparelho pendente. Sem versão, assinatura ou APK.
 
 - Visualizador PSD/PSB/IPV — auditoria do fluxo de camadas (19/12/2026):
-  - Confirmado no código atual: visualisation completa com rasterização
+  - Confirmado no código atual: visualização completa com rasterização
     (PSD/PSB até 3000 px; IPV pela prévia salva ou camadas RPNG), painel
     "Camadas" somente leitura com marcar/desmarcar, isolar, todas/nenhuma/
     restaurar, miniaturas por camada e **exportação PNG apenas das camadas
@@ -612,6 +612,6 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     conversor. Botão do painel renomeado para "Salvar imagem PNG" e removido
     o `conversionFolder` que ficou sem uso (o conversor usa o próprio helper).
   - Limitações mantidas e documentadas: edição de desenho não existe (somente
-    leitura/exportação); structures avançadas não suportadas caem para a prévia
+    leitura/exportação); estruturas avançadas não suportadas caem para a prévia
     achatada; validação com arquivos reais do usuário no aparelho pendente para
     o próximo APK. Item adicionado à lista do Grupo 2 como 🟢 no código.
