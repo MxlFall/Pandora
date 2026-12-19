@@ -34,6 +34,36 @@ Validação: **compilação Kotlin e 189 testes unitários em sucesso** no
 Validações feitas pela CI: `compileDebugKotlin`, `compileDebugUnitTestKotlin` e
 `testDebugUnitTest`. Validação em aparelho (Moto E7) pendente.
 
+### Revisão da Galeria e visualizadores (grupo amplo, 19/12/2026)
+
+Referências APKs externas (RS File Manager, EX File Manager, Galeria) não foram
+anexadas acessívelmente nesta sessão; Usei como referências internas
+(`docs/REFERENCIA_EX_*.md` e histórico deste documento).
+
+Achados da revisão estrutural na base 0.39:
+
+1. **Desempenho/carregamento progressiva:** `PandoraMediaIndex` já implementa
+   índice MediaStore em dois estágios com cache em disco, fallback de sistema de
+   arquivos limitado e publicação incremental com cancelamento por interrupted;
+   `PandoraModuleIndex` segue o mesmo padrão para módulos. Nenhum reescrita feita.
+2. **Miniaturas:** adaptador JS usa IntersectionObserver com fila, cancelamento
+   por epoch e reutilização de URLs; bridge nativo tem cache em memória+disco,
+   cooldown e limitador de decodes. Mantido.
+3. **Seleção na galeria:** toque longo, arraste e intervalo já implementados no
+   JS (`startLongPress`/`moveLongPress`, `selectRangeTap`) e cobertos por testes
+   de instrumentação real (`selection-runtime.cjs`, incluindo galeria e ZIP).
+4. **Visualizador nativo (`PandoraMediaActivity`):** cache de imagens preparadas
+   limitado com recycling, tokens de geração para cancelamento, executors com
+   interrupted e salvamento de posição com throttle. Mantido.
+5. **Dados:** `meta()` do Android retorna metadados reais (ou zero em falha); os
+   valores fictícios por hash existem apenas no preview web, fora do APK.
+6. **Funções decorativas:** removidos os dois itens de menu "Compactar (em
+   desenvolvimento)" do `LocalExplorerActivity` (menus de opções e de seleção).
+   Demais mensagens "indisponível" são tratamento de erro legítimo.
+
+Pendências deste grupo: validação em aparelho e Novos gargalos só
+devem ser atacados com perfilagem no Moto E7, não por reescrita preventiva.
+
 Notas técnicas da rodada de CI:
 
 - `boundsInRoot`/`positionInRoot` são extensões de `androidx.compose.ui.layout`
