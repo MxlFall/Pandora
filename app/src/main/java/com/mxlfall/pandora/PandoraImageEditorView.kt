@@ -171,7 +171,7 @@ internal class PandoraImageEditorView(context:Context):View(context){
     override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){super.onSizeChanged(w,h,oldw,oldh);updateImageRect()}
 
     private fun fixedRatioCrop(corner:Int,x:Float,y:Float):PandoraEditCrop?{
-        val ratio=cropRatio?:return null
+        val ratio=cropRatio?.toFloat()?:return null
         if(ratio<=0||!ratio.isFinite())return null
         val start=cropStart?:return null
         val startRect=RectF(imageRect.left+start.left*imageRect.width(),imageRect.top+start.top*imageRect.height(),imageRect.left+start.right*imageRect.width(),imageRect.top+start.bottom*imageRect.height())
