@@ -37,9 +37,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -97,6 +99,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.window.Popup
@@ -174,6 +177,9 @@ class LocalExplorerActivity : ComponentActivity() {
         var selectionAnchor by remember { mutableStateOf<String?>(null) }
         var rangeMode by remember { mutableStateOf(false) }
         val itemBounds = remember { HashMap<String, Rect>() }
+        val containerBounds = remember { arrayOfNulls<Rect>(1) }
+        val listState = rememberLazyListState()
+        val gridState = rememberLazyGridState()
         var pending by remember { mutableStateOf<TransferRequest?>(null) }
         var busy by remember { mutableStateOf(false) }
         var searchMode by remember { mutableStateOf(false) }
@@ -334,6 +340,13 @@ class LocalExplorerActivity : ComponentActivity() {
             }
         }
 
+        LaunchedEffect(visible) {
+            val anchor = selectionAnchor
+            if (anchor != null && visible.none { it.absolutePath == anchor }) {
+                selectionAnchor = null
+            }
+        }
+
         fun toggleSelected(path: String) {
             if (rangeMode) {
                 val anchor = selectionAnchor
@@ -341,7 +354,9 @@ class LocalExplorerActivity : ComponentActivity() {
                     selectionAnchor = path
                     selected = selected + path
                 } else {
-                    selected = ExplorerSelection.range(visible.map { it.absolutePath }, anchor, path)
+                    selected = ExplorerSelection.rangeUnion(
+                        selected, visible.map { it.absolutePath }, anchor, path
+                    )
                     selectionAnchor = null
                 }
             } else {
@@ -349,9 +364,21 @@ class LocalExplorerActivity : ComponentActivity() {
             }
         }
 
-        fun dragSelectionModifier(path: String): Modifier = Modifier
+        fun trackItemBounds(path: String): Modifier = Modifier
             .onGloballyPositioned { itemBounds[path] = it.boundsInWindow() }
-            .pointerInput(path) {
+
+        fun itemAt(position: Offset): String? {
+            val paths = visiblePaths.value
+            return itemBounds.entries.firstOrNull { (other, bounds) ->
+                other in paths &&
+                    position.x >= bounds.left && position.x <= bounds.right &&
+                    position.y >= bounds.top && position.y <= bounds.bottom
+            }?.key
+        }
+
+        fun selectionDragModifier(onScroll: suspend (Float) -> Unit): Modifier =
+            Modifier.pointerInput(Unit) {
+                val edge = with(density) { 48.dp.toPx() }
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var moved = false
@@ -375,25 +402,52 @@ class LocalExplorerActivity : ComponentActivity() {
                         }
                     }
                     if (moved || released) return@awaitEachGesture
+                    val firstHit = itemAt(down.position) ?: return@awaitEachGesture
                     selectionMode = true
-                    val wasSelected = path in selected
-                    if (!wasSelected) selected = selected + path
+                    val wasSelected = firstHit in selected
+                    if (!wasSelected) selected = selected + firstHit
                     val addMode = !wasSelected
-                    var lastHit = path
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) break
-                        val position = change.position
-                        val hit = itemBounds.entries.firstOrNull { (other, bounds) ->
-                            other in visiblePaths.value &&
-                                position.x >= bounds.left && position.x <= bounds.right &&
-                                position.y >= bounds.top && position.y <= bounds.bottom
-                        }?.key
-                        if (hit != null && hit != lastHit) {
-                            lastHit = hit
-                            selected = if (addMode) selected + hit else selected - hit
+                    var lastHit = firstHit
+                    var autoScroll: Job? = null
+                    var autoDirection = 0f
+                    fun updateAutoScroll(position: Offset) {
+                        val bounds = containerBounds[0] ?: return
+                        val direction = when {
+                            position.y < bounds.top + edge -> -1f
+                            position.y > bounds.bottom - edge -> 1f
+                            else -> 0f
                         }
+                        if (direction != autoDirection) {
+                            autoScroll?.cancel()
+                            autoScroll = null
+                            autoDirection = direction
+                            if (direction != 0f) {
+                                autoScroll = launch {
+                                    while (true) {
+                                        onScroll(direction * 24f)
+                                        delay(16)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    try {
+                        updateAutoScroll(down.position)
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            change.consume()
+                            val position = change.position
+                            val hit = itemAt(position)
+                            if (hit != null && hit != lastHit) {
+                                lastHit = hit
+                                selected = if (addMode) selected + hit else selected - hit
+                            }
+                            updateAutoScroll(position)
+                        }
+                    } finally {
+                        autoScroll?.cancel()
                     }
                 }
             }
@@ -1071,14 +1125,17 @@ class LocalExplorerActivity : ComponentActivity() {
                             PreviewSize.SMALL -> 5
                         }
                         LazyVerticalGrid(
-                            modifier = Modifier.fillMaxSize().then(tabSwipe),
+                            modifier = Modifier.fillMaxSize().then(tabSwipe)
+                                .onGloballyPositioned { containerBounds[0] = it.boundsInWindow() }
+                                .then(selectionDragModifier(onScroll = { delta -> gridState.scrollBy(delta) })),
+                            state = gridState,
                             columns = GridCells.Fixed(cols),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             gridItems(visible, key = { it.absolutePath }) { file ->
                                 Column(
-                                    modifier = dragSelectionModifier(file.absolutePath)
+                                    modifier = trackItemBounds(file.absolutePath)
                                         .fillMaxWidth().combinedClickable(
                                         onClick = {
                                             if (selectionMode) {
@@ -1102,6 +1159,7 @@ class LocalExplorerActivity : ComponentActivity() {
                                         FilePreview(
                                             file, size,
                                             lastModified = fileMeta[file.absolutePath]?.lastModified ?: 0L,
+                                            fileSize = fileMeta[file.absolutePath]?.size ?: 0L,
                                             isDirectory = fileMeta[file.absolutePath]?.directory ?: false
                                         )
                                         if (selectionMode) {
@@ -1123,11 +1181,16 @@ class LocalExplorerActivity : ComponentActivity() {
                         }
                     } else {
                         val compact = options.layout == ExplorerLayout.COMPACT
-                        LazyColumn(modifier = Modifier.fillMaxSize().then(tabSwipe)) {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize().then(tabSwipe)
+                                .onGloballyPositioned { containerBounds[0] = it.boundsInWindow() }
+                                .then(selectionDragModifier(onScroll = { delta -> listState.scrollBy(delta) })),
+                            state = listState
+                        ) {
                             items(visible, key = { it.absolutePath }) { file ->
                                 val itemMeta = fileMeta[file.absolutePath]
                                 Row(
-                                    modifier = dragSelectionModifier(file.absolutePath)
+                                    modifier = trackItemBounds(file.absolutePath)
                                         .fillMaxWidth().combinedClickable(
                                         onClick = {
                                             if (selectionMode) {
@@ -1146,6 +1209,7 @@ class LocalExplorerActivity : ComponentActivity() {
                                     FilePreview(
                                         file, if (compact) 30.dp else 48.dp,
                                         lastModified = itemMeta?.lastModified ?: 0L,
+                                        fileSize = itemMeta?.size ?: 0L,
                                         isDirectory = itemMeta?.directory ?: false
                                     )
                                     Spacer(Modifier.width(12.dp))

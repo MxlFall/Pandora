@@ -34,8 +34,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -43,11 +53,41 @@ import java.security.MessageDigest
 
 /**
  * Miniaturas sob demanda, sem carregar imagens grandes na thread da interface.
- * Cache em memória de até 12 MiB e cache persistente em disco no diretório
- * interno do aplicativo, reutilizado entre aberturas do explorador.
+ * Cache em memória limitado em bytes e cache persistente em disco com política
+ * LRU por espaço ocupado. A chave inclui identidade do arquivo, tamanho, data de
+ * modificação, dimensão solicitada e versão do gerador, então mudanças no
+ * original invalidam a miniatura automaticamente.
  */
 private object PreviewCache : LruCache<String, Bitmap>(12 * 1024 * 1024) {
     override fun sizeOf(key: String, bitmap: Bitmap): Int = bitmap.byteCount
+}
+
+/** Decodificações simultâneas limitadas e geraçao única por chave em andamento. */
+private object ThumbLoader {
+    private val lock = Mutex()
+    private val inFlight = mutableMapOf<String, Deferred<Bitmap?>>()
+    private val decodes = Semaphore(2)
+
+    suspend fun load(key: String, producer: suspend () -> Bitmap?): Bitmap? = coroutineScope {
+        val running = lock.withLock { inFlight[key] }
+        if (running != null) return@coroutineScope running.await()
+        val task = async(start = CoroutineStart.LAZY) {
+            try {
+                decodes.withPermit { producer() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+        lock.withLock { inFlight[key] = task }
+        try {
+            task.start()
+            task.await()
+        } finally {
+            lock.withLock { inFlight.remove(key) }
+        }
+    }
 }
 
 private val photoTypes = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif", "avif")
@@ -59,25 +99,30 @@ private val documentTypes = setOf("pdf", "cbz", "cbr", "cb7", "cbt")
 /** Evita reconverter repetidamente arquivos cujo decode já falhou. */
 private val thumbnailCooldown = PandoraThumbnailCooldown()
 
-private fun decodeScaled(file: File): Bitmap? {
+private const val THUMB_GENERATOR_VERSION = 2
+private const val DISK_CACHE_LIMIT_BYTES = 32L * 1024 * 1024
+
+private fun decodeScaled(file: File, requestedPx: Int): Bitmap? {
     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.absolutePath, opts)
     val largest = maxOf(opts.outHeight, opts.outWidth)
     if (largest <= 0) return null
-    val sample = if (largest <= 160) 1 else Integer.highestOneBit(largest / 160).coerceAtLeast(1)
+    val sample = if (largest <= requestedPx) 1
+    else Integer.highestOneBit(largest / requestedPx).coerceAtLeast(1)
     return BitmapFactory.decodeFile(
         file.absolutePath,
         BitmapFactory.Options().apply { inSampleSize = sample }
     )
 }
 
-private fun decodeBytes(bytes: ByteArray?): Bitmap? {
+private fun decodeBytes(bytes: ByteArray?, requestedPx: Int): Bitmap? {
     if (bytes.isNullOrEmpty()) return null
     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     val largest = maxOf(opts.outHeight, opts.outWidth)
     if (largest <= 0) return null
-    val sample = if (largest <= 320) 1 else Integer.highestOneBit(largest / 320).coerceAtLeast(1)
+    val sample = if (largest <= requestedPx) 1
+    else Integer.highestOneBit(largest / requestedPx).coerceAtLeast(1)
     return BitmapFactory.decodeByteArray(
         bytes, 0, bytes.size,
         BitmapFactory.Options().apply { inSampleSize = sample }
@@ -114,28 +159,31 @@ private fun apkPng(ctx: Context, file: File): ByteArray? {
     }
 }
 
-private fun loadBitmap(ctx: Context, file: File, isDirectory: Boolean): Bitmap? {
+private fun loadBitmap(ctx: Context, file: File, isDirectory: Boolean, requestedPx: Int): Bitmap? {
     if (isDirectory) return null
     val ext = file.extension.lowercase()
     return try {
         when {
-            ext in photoTypes -> decodeScaled(file)
-            ext in videoTypes -> ThumbnailUtils.createVideoThumbnail(file, Size(160, 160), null)
+            ext in photoTypes -> decodeScaled(file, requestedPx)
+            ext in videoTypes ->
+                ThumbnailUtils.createVideoThumbnail(file, Size(requestedPx, requestedPx), null)
             ext in audioTypes -> {
                 val retriever = MediaMetadataRetriever()
                 try {
                     retriever.setDataSource(file.absolutePath)
-                    retriever.embeddedPicture?.let {
-                        BitmapFactory.decodeByteArray(it, 0, it.size)
-                    }
+                    retriever.embeddedPicture?.let { decodeBytes(it, requestedPx) }
                 } finally {
                     retriever.release()
                 }
             }
             ext == "apk" -> apkIcon(ctx, file)
-            ext == "xapk" -> decodeBytes(PandoraXapkPreview.icon(file, ctx.cacheDir) { apkPng(ctx, it) })
-            ext == "psd" || ext == "psb" ->
-                decodeBytes(runCatching { PandoraPsdPreview.png(file, 288) }.getOrNull())
+            ext == "xapk" -> decodeBytes(
+                PandoraXapkPreview.icon(file, ctx.cacheDir) { apkPng(ctx, it) }, requestedPx
+            )
+            ext == "psd" || ext == "psb" -> decodeBytes(
+                runCatching { PandoraPsdPreview.png(file, requestedPx.coerceAtLeast(144)) }.getOrNull(),
+                requestedPx
+            )
             ext in documentTypes -> PandoraBookCover.render(file)
             else -> null
         }
@@ -150,20 +198,29 @@ private fun diskThumbFile(ctx: Context, key: String): File {
     return File(dir, "$name.png")
 }
 
-/** Limita o cache em disco a 240 miniaturas, removendo as mais antigas. */
+/** LRU por espaço em disco: remove os mais antigos até caber no limite. */
 private fun trimDiskCache(dir: File?) {
-    val files = dir?.listFiles() ?: return
-    if (files.size <= 240) return
+    val files = dir?.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") } ?: return
+    var total = files.sumOf { it.length() }
+    if (total <= DISK_CACHE_LIMIT_BYTES) return
     files.sortBy { it.lastModified() }
-    files.take(files.size - 240).forEach { it.delete() }
+    for (file in files) {
+        if (total <= DISK_CACHE_LIMIT_BYTES) break
+        val length = file.length()
+        if (file.delete()) total -= length
+    }
 }
 
-private fun saveDisk(ctx: Context, key: String, bitmap: Bitmap) {
-    val file = diskThumbFile(ctx, key)
+/** Gravação atômica: grava temporário na mesma pasta e renomeia. */
+private fun saveDiskAtomic(ctx: Context, key: String, bitmap: Bitmap) {
+    val target = diskThumbFile(ctx, key)
+    val temp = File(target.parentFile, target.name + ".tmp")
     runCatching {
-        file.outputStream().buffered().use { bitmap.compress(Bitmap.CompressFormat.PNG, 85, it) }
+        temp.outputStream().buffered().use { bitmap.compress(Bitmap.CompressFormat.PNG, 85, it) }
+        if (target.exists() && !target.delete()) return@runCatching
+        if (!temp.renameTo(target)) temp.delete()
     }
-    trimDiskCache(file.parentFile)
+    trimDiskCache(target.parentFile)
 }
 
 @Composable
@@ -172,22 +229,36 @@ internal fun FilePreview(
     size: Dp,
     modifier: Modifier = Modifier,
     lastModified: Long = 0L,
+    fileSize: Long = 0L,
     isDirectory: Boolean = false
 ) {
     val context = LocalContext.current
-    val cacheKey = file.absolutePath + ":" + lastModified
+    val density = LocalDensity.current
+    val requestedPx = with(density) { size.toPx() }.toInt().coerceAtLeast(24)
+    val cacheKey = remember(file.absolutePath, fileSize, lastModified, requestedPx) {
+        listOf(
+            file.absolutePath, fileSize.toString(), lastModified.toString(),
+            requestedPx.toString(), THUMB_GENERATOR_VERSION.toString()
+        ).joinToString("|")
+    }
     var bitmap by remember(cacheKey) { mutableStateOf(PreviewCache.get(cacheKey)) }
     LaunchedEffect(cacheKey) {
         if (bitmap != null) return@LaunchedEffect
         bitmap = withContext(Dispatchers.IO) {
             if (thumbnailCooldown.blocked(cacheKey)) return@withContext null
             val disk = diskThumbFile(context, cacheKey)
-            val fromDisk = if (disk.isFile) BitmapFactory.decodeFile(disk.absolutePath) else null
-            val result = fromDisk ?: loadBitmap(context, file, isDirectory)
-            if (result == null) {
-                thumbnailCooldown.record(cacheKey)
-            } else {
-                if (fromDisk == null) saveDisk(context, cacheKey, result)
+            val fromDisk = if (disk.isFile) {
+                BitmapFactory.decodeFile(disk.absolutePath)?.also {
+                    disk.setLastModified(System.currentTimeMillis())
+                }
+            } else null
+            val result = fromDisk ?: ThumbLoader.load(cacheKey) {
+                val produced = loadBitmap(context, file, isDirectory, requestedPx)
+                if (produced == null) thumbnailCooldown.record(cacheKey)
+                produced
+            }
+            if (result != null) {
+                if (fromDisk == null) saveDiskAtomic(context, cacheKey, result)
                 PreviewCache.put(cacheKey, result)
             }
             result

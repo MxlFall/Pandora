@@ -20,6 +20,14 @@ internal object ExplorerSelection {
         return paths.subList(from, to + 1).toCollection(LinkedHashSet())
     }
 
+    /**
+     * Seleciona o intervalo [anchor, target] preservando os itens que já
+     * estavam selecionados. A ordem usada é a [paths] recebida, que deve
+     * refletir a ordem efetivamente exibida na interface no momento do toque.
+     */
+    fun rangeUnion(selected: Set<String>, paths: List<String>, anchor: String, target: String): Set<String> =
+        (selected + range(paths, anchor, target)).toCollection(LinkedHashSet())
+
     /** Inverte a seleção considerando apenas os itens atualmente visíveis. */
     fun invert(paths: List<String>, selected: Set<String>): Set<String> =
         paths.filterTo(LinkedHashSet()) { it !in selected }
