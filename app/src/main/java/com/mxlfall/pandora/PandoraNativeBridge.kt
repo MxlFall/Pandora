@@ -1601,26 +1601,33 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     RenamePlan(original, target)
                 }
                 val prior=plan.filter{it.source.isFile}.associate{it.source.name to PandoraReading.key(it.source)}
-                val single=plan.singleOrNull()?.takeIf{it.source.isFile&&it.source!=it.target}
                 val lyricDirectory=File(activity.filesDir,"music-lyrics")
-                val oldLyricPath=single?.source?.canonicalPath
+                val lyricMoves=plan.filter{it.source.isFile&&it.source!=it.target}.map{it.source.canonicalPath to it.target}
                 val message=if(saf.useSaf(folder))saf.rename(folder,plan)else BatchRename.apply(plan)
                 PandoraReading.relocate(activity,prior,plan.associate{it.source.name to it.target.name},folder)
-                val lyricWarning=if(single!=null&&oldLyricPath!=null){
-                    runCatching{PandoraLyrics.relocateImported(lyricDirectory,oldLyricPath,single.target)}.exceptionOrNull()
-                }else null
-                success(message+if(lyricWarning!=null)" A letra importada foi mantida no vínculo anterior."else "")
+                val lyricWarnings=lyricMoves.count{(oldCanonical,target)->
+                    if(File(oldCanonical).exists()||!target.isFile)return@count false
+                    runCatching{PandoraLyrics.relocateImported(lyricDirectory,oldCanonical,target)}.exceptionOrNull()!=null
+                }
+                success(message+if(lyricWarnings>0)" $lyricWarnings letra(s) importada(s) permanece(ram) no vínculo anterior."else "")
             }
             "transfer" -> {
                 val sources = try{selected(request)}catch(e:Exception){return transferPreflightFailure(e,request)}
                 val destination = try{resolve(request.getJSONArray("destination"))}catch(e:Exception){return transferPreflightFailure(e,request)}
                 val move = request.optBoolean("move", false)
                 val prior=if(move)sources.filter{it.isFile}.associate{it.name to PandoraReading.key(it)}else emptyMap()
+                val lyricDirectory=File(activity.filesDir,"music-lyrics")
+                val lyricSources=if(move)sources.filter{it.isFile}.map{it.name to it.canonicalPath}else emptyList()
                 val report = try{saf.transfer(sources,destination,move)}catch(e:Exception){return transferPreflightFailure(e,request)}
                 if(move)PandoraReading.relocate(activity,prior,report.destinations,destination)
+                val lyricWarnings=if(move)lyricSources.count{(name,oldCanonical)->
+                    val destName=report.destinations[name]?:return@count false
+                    runCatching{PandoraLyrics.relocateImported(lyricDirectory,oldCanonical,File(destination,destName))}.exceptionOrNull()!=null
+                }else 0
                 JSONObject().put("ok", report.errors.isEmpty())
                     .put("completed", report.completed)
-                    .put("message", report.summary()).put("errors",JSONArray(report.errors)).put("retryNames",JSONArray(report.retryNames)).put("destinations",JSONObject(report.destinations)).toString()
+                    .put("message", report.summary()+if(lyricWarnings>0)" $lyricWarnings letra(s) importada(s) permanece(ram) no vínculo anterior."else "")
+                    .put("errors",JSONArray(report.errors)).put("retryNames",JSONArray(report.retryNames)).put("destinations",JSONObject(report.destinations)).toString()
             }
             "documentViewer" -> {
                 val requested = request.getJSONArray("path")

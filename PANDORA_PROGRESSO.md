@@ -671,3 +671,21 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     numerado, DOCX em disco e FB2 em disco, todos comparando página a página com
     a leitura em memória e conferindo limpeza do arquivo). Compilação e testes
     pelo CI; validação em aparelho pendente. Sem versão, assinatura ou APK.
+
+- Grupo 4 — Letras importadas acompanham renomeação em lote e movimentação (19/12/2026):
+  - **Correção de órfãos de letras LRC importadas**: a associação privada (SHA-256
+    do caminho canônico em `filesDir/music-lyrics`) era realocada apenas na
+    renomeação individual. Agora o comando `rename` percorre todo o plano de
+    renomeação e o comando `transfer` (mover) realoca as letras conforme
+    `report.destinations`, no mesmo padrão de `PandoraReading.relocate`.
+  - Caminhos canônicos são capturados **antes** da operação; na renomeação, a
+    realocação só ocorre quando a origem deixa de existir e o destino existe
+    (lote com falha parcial não desvincula letra de arquivo que permanece no
+    lugar). Cópias (`move=false`) não movem a letra. Conflito de destino nunca
+    sobrescreve: a letra original permanece vinculada e um aviso é somado à
+    mensagem de sucesso com a contagem de pendências.
+  - Testes JVM adicionados em `PandoraLyricsTest`: renomeação em lote + move para
+    outra pasta e conflito de destino preservando ambos os vínculos. Compilação
+    e testes pelo CI; validação em aparelho pendente. Sem edição de tempos LRC,
+    busca online ou novos contêineres de tags nesta etapa. Sem versão, assinatura
+    ou APK.

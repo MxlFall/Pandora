@@ -138,7 +138,7 @@ internal object PandoraLyrics {
 
     fun hasImported(directory:File,audio:File)=importedFile(directory,audio).isFile
 
-    /** Only called after a successful single rename. Never overwrite another imported lyric. */
+    /** Called after successful rename/move operations, individually or in batch. Never overwrite another imported lyric. */
     fun relocateImported(directory:File,oldCanonicalPath:String,target:File){
         val from=importedPath(directory,oldCanonicalPath)
         val to=importedFile(directory,target)
