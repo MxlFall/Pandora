@@ -11,7 +11,7 @@
   if (!android) return;
 
   const asJson = (raw) => {
-    try { return JSON.parse(raw); }
+    try { const result=JSON.parse(raw);if(!result||typeof result!=='object'||Array.isArray(result))throw Error('invalid native response');return result; }
     catch (e) { return {ok:false, message:'Resposta do Android inválida.'}; }
   };
   try { android.setViewerTheme(pandoraTheme); } catch(_) {}
@@ -47,7 +47,9 @@
   const directoryPending=new Map(),directoryErrors=new Map(),sortedDirectories=new WeakMap();
   let directoryEpoch=0,renderingExplorer=false;
   const folderCountCache=new Map();let folderCountObserver=null,folderCountBusy=false;
-  function invalidateDirectories(){directoryEpoch++;directoryPending.clear();directoryErrors.clear();dirCache.clear();metadataCache.clear();folderCountCache.clear()}
+  function releaseDirectoryListing(token){if(token)try{android.releaseDirectoryListing(token.scanId)}catch(_){}}
+  function cancelDirectory(key){const token=directoryPending.get(key);directoryPending.delete(key);releaseDirectoryListing(token)}
+  function invalidateDirectories(){directoryEpoch++;for(const key of directoryPending.keys())cancelDirectory(key);directoryErrors.clear();dirCache.clear();metadataCache.clear();folderCountCache.clear()}
   function removeDirectory(key){const old=dirCache.get(key);if(old){for(const name of old.entries){const itemKey=pathKey([...old.path,name[0]]);metadataCache.delete(itemKey);folderCountCache.delete(itemKey)}dirCache.delete(key)}}
   // Local mutations invalidate the affected subtree and ancestors only.
   // Other operations and storage permission changes retain full invalidation.
@@ -62,7 +64,7 @@
     };
     for(const key of [...dirCache.keys()])if(affected(key))removeDirectory(key);
     // Deleting a pending token prevents a late native response from restoring stale data.
-    for(const key of [...directoryPending.keys()])if(affected(key))directoryPending.delete(key);
+    for(const key of [...directoryPending.keys()])if(affected(key))cancelDirectory(key);
     for(const key of [...directoryErrors.keys()])if(affected(key))directoryErrors.delete(key);
     for(const key of [...metadataCache.keys()])if(affected(key))metadataCache.delete(key);
     for(const key of [...folderCountCache.keys()])if(affected(key))folderCountCache.delete(key);
@@ -94,7 +96,7 @@
     const visible=()=>{const t=current();return t&&t.kind==='folder'&&pathKey(t.path)===key};
     function finish(error){
       if(!valid())return;
-      directoryPending.delete(key);
+      cancelDirectory(key);
       if(error)directoryErrors.set(key,error);
       else rememberDirectory(path,{items:token.rows,count:token.count,truncated:false},token.count);
       if(visible()){
@@ -105,11 +107,11 @@
     }
     function nextPage(){
       if(!valid())return;
-      if(!visible()){directoryPending.delete(key);return}
+      if(!visible()){cancelDirectory(key);return}
       const id=sessionPrefix+(++counter);
       callbacks.set(id,response=>{
-        if(!valid())return;
-        if(!visible()){directoryPending.delete(key);return}
+        if(!valid()){releaseDirectoryListing(token);return}
+        if(!visible()){cancelDirectory(key);return}
         try{if(acceptDirectoryPage(token,response))finish();else nextPage()}
         catch(e){finish(e.message||'Falha ao consultar a pasta.')}
       });
@@ -208,7 +210,7 @@
     const callback = callbacks.get(id);
     if (!callback) return;
     callbacks.delete(id);
-    try{callback(asJson(raw))}finally{android.acknowledgeOperation(id)}
+    try{callback(asJson(raw))}catch(e){console.error('Falha ao processar resposta nativa',id,e);toast('Não foi possível atualizar a interface.');}finally{try{android.acknowledgeOperation(id)}catch(e){console.warn('Falha ao confirmar operação',id,e)}}
   };
   let progressJob=null;
   const progressActions={musicTags:'Salvando MP3',moduleImageEdit:'Editando imagens',moduleAppBackup:'Salvando backup',transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',archiveExtractSelection:'Extraindo seleção',archiveEdit:'Atualizando ZIP',archiveVerify:'Verificando integridade',eraseBatch:'Apagando definitivamente',moduleConvert:'Convertendo',moduleExtract:'Descompactando',restore:'Restaurando',erase:'Apagando definitivamente',restoreBatch:'Restaurando',trashEraseBatch:'Apagando definitivamente'};
@@ -571,7 +573,7 @@
     const t=current();
     if(action==='trash:refresh'&&(t == null ? void 0 : t.path[0])==='Lixeira'){hideMenu();invalidateDirectories();render();return}
     if(action==='explorer:refresh'&&(t == null ? void 0 : t.kind)==='folder'&&isNativeFolder(t.path)){
-      hideMenu();const key=pathKey(t.path);directoryPending.delete(key);directoryErrors.delete(key);removeDirectory(key);render();return;
+      hideMenu();const key=pathKey(t.path);cancelDirectory(key);directoryErrors.delete(key);removeDirectory(key);render();return;
     }
     return explorerCommandBase(action);
   };
@@ -738,8 +740,8 @@
   const MEDIA_REFRESH_AGE=3*60*1000;
   const originalGalleryHTML=galleryHTML;
   const normalizeMedia=(rows)=>rows.map(row=>{
-    const full=row[0];
-    if(!Array.isArray(full) || full.length<2) return null;
+    const full=Array.isArray(row)?row[0]:null;
+    if(!Array.isArray(full) || full.length<2 || !full.every(s=>typeof s==='string'&&s.length>0)||!['image','video'].includes(row[1])) return null;
     return {name:full.slice(-1)[0],type:row[1],path:full.slice(0,-1),
       size:Number(row[2])||0,date:Number(row[3])||0,
       thumbUrl:row[4]||'',created:null,modified:Number(row[3])||0};
@@ -748,6 +750,18 @@
   let galleryScan=null,galleryError='',galleryTruncated=false;
   function releaseIndexSnapshot(id){try{android.releaseIndexSnapshot(id)}catch(_){}}
   function shouldPublishIndex(scan,now){return scan.rows.length>scan.publishedCount&&(scan.publishedCount===0||now-scan.lastPublish>=1200);}
+  // The native scanner publishes stable append-only offsets. Never silently skip rows or poll an invalid terminal result forever.
+  function validateIndexPage(scan,batch){
+    if(!batch||batch.ok!==true){if(batch&&batch.pending===true&&!scan.nativeDone)return null;throw Error(batch&&batch.message||'Página de índice indisponível.');}
+    const {items,next,available}=batch;
+    if(!Array.isArray(items)||!Number.isSafeInteger(next)||!Number.isSafeInteger(available)||next!==scan.offset+items.length||next>available||(next<available&&items.length===0))throw Error('Página de índice inválida.');
+    if(scan.nativeDone&&scan.result&&scan.result.ok===true&&available!==scan.result.count)throw Error('Contagem final do índice inconsistente.');
+    return items;
+  }
+  function validateIndexResult(result,offset){
+    if(result&&result.ok===true&&(!Number.isSafeInteger(result.count)||result.count<offset))return {ok:false,message:'Contagem final do índice inválida.'};
+    return result&&typeof result==='object'?result:{ok:false,message:'Resultado de indexação inválido.'};
+  }
   function publishGalleryRows(rows,status){
     indexedMedia=rows;galleryRevision++;galleryCache.clear();mediaStatus=status;
     if(current().kind==='gallery'&&!deferGestureRefresh(current()))render();
@@ -755,18 +769,20 @@
   function pollGalleryIndex(scan){
     if(galleryScan!==scan)return;
     try{
+      if(scan.result&&scan.result.ok!==true)throw Error(scan.result.message||'Indexação interrompida.');
       // Bounded read per tick; never serialize the complete index through a callback.
       for(let i=0;i<4;i++){
         const batch=asJson(android.galleryIndexPage(scan.id,scan.offset));
-        if(!batch.ok)break;
-        for(const item of normalizeMedia(batch.items||[])){
+        const items=validateIndexPage(scan,batch);if(items===null)break;
+        const normalized=normalizeMedia(items);if(normalized.length!==items.length)throw Error('Registro de mídia inválido.');
+        for(const item of normalized){
           const key=pathKey([...item.path,item.name]);
           if(!scan.keys.has(key)){scan.keys.add(key);scan.rows.push(item)}
         }
         scan.offset=Number(batch.next)||0;
         if(scan.offset>=Number(batch.available||0))break;
       }
-    }catch(e){scan.result={ok:false,message:'Falha na leitura da Galeria.'}}
+    }catch(e){scan.result={ok:false,message:e.message||'Falha na leitura da Galeria.'}}
     const now=Date.now();
     if(!scan.keepOld&&shouldPublishIndex(scan,now)&&(!scan.result||!scan.result.ok||scan.offset<Number(scan.result.count||0))){
       scan.publishedCount=scan.rows.length;scan.lastPublish=now;publishGalleryRows(scan.rows.slice(),'partial');
@@ -787,10 +803,10 @@
     if(galleryScan){return}
     if(!force&&mediaStatus==='ready'&&Date.now()-lastMediaScan<MEDIA_REFRESH_AGE)return;
     galleryDirty=false;indexRequestPending=true;galleryError='';galleryTruncated=false;
-    const scan={id:'gallery'+(++counter),offset:0,rows:[],keys:new Set(),result:null,timer:null,keepOld:indexedMedia.length>0,publishedCount:0,lastPublish:0,nativeDone:false};
+    const scan={id:sessionPrefix+'g'+(++counter),offset:0,rows:[],keys:new Set(),result:null,timer:null,keepOld:indexedMedia.length>0,publishedCount:0,lastPublish:0,nativeDone:false};
     galleryScan=scan;
     mediaStatus=scan.keepOld?'partial':'loading';
-    callbacks.set(scan.id,response=>{scan.nativeDone=true;if(galleryScan===scan){scan.result=response;pollGalleryIndex(scan)}else releaseIndexSnapshot(scan.id)});
+    callbacks.set(scan.id,response=>{scan.nativeDone=true;if(galleryScan===scan){scan.result=validateIndexResult(response,scan.offset);pollGalleryIndex(scan)}else releaseIndexSnapshot(scan.id)});
     try{
       android.submit(scan.id,'mediaIndexProgressive',JSON.stringify({scanId:scan.id}));
       scan.timer=setInterval(()=>pollGalleryIndex(scan),450);
@@ -2043,18 +2059,20 @@
   function pollModuleIndex(scan){
     if(moduleScan!==scan)return;
     try{
+      if(scan.result&&scan.result.ok!==true)throw Error(scan.result.message||'Indexação interrompida.');
       // Bound main-thread work per tick; stable IDs are offsets, not array sort order.
       for(let i=0;i<4;i++){
         const batch=asJson(android.moduleIndexPage(scan.id,scan.offset));
-        if(!batch.ok)break;
-        for(const row of batch.items||[]){
+        const items=validateIndexPage(scan,batch);if(items===null)break;
+        if(items.some(row=>!row||!Array.isArray(row.path)||row.path.length<2||!row.path.every(s=>typeof s==='string'&&s.length>0)||typeof row.kind!=='string'))throw Error('Registro do módulo inválido.');
+        for(const row of items){
           const id=scan.rows.length;
           scan.rows.push({...row,...(metadataCacheLocal.get(pathKey(row.path)+'|'+row.modified)||{}),id,name:row.name||row.path.slice(-1)[0],folder:row.path.slice(0,-1)});
         }
         scan.offset=Number(batch.next)||0;
         if(scan.offset>=Number(batch.available||0))break;
       }
-    }catch(e){scan.result={ok:false,message:'Falha na leitura do índice.'}}
+    }catch(e){scan.result={ok:false,message:e.message||'Falha na leitura do índice.'}}
     const now=Date.now();
     if(!scan.keepOld&&shouldPublishIndex(scan,now)){scan.publishedCount=scan.rows.length;scan.lastPublish=now;publishModuleRows(scan.rows.slice());moduleRenderIfVisible()}
     if(scan.result&&(!scan.result.ok||scan.offset>=Number(scan.result.count||0))){
@@ -2070,13 +2088,13 @@
     if(moduleState==='loading'){if(force)moduleDirty=true;return}
     if(!force&&!moduleDirty&&moduleState==='ready')return;
     moduleState='loading';moduleDirty=false;moduleError='';
-    const id='catalog'+(++counter),revision=++moduleRevision;
+    const id=sessionPrefix+'m'+(++counter),revision=++moduleRevision;
     const scan={id,offset:0,rows:[],result:null,timer:null,keepOld:moduleRows.length>0,publishedCount:0,lastPublish:0,nativeDone:false};
     moduleScan=scan;
     callbacks.set(id,r=>{
       scan.nativeDone=true;
       if(revision!==moduleRevision||moduleScan!==scan){releaseIndexSnapshot(id);return}
-      scan.result=r;pollModuleIndex(scan);
+      scan.result=validateIndexResult(r,scan.offset);pollModuleIndex(scan);
     });
     try{
       android.submit(id,'moduleIndex',JSON.stringify({scanId:id}));

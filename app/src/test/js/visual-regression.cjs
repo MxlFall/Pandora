@@ -333,3 +333,20 @@ assert.equal(shouldPublishIndex(publishScan,1300),true);
 publishScan.publishedCount=2;assert.equal(shouldPublishIndex(publishScan,3000),false);
 assert.match(adapter,/if\(scan.nativeDone\)releaseIndexSnapshot\(scan.id\)/);
 console.log('Pandora index publication throttling and release regression checks OK');
+
+
+// Native catalogue protocol must reject invalid offsets, malformed completion and terminal pending.
+const protocolStart=adapter.indexOf('  function validateIndexPage('),protocolEnd=adapter.indexOf('  function publishGalleryRows(',protocolStart);
+const indexProtocol=new Function(adapter.slice(protocolStart,protocolEnd)+';return {validateIndexPage,validateIndexResult}')();
+const protoScan={offset:2,nativeDone:false,result:null};
+assert.equal(indexProtocol.validateIndexPage(protoScan,{ok:false,pending:true}),null);
+assert.deepEqual(indexProtocol.validateIndexPage(protoScan,{ok:true,items:[1,2],next:4,available:5}),[1,2]);
+for(const page of [{ok:true,items:[1],next:4,available:5},{ok:true,items:[],next:2,available:5},{ok:true,items:[1],next:3,available:2},null,{ok:false}])assert.throws(()=>indexProtocol.validateIndexPage(protoScan,page));
+assert.equal(indexProtocol.validateIndexResult({ok:true,count:1},2).ok,false);
+assert.equal(indexProtocol.validateIndexResult({ok:true,count:'2'},2).ok,false);
+assert.equal(indexProtocol.validateIndexResult({ok:true,count:2},2).ok,true);
+protoScan.nativeDone=true;protoScan.result={ok:true,count:5};
+assert.throws(()=>indexProtocol.validateIndexPage(protoScan,{ok:false,pending:true}));
+assert.throws(()=>indexProtocol.validateIndexPage(protoScan,{ok:true,items:[1,2],next:4,available:4}));
+assert.deepEqual(indexProtocol.validateIndexPage(protoScan,{ok:true,items:[1,2,3],next:5,available:5}),[1,2,3]);
+console.log('Pandora native catalogue protocol regression checks OK');

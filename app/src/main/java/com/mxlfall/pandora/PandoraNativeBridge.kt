@@ -292,17 +292,22 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         else JSONObject().put("ok",false).put("pending",true).toString()
     }
     // Called by the WebView only after the last page or terminal scan failure.
+    @JavascriptInterface fun releaseDirectoryListing(scanId:String){
+        synchronized(directoryListings) { directoryListings.remove(scanId) }
+    }
     @JavascriptInterface fun releaseIndexSnapshot(scanId:String){
         gallerySnapshot?.takeIf{it.id==scanId}?.clear()
         moduleSnapshot?.takeIf{it.id==scanId}?.clear()
     }
     @Volatile private var responder: ((String, String) -> Unit)? = null
+    @Volatile private var closed=false
 
     internal fun setResponder(callback: (String, String) -> Unit) {
         responder = callback
     }
 
     internal fun close() {
+        closed=true
         responder = null
         // Process-owned file tasks are independent of this WebView.
         workers.shutdownNow()
@@ -315,6 +320,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         archiveThumbWorker.shutdownNow()
         mediaWorker.shutdownNow()
         catalogueWorker.shutdownNow()
+        gallerySnapshot=null
+        moduleSnapshot=null
         packageWorker.shutdownNow()
         analysisId="";analysisWorker.shutdownNow()
         mediaFiles.clear()
@@ -588,7 +595,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     @JavascriptInterface fun acknowledgeOperation(id:String){PandoraFileTasks.acknowledge(id)}
     @JavascriptInterface
     fun submit(id: String, command: String, requestJson: String) {
-        if (!id.matches(Regex("[a-zA-Z0-9_-]{1,40}"))) return
+        if (closed || !id.matches(Regex("[a-zA-Z0-9_-]{1,40}"))) return
         if(command=="storageAnalysis"){
             analysisId=id
             analysisWorker.execute{
@@ -657,9 +664,13 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveNested","archiveEncoding","archiveUnlock","archiveProperties","archiveSearch","archiveOpen")->archiveReader
             else->workers
         }
-        queue.execute{
-            val answer=try{action(command,requestJson)}catch(_:OutOfMemoryError){failureJson(IllegalStateException("Memória insuficiente para concluir esta operação."))}
-            activity.runOnUiThread{responder?.invoke(id,answer)}
+        try {
+            queue.execute{
+                val answer=try{action(command,requestJson)}catch(e:Exception){failureJson(e)}catch(_:OutOfMemoryError){failureJson(IllegalStateException("Memória insuficiente para concluir esta operação."))}
+                activity.runOnUiThread{responder?.invoke(id,answer)}
+            }
+        } catch(e:java.util.concurrent.RejectedExecutionException){
+            if(!closed)activity.runOnUiThread{responder?.invoke(id,failureJson(e))}
         }
     }
     private val trash by lazy { PandoraTrash(activity) }

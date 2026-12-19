@@ -204,12 +204,12 @@ const searchIcon=icon('search');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function makeTab(title,path,kind='folder'){
  hideMenu();clearSearch();
- const existing=tabs.find(t=>t.kind===kind&&t.path.join('/')===path.join('/')&&(kind!=='gallery'||t.title===title));
+ const existing=tabs.find(t=>t.kind===kind&&pathKey(t.path)===pathKey(path)&&(kind!=='gallery'||t.title===title));
  if(existing){activate(existing.id);return;}((()=>{var _current; return (_current = current()) == null ? void 0 : _current.selected.clear()})());selectionMode=false;rangeSelection=null;
  const tab={id:next++,origin:active,title,path:[...path],kind,selected:new Set(),sort:'Nome',ascending:true,list:false};tabs.push(tab);active=tab.id;render();
 }
-function activate(id){((()=>{var _current; return (_current = current()) == null ? void 0 : _current.selected.clear()})());active=id;selectionMode=false;rangeSelection=null;clearSearch();render()}
-function closeTab(id){if(tabs.length===1){tabs=[{id:next++,title:'Início',path:[],kind:'home',selected:new Set(),sort:'Nome',ascending:true,list:false}];active=tabs[0].id}
+function activate(id){if(!tabs.some(t=>t.id===id))return;((()=>{var _current; return (_current = current()) == null ? void 0 : _current.selected.clear()})());active=id;selectionMode=false;rangeSelection=null;clearSearch();render()}
+function closeTab(id){if(!tabs.some(t=>t.id===id))return;if(tabs.length===1){tabs=[{id:next++,title:'Início',path:[],kind:'home',selected:new Set(),sort:'Nome',ascending:true,list:false}];active=tabs[0].id}
  else{const i=tabs.findIndex(t=>t.id===id);tabs.splice(i,1);if(active===id)active=tabs[Math.min(i,tabs.length-1)].id}
  selectionMode=false;rangeSelection=null;clearSearch();render()}
 function closeToHome(t){
@@ -501,7 +501,7 @@ function galleryHTML(t,query=''){
  return prefix+cards.join('')+suffix
 }
 function galleryNavigate(path){
- const t=current();if(t.kind!=='gallery')return;
+ const t=current();if(!t||t.kind!=='gallery'||!Array.isArray(path)||!path.every(s=>typeof s==='string'&&s.length>0))return;
  const page=$('pages').querySelector('[data-page="'+t.id+'"]');
  const positions=t._galleryPositions||(t._galleryPositions=new Map());
  if(!searchQuery(t)){
