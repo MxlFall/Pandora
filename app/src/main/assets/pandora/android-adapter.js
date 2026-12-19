@@ -410,7 +410,7 @@
     if(cached){
       dirCache.delete(key);dirCache.set(key,cached);
       if(Date.now()-cached.timestamp<15000&&(!activeFolder||!cached.truncated))return cached.entries;
-      if(activeFolder){if(!selectionMode)requestDirectory(path);return cached.entries}
+      if(activeFolder){if(!selectionMode)requestDirectory(path);return cached.truncated?[]:cached.entries}
     }
     if(renderingExplorer&&activeFolder&&!searchQuery(tab)){
       requestDirectory(path);
@@ -447,7 +447,7 @@
     }
     if((t == null ? void 0 : t.kind)!=='folder'||!isNativeFolder(t.path))return baseBrowserHTML(t);
     const key=pathKey(t.path),all=itemList(t),cached=dirCache.get(key);
-    if(!cached){
+    if(!cached||cached.truncated){
       if(directoryErrors.has(key))return '<div class="explorer-status"><p>'+esc(directoryErrors.get(key))+'</p><button class="action secondary" data-explorer-retry>'+iconLabel('refresh','Tentar novamente')+'</button></div>';
       return '<p class="empty-message explorer-status">'+iconLabel('folder','Carregando pasta…')+'</p>';
     }
