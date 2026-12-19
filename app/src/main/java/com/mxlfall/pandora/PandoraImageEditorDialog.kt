@@ -200,7 +200,7 @@ internal class PandoraImageEditorDialog(
         panel.addView(width,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f));panel.addView(height,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
         AlertDialog.Builder(context).setTitle("Proporção personalizada").setView(panel).setNegativeButton("Cancelar",null).setPositiveButton("Aplicar"){_,_->
             val w=width.text.toString().toDoubleOrNull();val h=height.text.toString().toDoubleOrNull()
-            if(w!=null&&h!=null&&w>0&&h>0){ratioChoice=8;editor.applyCropRatio(w/h)}else Toast.makeText(context,"Informe dois números maiores que zero.",Toast.LENGTH_SHORT).show()
+            if(w!=null&&h!=null&&w.isFinite()&&h.isFinite()&&w>0&&h>0){ratioChoice=8;editor.applyCropRatio(w/h)}else Toast.makeText(context,"Informe dois números maiores que zero.",Toast.LENGTH_SHORT).show()
         }.show()
     }
 

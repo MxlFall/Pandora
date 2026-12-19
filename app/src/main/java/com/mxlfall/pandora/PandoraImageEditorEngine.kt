@@ -96,6 +96,11 @@ internal object PandoraImageEditorEngine {
         return value
     }
 
+    fun restoreCrop(crop:PandoraEditCrop?,rotation:Int,horizontal:Boolean,vertical:Boolean):PandoraEditCrop?{
+        val unflipped=flipCrop(crop,horizontal,vertical)?:return null
+        return rotateCrop(unflipped,-rotation/90)
+    }
+
     fun resolveResize(width:Int,height:Int,requestedWidth:Int?,requestedHeight:Int?,keepAspectRatio:Boolean):Pair<Int,Int>{
         require(width>0&&height>0){"Dimensões inválidas."}
         requestedWidth?.let{require(it in 1..4096){"Largura inválida."}}

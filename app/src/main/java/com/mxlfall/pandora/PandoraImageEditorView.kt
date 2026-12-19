@@ -59,7 +59,12 @@ internal class PandoraImageEditorView(context:Context):View(context){
         onSpecChanged?.invoke()
     }
     fun resetTransform(){
-        spec=currentSpec.copy(rotation=0,flipHorizontal=false,flipVertical=false,crop=null)
+        spec=currentSpec.copy(
+            rotation=0,
+            flipHorizontal=false,
+            flipVertical=false,
+            crop=PandoraImageEditorEngine.restoreCrop(currentSpec.crop,currentSpec.rotation,currentSpec.flipHorizontal,currentSpec.flipVertical)
+        )
         onSpecChanged?.invoke()
     }
     fun applyCropRatio(value:Double?){
@@ -165,6 +170,35 @@ internal class PandoraImageEditorView(context:Context):View(context){
     }
     override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){super.onSizeChanged(w,h,oldw,oldh);updateImageRect()}
 
+    private fun fixedRatioCrop(corner:Int,x:Float,y:Float):PandoraEditCrop?{
+        val ratio=cropRatio?:return null
+        if(ratio<=0||!ratio.isFinite())return null
+        val start=cropStart?:return null
+        val startRect=RectF(imageRect.left+start.left*imageRect.width(),imageRect.top+start.top*imageRect.height(),imageRect.left+start.right*imageRect.width(),imageRect.top+start.bottom*imageRect.height())
+        val anchorX=if(corner==3||corner==6)startRect.right else startRect.left
+        val anchorY=if(corner==3||corner==4)startRect.bottom else startRect.top
+        var width=max(abs(x-anchorX),abs(y-anchorY)*ratio)
+        if(width<=0f)return start
+        var height=width/ratio
+        val maxWidth=(if(corner==3||corner==6)anchorX-imageRect.left else imageRect.right-anchorX).coerceAtLeast(1f)
+        val maxHeight=(if(corner==3||corner==4)anchorY-imageRect.top else imageRect.bottom-anchorY).coerceAtLeast(1f)
+        val scale=min(1f,min(maxWidth/width,maxHeight/height))
+        width*=scale;height*=scale
+        var left=anchorX;var top=anchorY;var right=anchorX;var bottom=anchorY
+        when(corner){
+            3->{right=anchorX;bottom=anchorY;left=right-width;top=bottom-height}
+            4->{left=anchorX;bottom=anchorY;right=left+width;top=bottom-height}
+            5->{left=anchorX;top=anchorY;right=left+width;bottom=top+height}
+            else->{right=anchorX;top=anchorY;left=right-width;bottom=top+height}
+        }
+        return PandoraEditCrop(
+            ((left-imageRect.left)/imageRect.width()).coerceIn(0f,1f),
+            ((top-imageRect.top)/imageRect.height()).coerceIn(0f,1f),
+            ((right-imageRect.left)/imageRect.width()).coerceIn(0f,1f),
+            ((bottom-imageRect.top)/imageRect.height()).coerceIn(0f,1f)
+        )
+    }
+
     private fun touchCrop(event:MotionEvent):Boolean{
         updateImageRect()
         if(imageRect.isEmpty())return false
@@ -173,7 +207,7 @@ internal class PandoraImageEditorView(context:Context):View(context){
                 parent?.requestDisallowInterceptTouchEvent(true)
                 dragStartX=event.x;dragStartY=event.y;cropStart=currentCrop()
                 val rect=cropViewRect()
-                dragMode=if(cropRatio==null)nearCorner(rect,event.x,event.y)else 0
+                dragMode=nearCorner(rect,event.x,event.y)
                 if(dragMode==0&&rect.contains(event.x,event.y))dragMode=1
                 if(dragMode==0&&cropRatio==null)dragMode=2
                 return dragMode!=0
@@ -182,7 +216,9 @@ internal class PandoraImageEditorView(context:Context):View(context){
                 if(dragMode==0)return true
                 val start=cropStart?:return true
                 val dx=(event.x-dragStartX)/imageRect.width();val dy=(event.y-dragStartY)/imageRect.height()
-                val updated=when(dragMode){
+                val updated=if(dragMode in 3..6&&cropRatio!=null){
+                    fixedRatioCrop(dragMode,event.x,event.y)?:start
+                }else when(dragMode){
                     1->{
                         val width=start.right-start.left;val height=start.bottom-start.top
                         PandoraEditCrop((start.left+dx).coerceIn(0f,1f-width),(start.top+dy).coerceIn(0f,1f-height),(start.left+dx).coerceIn(0f,1f-width)+width,(start.top+dy).coerceIn(0f,1f-height)+height)

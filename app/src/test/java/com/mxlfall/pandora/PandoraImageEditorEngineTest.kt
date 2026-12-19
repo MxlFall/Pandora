@@ -32,6 +32,8 @@ class PandoraImageEditorEngineTest {
         assertCrop(PandoraEditCrop(.2f,.1f,.8f,.6f),PandoraImageEditorEngine.rotateCrop(crop,1))
         assertCrop(PandoraEditCrop(.4f,.2f,.9f,.8f),PandoraImageEditorEngine.flipCrop(crop,true,false))
         assertCrop(crop,PandoraImageEditorEngine.rotateCrop(PandoraImageEditorEngine.rotateCrop(crop,1),3))
+        val transformed=PandoraImageEditorEngine.flipCrop(PandoraImageEditorEngine.rotateCrop(crop,1),true,false)
+        assertCrop(crop,PandoraImageEditorEngine.restoreCrop(transformed,90,true,false))
     }
 
     @Test fun resizeCanUseWidthHeightOrFreeDimensions(){
