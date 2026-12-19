@@ -198,7 +198,7 @@ internal object PandoraImageEditorEngine {
         if(width!=info.size.width||height!=info.size.height)decoder.setTargetSize(width,height)
     }
 
-    private fun metadataTags():List<String>=listOf(
+    private fun metadataTags():List<String> = listOf(
         android.media.ExifInterface.TAG_DATETIME,
         android.media.ExifInterface.TAG_DATETIME_ORIGINAL,
         android.media.ExifInterface.TAG_DATETIME_DIGITIZED,
