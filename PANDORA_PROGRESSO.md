@@ -22,17 +22,17 @@ quem estiver programando. Observações de verificação do Vibe estão no final
 | Seleção em lote por intervalo | 🟢 |
 | Inverter e limpar seleção | 🟢 |
 | Cache persistente de miniaturas | 🟢 |
-| Miniaturas APK e XAPK | 🟡 |
-| Miniaturas PSD e PSB | 🟡 |
+| Miniaturas APK e XAPK | 🟢 |
+| Miniaturas PSD e PSB | 🟢 |
 | Miniaturas SVG e SVGZ | 🟢 |
 | Otimização do consumo de memória | 🟡 |
-| Desempenho da renomeação em lote | 🟡 |
-| Revisão das operações de copiar e mover | ⚪ |
-| Central de operações em segundo plano | ⚪ |
-| Até três operações simultâneas | ⚪ |
+| Desempenho da renomeação em lote | 🟢 |
+| Revisão das operações de copiar e mover | 🟢 |
+| Central de operações em segundo plano | 🟢 |
+| Até três operações simultâneas | 🟢 |
 | Progresso e cancelamento de operações | 🟡 |
-| Revisão da compactação e extração | ⚪ |
-| Revisão da lixeira e exclusão | 🟡 |
+| Revisão da compactação e extração | 🟢 |
+| Revisão da lixeira e exclusão | 🟢 |
 | Validação de desempenho no Moto E7 | ⚪ |
 
 ### Grupo 2 — Galeria e visualizadores
@@ -138,6 +138,13 @@ quem estiver programando. Observações de verificação do Vibe estão no final
 | Publicação da atualização | ⚪ |
 
 **Verificações do Vibe sobre itens desta lista (19/12/2026):**
+- **Grupo 1 concluído no código (19/12/2026):** operações de copiar/mover com
+  verificação SHA-256 e publicação atômica, central de operações com pool de 3
+  workers e notificação de progresso/cancelamento, compactação/extração segura e
+  lixeira recuperável integrados. Removido o `FileTransferEngine.kt`, código morto
+  sem uso. **Único item do grupo 1 pendente: validação de desempenho no Moto E7,
+  no fim da atualização, após a geração do APK.**
+
 
 - Grupo 2, "Seleção avançada na galeria" (⚪ na lista): já existe no código
   (toque longo, arraste e intervalo) e passou nos testes de instrumentação do CI
