@@ -204,14 +204,22 @@ async function library(){
 }
 async function tapGalleryNavigation(){
   for(const title of ['Galeria','Imagens']){
-    await evaluate("shortcut("+JSON.stringify(title)+");galleryGrouping='folders';current().galleryFlat=false;galleryNavigate([]);current().galleryFlat=false;render()");
+    await evaluate("shortcut("+JSON.stringify(title)+");galleryGrouping='folders';galleryNavigate([])");
+    if(await evaluate('Boolean(current().galleryFlat)'))await tap(global('#galleryMode'));
+    await waitFor(title+' album mode unavailable',()=>evaluate('!current().galleryFlat'),10);
     const folder=[...fixture,'folder-a'],albumKey=JSON.stringify(folder),mediaKey=JSON.stringify([...folder,'album-cover.png']);
     await waitFor(title+' album missing',()=>evaluate("Boolean("+item('data-gallery-album',albumKey)+")"),75);
     await tap(item('data-gallery-album',albumKey),true);
     await waitFor(title+' album tap did not navigate',()=>evaluate("!selectionMode&&pathKey(current().path)==="+JSON.stringify(albumKey)+"&&Boolean("+item('data-gallery-media',mediaKey)+")"),15);
     await tap(item('data-gallery-media',mediaKey),true);
     await waitFor(title+' image tap did not open native viewer',()=>/ResumedActivity[^\n]*PandoraMediaActivity/.test(adb('shell','dumpsys','activity','activities')),20);
-    adb('shell','input','keyevent','4');
+    // The media viewer may reveal its controls on the first Back press.
+    for(let press=0;press<3;press++){
+      const foreground=adb('shell','dumpsys','activity','activities');
+      if(/ResumedActivity[^\n]*PandoraWebActivity/.test(foreground))break;
+      if(/ResumedActivity[^\n]*PandoraMediaActivity/.test(foreground))adb('shell','input','keyevent','4');
+      await delay(600);
+    }
     await waitFor(title+' did not return to WebView',()=>/ResumedActivity[^\n]*PandoraWebActivity/.test(adb('shell','dumpsys','activity','activities')),20);
     await waitFor(title+' lost album on viewer return',()=>evaluate("!selectionMode&&pathKey(current().path)==="+JSON.stringify(albumKey)),15);
     await tap(global('#backBtn'));

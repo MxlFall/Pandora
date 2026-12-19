@@ -70,20 +70,26 @@
     for(const key of [...metadataCache.keys()])if(affected(key))metadataCache.delete(key);
     for(const key of [...folderCountCache.keys()])if(affected(key))folderCountCache.delete(key);
   }
+  function directoryEvictionKey(cache,activeKey,maxDirectories=16,maxEntries=25000){
+    if(cache.size<=1||(cache.size<=maxDirectories&&[...cache.values()].reduce((sum,x)=>sum+x.entries.length,0)<=maxEntries))return null;
+    for(const key of cache.keys())if(key!==activeKey)return key;
+    return null;
+  }
   function rememberDirectory(path,response,limit){
     const key=pathKey(path);removeDirectory(key);directoryErrors.delete(key);
     const entries=(response.items||[]).map(row=>{const name=String(row[0]);metadataCache.set(pathKey([...path,name]),{size:Number(row[2])||0,thumbUrl:typeof row[4]==='string'?row[4]:'',date:Number(row[3])||0,created:null,modified:Number(row[3])||0});return [name,row[1]]});
     const value={timestamp:Date.now(),entries,path:[...path],limit,count:Number(response.count)||entries.length,truncated:!!response.truncated};
     dirCache.set(key,value);
-    while(dirCache.size>1&&(dirCache.size>16||[...dirCache.values()].reduce((sum,x)=>sum+x.entries.length,0)>25000))removeDirectory(dirCache.keys().next().value);
+    const tab=current(),activeKey=tab&&tab.kind==='folder'?pathKey(tab.path):key;
+    for(let evict;(evict=directoryEvictionKey(dirCache,activeKey))!==null;)removeDirectory(evict);
     return value;
   }
   // Assemble one complete directory before sorting or exposing select-all.
   function acceptDirectoryPage(token,response){
     if(!response.ok)throw Error(response.message||'Não foi possível abrir a pasta.');
-    const count=Number(response.count),next=Number(response.next),rows=response.items;
+    const count=response.count,next=response.next,rows=response.items;
     if(!Number.isSafeInteger(count)||!Number.isSafeInteger(next)||!Array.isArray(rows)||
-      count<0||next!==token.offset+rows.length||next>count||
+      count<0||rows.length>512||next!==token.offset+rows.length||next>count||
       (token.count!==null&&token.count!==count)||(next<count&&rows.length===0)||
       rows.some(r=>!Array.isArray(r)||typeof r[0]!=='string'||typeof r[1]!=='string'))
       throw Error('Resposta de listagem inválida.');
@@ -207,12 +213,15 @@
   const isNativeFolder = (path) =>
     Array.isArray(path) && path.length > 0 && rootNames.has(path[0]);
 
-  window.PandoraNativeResult = (id, raw) => {
-    const callback = callbacks.get(id);
-    if (!callback) return;
+  function deliverNativeResult(id,response){
+    const callback=callbacks.get(id);if(!callback)return false;
     callbacks.delete(id);
-    try{callback(asJson(raw))}catch(e){console.error('Falha ao processar resposta nativa',id,e);toast('Não foi possível atualizar a interface.');}finally{try{android.acknowledgeOperation(id)}catch(e){console.warn('Falha ao confirmar operação',id,e)}}
-  };
+    try{callback(response&&typeof response==='object'&&!Array.isArray(response)?response:{ok:false,message:'Resposta do Android inválida.'})}
+    catch(e){console.error('Falha ao processar resposta nativa',id,e);toast('Não foi possível atualizar a interface.');}
+    finally{try{android.acknowledgeOperation(id)}catch(e){console.warn('Falha ao confirmar operação',id,e)}}
+    return true;
+  }
+  window.PandoraNativeResult=(id,raw)=>deliverNativeResult(id,asJson(raw));
   let progressJob=null;
   const progressActions={musicTags:'Salvando MP3',moduleImageEdit:'Editando imagens',moduleAppBackup:'Salvando backup',transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',archiveExtractSelection:'Extraindo seleção',archiveEdit:'Atualizando ZIP',archiveVerify:'Verificando integridade',eraseBatch:'Apagando definitivamente',moduleConvert:'Convertendo',moduleExtract:'Descompactando',restore:'Restaurando',erase:'Apagando definitivamente',restoreBatch:'Restaurando',trashEraseBatch:'Apagando definitivamente'};
   const operationOverlay=document.createElement('div');
@@ -307,8 +316,8 @@
     if(!heavy&&!archiveRead)quickWorking=true;
     const id = sessionPrefix + (++counter);
     callbacks.set(id, response => {
-      endOperation(id);
       if(!heavy&&!archiveRead)quickWorking=false;
+      endOperation(id);
       if(mutationCommands.has(command)){
         if((command==='create'||command==='rename')&&Array.isArray(payload.folder))invalidateLocalDirectory(payload.folder);
         else if(command==='transfer'&&Array.isArray(payload.folder)&&Array.isArray(payload.destination)){
@@ -327,8 +336,10 @@
         for(const kind of Object.keys(moduleLabels))moduleRules[kind]=hiddenRulePaths(kind).map(remap);
         persistModuleRules();
       }
-      if (onDone) onDone(response);
-      else { toast(response.message || (response.ok?'Operação concluída.':'Não foi possível concluir a operação.')); render(); }
+      try{
+        if (onDone) onDone(response);
+        else { toast(response.message || (response.ok?'Operação concluída.':'Não foi possível concluir a operação.')); render(); }
+      }finally{
       if(mutationCommands.has(command)&&!response.safRequired){
         // A successfully created empty folder has no indexed files. Preserve
         // both media catalogues; other mutations still reconcile with storage.
@@ -340,6 +351,7 @@
       }
       if(Array.isArray(response.safRequired))android.requestSaf(JSON.stringify(response.safRequired));
       else operationError(command,response);
+      }
     });
     try {
       android.submit(id, command, JSON.stringify(payload));
@@ -361,11 +373,7 @@
         if(!progressJobs.has(job.id))beginOperation(job.id,job.command,job.request||{},true);
       }
       for(const done of snapshot.completed||[]){
-        const callback=callbacks.get(done.id);
-        if(callback){
-          callbacks.delete(done.id);
-          try{callback(done.response)}finally{android.acknowledgeOperation(done.id)}
-        }else{
+        if(!deliverNativeResult(done.id,done.response)){
           endOperation(done.id);
           android.acknowledgeOperation(done.id);
           invalidateDirectories();galleryCache.clear();galleryDirty=true;moduleDirty=true;
@@ -2112,7 +2120,7 @@
       (kind==='video'?(!r.duration||!r.width||!r.height):!r.duration||!r.artist||!r.album||!r.genre)&&!metadataAttempts.has(pathKey(r.path)+'|'+r.modified)).slice(0,60);
     if(!rows.length){toast('Nenhum metadado pendente nesta sessão.');return}
     metadataBusy=true;
-    const id='tags'+(++counter);const expected=new Map(rows.map(r=>[pathKey(r.path),r.modified]));
+    const id=sessionPrefix+'t'+(++counter);const expected=new Map(rows.map(r=>[pathKey(r.path),r.modified]));
     callbacks.set(id,r=>{
       metadataBusy=false;let done=0;
       if(r.ok)for(const entry of r.items||[]){
@@ -2135,7 +2143,7 @@
   }
   function requestApps(force=false){
     if(appState==='loading'||(!force&&appState==='ready'))return;
-    appState='loading';appError='';const id='apps'+(++counter);
+    appState='loading';appError='';const id=sessionPrefix+'a'+(++counter);
     callbacks.set(id,r=>{appState=r.ok?'ready':'failed';appRows=r.apps||[];appError=r.ok?'':r.message||'Aplicativos indisponíveis.';if(((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='module')render()});
     try{android.submit(id,'moduleApps','{}')}catch(e){callbacks.delete(id);appState='failed';appError='Falha ao consultar aplicativos.'}
   }

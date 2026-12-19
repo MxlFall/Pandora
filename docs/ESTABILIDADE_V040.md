@@ -5,7 +5,9 @@
 - A interface Android não deve escrever em estruturas de demonstração.
 - A identidade de uma pasta é o caminho relativo em segmentos JSON, não uma string de exibição.
 - Uma aba inexistente não pode ser ativada ou fechada por um evento atrasado.
-- Uma consulta de diretório abandonada libera seu snapshot; a resposta tardia não restaura cache invalidado.
+- Uma consulta de diretório abandonada libera seu snapshot; a resposta tardia não restaura cache invalidado. O orçamento de cache é flexível para a pasta ativa, que não pode ser expulsa por consultas auxiliares.
+- Os identificadores nativos pertencem à sessão da WebView. Respostas recuperadas de tarefas usam o mesmo despacho que respostas ao vivo.
+- Mudanças de permissão reconstroem a interface, inclusive quando o acesso é revogado; o despacho rejeita filas encerradas sem tentar escrever na WebView destruída.
 - Os índices da Galeria e dos módulos são paginados, com offsets contíguos, contagem final validada e identificação por sessão.
 - Uma página inválida, ou um índice finalizado sem página acessível, encerra a leitura com erro, em vez de manter polling infinito.
 - Os snapshots compartilham uma implementação, com páginas limitadas, cópia independente e liberação terminal. Uma referência antiga de worker não pode repopular um snapshot liberado.

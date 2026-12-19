@@ -350,3 +350,17 @@ assert.throws(()=>indexProtocol.validateIndexPage(protoScan,{ok:false,pending:tr
 assert.throws(()=>indexProtocol.validateIndexPage(protoScan,{ok:true,items:[1,2],next:4,available:4}));
 assert.deepEqual(indexProtocol.validateIndexPage(protoScan,{ok:true,items:[1,2,3],next:5,available:5}),[1,2,3]);
 console.log('Pandora native catalogue protocol regression checks OK');
+
+
+// Preserve the active directory even when it alone exceeds the soft cache budget.
+const evictionStart=adapter.indexOf('  function directoryEvictionKey('),evictionEnd=adapter.indexOf('  function rememberDirectory(',evictionStart);
+const chooseEviction=new Function(adapter.slice(evictionStart,evictionEnd)+';return directoryEvictionKey')();
+const oversizedDir=new Map([['active',{entries:Array(30001)}],['aux',{entries:['a']}]]);
+assert.equal(chooseEviction(oversizedDir,'active'),'aux');
+oversizedDir.delete('aux');assert.equal(chooseEviction(oversizedDir,'active'),null);
+const smallDirs=new Map([['old',{entries:[1]}],['active',{entries:[2]}],['new',{entries:[3]}]]);
+assert.equal(chooseEviction(smallDirs,'active',2,25000),'old');
+assert.equal(chooseEviction(smallDirs,'active',3,25000),null);
+assert.throws(()=>acceptDirectoryPage({offset:0,count:null,rows:[]},{ok:true,count:'0',next:0,items:[]}));
+assert.throws(()=>acceptDirectoryPage({offset:0,count:null,rows:[]},{ok:true,count:513,next:513,items:Array.from({length:513},(_,i)=>['f'+i,'file'])}));
+console.log('Pandora active directory cache and strict page contract regression checks OK');

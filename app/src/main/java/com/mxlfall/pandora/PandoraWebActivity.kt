@@ -61,9 +61,14 @@ class PandoraWebActivity : ComponentActivity() {
 
     private fun updateStoragePermission() {
         val granted = hasStorageAccess()
-        if (granted != storageGranted) bridge.invalidateStorageRoots()
-        if (granted && !storageGranted && ::webView.isInitialized) webView.reload()
-        storageGranted = granted
+        val accessChanged=granted!=storageGranted
+        storageGranted=granted
+        if(accessChanged){
+            bridge.invalidateStorageRoots()
+            // The old page may still contain cached files from revoked storage.
+            // Reinitialise the adapter on either permission transition.
+            if(::webView.isInitialized&&!isFinishing&&!isDestroyed)webView.reload()
+        }
         if (!granted && !permissionDialogOpen && externalArchiveFile==null) {
             permissionDialogOpen = true
             AlertDialog.Builder(this)
@@ -307,7 +312,7 @@ class PandoraWebActivity : ComponentActivity() {
             loadUrl(PandoraNativeBridge.ORIGIN + "/pandora/index.html")
         }
         bridge.setResponder { id, response ->
-            if (::webView.isInitialized) {
+            if (::webView.isInitialized&&!isFinishing&&!isDestroyed) {
                 webView.evaluateJavascript(
                     "window.PandoraNativeResult && window.PandoraNativeResult(" +
                         JSONObject.quote(id) + "," + JSONObject.quote(response) + ")", null

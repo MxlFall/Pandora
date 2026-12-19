@@ -588,6 +588,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     @JavascriptInterface
     fun submit(id: String, command: String, requestJson: String) {
         if (closed || !id.matches(Regex("[a-zA-Z0-9_-]{1,40}"))) return
+        try{dispatchNativeRequest(id,command,requestJson)}catch(e:java.util.concurrent.RejectedExecutionException){
+            if(!closed)activity.runOnUiThread{responder?.invoke(id,failureJson(e))}
+        }
+    }
+    private fun dispatchNativeRequest(id:String,command:String,requestJson:String){
         if(command=="storageAnalysis"){
             analysisId=id
             analysisWorker.execute{
@@ -656,13 +661,9 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveNested","archiveEncoding","archiveUnlock","archiveProperties","archiveSearch","archiveOpen")->archiveReader
             else->workers
         }
-        try {
-            queue.execute{
-                val answer=try{action(command,requestJson)}catch(e:Exception){failureJson(e)}catch(_:OutOfMemoryError){failureJson(IllegalStateException("Memória insuficiente para concluir esta operação."))}
-                activity.runOnUiThread{responder?.invoke(id,answer)}
-            }
-        } catch(e:java.util.concurrent.RejectedExecutionException){
-            if(!closed)activity.runOnUiThread{responder?.invoke(id,failureJson(e))}
+        queue.execute{
+            val answer=try{action(command,requestJson)}catch(e:Exception){failureJson(e)}catch(_:OutOfMemoryError){failureJson(IllegalStateException("Memória insuficiente para concluir esta operação."))}
+            activity.runOnUiThread{responder?.invoke(id,answer)}
         }
     }
     private val trash by lazy { PandoraTrash(activity) }
