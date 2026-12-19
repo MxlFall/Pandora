@@ -376,11 +376,12 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         }else null,relative)
     }
     private fun readFile(parts:JSONArray):File=if(parts.optString(0)=="Lixeira")trashFile(parts)else resolve(parts)
-    internal fun conversionFolder():File{
+    /** Destino das exportações do visualizador (imagens, camadas e quadros GIF). */
+    internal fun exportFolder():File{
         val root=rootFiles["Armazenamento interno"]?:error("Armazenamento interno indisponível.")
-        val folder=File(root,"Documents/Pandora/Cópia de Conversão")
+        val folder=File(root,"Documents/Pandora/Exportações")
         require(PandoraPathPolicy.isChild(root.canonicalPath,folder.canonicalPath)){"Destino inválido."}
-        require(folder.isDirectory||folder.mkdirs()){"Não foi possível criar a pasta de conversão."}
+        require(folder.isDirectory||folder.mkdirs()){"Não foi possível criar a pasta de exportações."}
         return folder
     }
     private data class NestedZip(val file:File,val depth:Int)
