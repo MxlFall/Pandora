@@ -980,6 +980,32 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         info.sourceDir=file.absolutePath;info.publicSourceDir=file.absolutePath
         return drawablePng(info.loadIcon(pm))
     }
+    // Resolve only an exact indexed file; never guess a public thumbnail filename.
+    private fun systemThumbnail(file: File): android.graphics.Bitmap? {
+        if (android.os.Build.VERSION.SDK_INT < 29) return null
+        val ext = file.extension.lowercase()
+        val video = ext in videoExtensions
+        if (!video && ext !in imageExtensions) return null
+        return runCatching {
+            val resolver = activity.contentResolver
+            val collection = if (video)
+                android.provider.MediaStore.Video.Media.getContentUri("external")
+            else android.provider.MediaStore.Images.Media.getContentUri("external")
+            val columns = arrayOf("_id", "_size", "date_modified", "volume_name")
+            val uri = resolver.query(collection, columns, "_data = ?", arrayOf(file.absolutePath), null)?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                if (cursor.getLong(1) != file.length() || cursor.getLong(2) != file.lastModified()/1000L) return@use null
+                val id = cursor.getLong(0)
+                val volume = cursor.getString(3) ?: return@use null
+                if (cursor.moveToNext()) return@use null
+                val base = if (video) android.provider.MediaStore.Video.Media.getContentUri(volume)
+                    else android.provider.MediaStore.Images.Media.getContentUri(volume)
+                android.content.ContentUris.withAppendedId(base,id)
+            } ?: return null
+            resolver.loadThumbnail(uri, Size(192,192), null)
+        }.getOrNull()
+    }
+
     internal fun thumbnailResponse(key: String): WebResourceResponse? = synchronized(thumbnailLocks[(key.hashCode() and Int.MAX_VALUE)%thumbnailLocks.size]) {
         thumbnailResponseLocked(key)
     }
@@ -1024,6 +1050,18 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 if(bytes.isEmpty())return failed()
                 saveThumb(key,bytes)
                 return WebResourceResponse(mime,null,ByteArrayInputStream(bytes))
+            }
+            // Keep provider thumbnails in RAM only, avoiding a second persistent copy.
+            val shared = systemThumbnail(file)
+            if (shared != null) {
+                val bytes = try { ByteArrayOutputStream().use { output ->
+                    shared.compress(if(png) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG,81,output)
+                    output.toByteArray()
+                } } finally { shared.recycle() }
+                if (bytes.isNotEmpty()) {
+                    synchronized(thumbnails) { thumbnails.put(key,bytes) }
+                    return WebResourceResponse(mime,null,ByteArrayInputStream(bytes))
+                }
             }
             val bitmap = when (file.extension.lowercase()) {
                 "pdf","cbz","cbr","cb7","cbt","epub","docx" -> PandoraBookCover.render(file)?:return failed()
