@@ -316,6 +316,14 @@ function saveGalleryExcludedFolders(){
  try{localStorage.setItem('pandora.gallery.excludedFolders',JSON.stringify(galleryExcludedFolders))}catch(e){}
  galleryExcludedRevision++;
 }
+let galleryIncludedFolders=[];
+try{
+ const savedIncluded=JSON.parse(localStorage.getItem('pandora.gallery.includedFolders')||'null');
+ if(Array.isArray(savedIncluded))galleryIncludedFolders=savedIncluded.filter(x=>Array.isArray(x)&&x.length&&x.every(part=>typeof part==='string')).slice(0,200);
+}catch(e){}
+function saveGalleryIncludedFolders(){
+ try{localStorage.setItem('pandora.gallery.includedFolders',JSON.stringify(galleryIncludedFolders))}catch(e){}
+}
 function galleryFolderExcluded(path){
  for(const excluded of galleryExcludedFolders){
   if(excluded.length<=path.length&&excluded.every((part,index)=>path[index]===part))return true;
@@ -445,16 +453,17 @@ function galleryMedia(t){
    const f={name,type,path:[...path],...meta(name,type,path)};direct.push(f);media.push(f)
   }
   const album={name:base,type:'folder',path:[...path],count:direct.length,cover:direct[0],...meta(base,'folder',path.slice(0,-1)),size:direct.reduce((n,x)=>n+x.size,0)};
-  if(direct.length||galleryEmptyAlbums.has(pathKey(path)))albums.push(album);
+  if(direct.length||galleryEmptyAlbums.has(pathKey(path))||galleryIncludedFolders.length)albums.push(album);
   let total={count:album.count,size:album.size,cover:album.cover||null};
   for(const n of children){const child=walk([...path,n],next);total.count+=child.count;total.size+=child.size;if(!total.cover)total.cover=child.cover}
   if(total.count||galleryEmptyAlbums.has(pathKey(path)))hierarchy.push({...album,...total});
   return total
  }
- for(const root of galleryRoots(t))walk(root,new Set());
+ for(const root of (galleryIncludedFolders.length?galleryIncludedFolders.map(x=>[...x]):galleryRoots(t)))walk(root,new Set());
  return {media,albums,hierarchy}
 }
 function galleryVisibleAlbums(t,data){
+ if(galleryIncludedFolders.length&&!t.path.length)return data.albums;
  if(galleryGrouping==='folders')return t.path.length?[]:data.albums;
  if(!t.path.length){
   // Pastas imediatamente abaixo dos armazenamentos, mais mídias soltas na raiz.
@@ -569,9 +578,11 @@ function galleryFilterDialog(){
 
 function galleryFoldersDialog(){
  const t=current();if(t.kind!=='gallery')return;
+ const includedRows=galleryIncludedFolders.map(inc=>'<div class="extension-choice"><span>'+esc(inc.join(' / '))+'</span><button class="action secondary" data-gallery-uninclude-folder="'+esc(pathKey(inc))+'">Remover</button></div>').join('');
  const rows=galleryExcludedFolders.map(ex=>'<div class="extension-choice"><span>'+esc(ex.join(' / '))+'</span><button class="action secondary" data-gallery-include-folder="'+esc(pathKey(ex))+'">Remover</button></div>').join('');
  const currentRow=t.path.length?'<div class="extension-choice"><span>Excluir “'+esc(t.path[t.path.length-1])+'” e subpastas da galeria</span><button class="action" data-gallery-exclude-current>Excluir pasta</button></div>':'<p class="note">Navegue até uma pasta para excluí-la da galeria.</p>';
- modal('Pastas da galeria','<div class="extension-form"><div class="visual-heading">Pastas excluídas</div>'+(rows||'<p class="note">Nenhuma pasta excluída.</p>')+currentRow+'<div class="dialog-actions"><button class="action secondary" data-modal-action="close">Fechar</button></div></div>');
+ const includeCurrent=t.path.length?'<div class="extension-choice"><span>Mostrar “'+esc(t.path[t.path.length-1])+'” e subpastas somente nesta visão</span><button class="action" data-gallery-include-current>Incluir pasta</button></div>':'<p class="note">Navegue até uma pasta para incluí-la na galeria.</p>';
+ modal('Pastas da galeria','<div class="extension-form"><div class="visual-heading">Pastas incluídas</div><p class="note">Com pastas incluídas, a galeria exibe somente elas e suas subpastas.</p>'+(includedRows||'<p class="note">Nenhuma pasta incluída — todo o armazenamento aparece.</p>')+includeCurrent+'<div class="visual-heading">Pastas excluídas</div>'+(rows||'<p class="note">Nenhuma pasta excluída.</p>')+currentRow+'<div class="dialog-actions"><button class="action secondary" data-modal-action="close">Fechar</button></div></div>');
 }
 
 /* Apresentação de um álbum — fila independente dos filtros da grade. */
@@ -1931,6 +1942,21 @@ $('modalClose').addEventListener('click',closeModal);$('modal').addEventListener
  if(e.target.closest('[data-start-gallery-slide]')){startGallerySlide();return}
  if(e.target.closest('[data-gallery-filter-confirm]')){const t=current();if(t.kind==='gallery'){t.galleryFilter=[...$('modalBody').querySelectorAll('[data-gallery-group]')].flatMap(g=>{const boxes=[...g.querySelectorAll('input[name="galleryFilter"]')],checked=boxes.filter(b=>b.checked);return checked.length===boxes.length?[g.dataset.galleryGroup]:checked.map(b=>b.value)});t.galleryPageLimit=48;t._scrollTop=0;t._resetScroll=true;closeModal();render()}return}
 
+ if(e.target.closest('[data-gallery-include-current]')){
+  const t=current();
+  if(t.kind==='gallery'&&t.path.length){
+   const path=[...t.path];
+   if(!galleryIncludedFolders.some(inc=>inc.length===path.length&&inc.every((part,index)=>part===path[index])))galleryIncludedFolders.push(path);
+   saveGalleryIncludedFolders();closeModal();render();
+  }
+  return;
+ }
+ if(e.target.closest('[data-gallery-uninclude-folder]')){
+  const key=e.target.closest('[data-gallery-uninclude-folder]').dataset.galleryUnincludeFolder;
+  galleryIncludedFolders=galleryIncludedFolders.filter(inc=>pathKey(inc)!==key);
+  saveGalleryIncludedFolders();galleryFoldersDialog();render();
+  return;
+ }
  if(e.target.closest('[data-gallery-exclude-current]')){
   const t=current();
   if(t.kind==='gallery'&&t.path.length){

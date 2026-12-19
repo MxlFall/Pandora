@@ -57,7 +57,7 @@ quem estiver programando. Observações de verificação do Vibe estão no final
 | Gestos de brilho e volume | 🟡 |
 | Miniplayer de vídeo | 🟡 |
 | Padronização dos menus | 🟡 |
-| Fidelidade funcional à Galeria de referência | ⚪ |
+| Fidelidade funcional à Galeria de referência | 🟡 |
 
 ### Grupo 3 — Biblioteca e leitores
 | Trabalho | Estado |
@@ -508,3 +508,15 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
   de alternar tudo (`selecttoggle`). Sintaxe JS validada local com `node --check`;
   compilação Kotlin e testes pelo CI automático a cada push. Validação em aparelho
   pendente. Sem mudança de versão, assinatura ou APK.
+
+- Conjunto Galeria — pastas incluídas e testes das ações de seleção (19/12/2026):
+  a galeria ganhou o filtro de **pastas incluídas** (referência: Simple Gallery),
+  além das pastas excluídas. Com ao menos uma pasta incluída, a galeria exibe
+  somente elas e subpastas; a pasta incluída aparece na raiz mesmo sem mídias
+  diretas; pastas excluídas têm precedência. Preferência persistida em
+  `pandora.gallery.includedFolders` (máx. 200), diálogo "Pastas da galeria"
+  com seção própria para incluir/remover. Testes locais em Node, extraindo
+  as funções reais do `app.js`: 11 verificações do filtro de pastas incluídas e
+  9 das ações `selectall`/`selectinvert`/`selectclear` aprovados; `node --check`
+  sem erros. CI automático valida compilação e regressões a cada push; validação
+  visual no Android pendente. Sem mudança de versão, assinatura ou APK.
