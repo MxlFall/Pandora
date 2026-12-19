@@ -1,6 +1,6 @@
 # Pandora · reconstrução 0.39
 
-## Planejamento da atualização (lista principal — rekonstruída pelo ChatGPT, adotada em 19/12/2026)
+## Planejamento da atualização (lista principal — reconstruída pelo ChatGPT, adotada em 19/12/2026)
 
 Versão alvo da atualização: **0.40 (build 86)**, partindo da 0.39 (build 85).
 Legenda: 🟢 implementado no código · 🟡 iniciado/parcial ou aguardando validação · ⚪ pendente.
