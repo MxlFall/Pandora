@@ -22,7 +22,7 @@ class ExplorerSelectionTest {
 
     @Test fun rangeWithUnknownAnchorSelectsOnlyTarget() {
         assertEquals(setOf("c"), ExplorerSelection.range(paths, "xx", "c"))
-        assertEquals(setOf("c"), ExplorerSelection.range(paths, "b", "xx"))
+        assertEquals(setOf("xx"), ExplorerSelection.range(paths, "b", "xx"))
     }
 
     @Test fun invertKeepsOnlyVisibleUnselectedItems() {
