@@ -41,9 +41,9 @@ internal class PandoraImageEditorView(context:Context):View(context){
 
     private fun dp(value:Int)=(value*resources.displayMetrics.density+.5f).toInt()
 
-    fun setTool(value:Tool){tool=value}
-    fun setDrawColor(value:Int){drawColor=value}
-    fun setDrawWidth(value:Float){drawWidth=value.coerceIn(.001f,.2f)}
+    fun changeTool(value:Tool){tool=value}
+    fun changeDrawColor(value:Int){drawColor=value}
+    fun changeDrawWidth(value:Float){drawWidth=value.coerceIn(.001f,.2f)}
     fun updateCrop(value:PandoraEditCrop?){
         currentSpec=currentSpec.copy(crop=value)
         invalidate()
@@ -62,7 +62,7 @@ internal class PandoraImageEditorView(context:Context):View(context){
         spec=currentSpec.copy(rotation=0,flipHorizontal=false,flipVertical=false,crop=null)
         onSpecChanged?.invoke()
     }
-    fun setCropRatio(value:Double?){
+    fun applyCropRatio(value:Double?){
         cropRatio=value
         val source=original?:return
         if(value==null){

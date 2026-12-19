@@ -152,7 +152,7 @@ internal class PandoraImageEditorDialog(
 
     private fun selectTool(value:EditorTool){
         tool=value
-        editor.setTool(when(value){EditorTool.CROP->PandoraImageEditorView.Tool.CROP;EditorTool.DRAW->PandoraImageEditorView.Tool.DRAW;else->PandoraImageEditorView.Tool.NONE})
+        editor.changeTool(when(value){EditorTool.CROP->PandoraImageEditorView.Tool.CROP;EditorTool.DRAW->PandoraImageEditorView.Tool.DRAW;else->PandoraImageEditorView.Tool.NONE})
         options.removeAllViews()
         when(value){
             EditorTool.TRANSFORM->showTransformOptions()
@@ -177,14 +177,14 @@ internal class PandoraImageEditorDialog(
         options.addView(spinner(ratios,ratioChoice){index->
             ratioChoice=index
             when(index){
-                0->editor.setCropRatio(null)
-                1->editor.setCropRatio(1.0)
-                2->editor.setCropRatio(4.0/3)
-                3->editor.setCropRatio(16.0/9)
-                4->editor.setCropRatio(2.0/3)
-                5->editor.setCropRatio(3.0/2)
-                6->editor.setCropRatio(9.0/16)
-                7->editor.setCropRatio(16.0/10)
+                0->editor.applyCropRatio(null)
+                1->editor.applyCropRatio(1.0)
+                2->editor.applyCropRatio(4.0/3)
+                3->editor.applyCropRatio(16.0/9)
+                4->editor.applyCropRatio(2.0/3)
+                5->editor.applyCropRatio(3.0/2)
+                6->editor.applyCropRatio(9.0/16)
+                7->editor.applyCropRatio(16.0/10)
                 else->showCustomRatio()
             }
         })
@@ -199,7 +199,7 @@ internal class PandoraImageEditorDialog(
         panel.addView(width,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f));panel.addView(height,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
         AlertDialog.Builder(context).setTitle("Proportion personalizada").setView(panel).setNegativeButton("Cancelar",null).setPositiveButton("Aplicar"){_,_->
             val w=width.text.toString().toDoubleOrNull();val h=height.text.toString().toDoubleOrNull()
-            if(w!=null&&h!=null&&w>0&&h>0){ratioChoice=8;editor.setCropRatio(w/h)}else Toast.makeText(context,"Informe dois números maiores que zero.",Toast.LENGTH_SHORT).show()
+            if(w!=null&&h!=null&&w>0&&h>0){ratioChoice=8;editor.applyCropRatio(w/h)}else Toast.makeText(context,"Informe dois números maiores que zero.",Toast.LENGTH_SHORT).show()
         }.show()
     }
 
@@ -222,11 +222,11 @@ internal class PandoraImageEditorDialog(
             val colors=listOf(Color.BLACK,Color.WHITE,0xffff5555.toInt(),0xff55ff55.toInt(),0xff5555ff.toInt(),0xffffcc00.toInt(),0xffff00ff.toInt(),0xff00ffff.toInt())
             val names=listOf("Preto","Branco","Vermelho","Verde","Azul","Amarelo","Magenta","Ciano")
             AlertDialog.Builder(context).setTitle("Cor do desenho").setSingleChoiceItems(names.toTypedArray(),0){picker,which->
-                editor.setDrawColor(colors[which]);picker.dismiss()
+                editor.changeDrawColor(colors[which]);picker.dismiss()
             }.show()
         })
         val brush=LinearLayout(context).apply{orientation=LinearLayout.VERTICAL}
-        slider(brush,"Espessura",1,100,(editor.drawWidth*1000).roundToInt().coerceIn(1,100)){editor.setDrawWidth(it/1000f)}
+        slider(brush,"Espessura",1,100,(editor.drawWidth*1000).roundToInt().coerceIn(1,100)){editor.changeDrawWidth(it/1000f)}
         options.addView(brush)
         addButtonRow(button("Desfazer"){
             if(editor.spec.strokes.isNotEmpty())editor.spec=editor.spec.copy(strokes=editor.spec.strokes.dropLast(1))
