@@ -1,0 +1,23 @@
+# Pandora v0.40 — critérios de estabilidade
+
+## Contratos revisados
+
+- A interface Android não deve escrever em estruturas de demonstração.
+- A identidade de uma pasta é o caminho relativo em segmentos JSON, não uma string de exibição.
+- Uma aba inexistente não pode ser ativada ou fechada por um evento atrasado.
+- Uma consulta de diretório abandonada libera seu snapshot; a resposta tardia não restaura cache invalidado.
+- Os índices da Galeria e dos módulos são paginados, com offsets contíguos, contagem final validada e identificação por sessão.
+- Uma página inválida, ou um índice finalizado sem página acessível, encerra a leitura com erro, em vez de manter polling infinito.
+- Os snapshots compartilham uma implementação, com páginas limitadas, cópia independente e liberação terminal. Uma referência antiga de worker não pode repopular um snapshot liberado.
+- Operações de arquivos em primeiro plano/segundo plano preservam seu ciclo de vida próprio: o encerramento da WebView não deve apagar operações ativas.
+
+## Validação obrigatória
+
+- Workflow Pandora Reconstruction Checks: sintaxe JS, testes de regressão, compilação e testes JVM.
+- Workflow Pandora selection runtime smoke em API 29 e 35: gestos reais, seleção, miniaturas, renomeação, transferências de fixtures, toque em álbuns de Galeria e Imagens, abertura de imagem no visualizador nativo e retorno.
+- Falhas de infraestrutura não são evidência de aprovação do teste.
+- Não publicar APK intermediário.
+
+## Fora do fechamento estrutural atual
+
+A virtualização, a auditoria completa das operações SAF/cartão SD, o índice persistente em disco e as miniaturas públicas precisam de etapas próprias. A validação em aparelho físico, incluindo Moto E7, continua indispensável antes da release. Esta lista não constitui certificação de todos os caminhos de execução.

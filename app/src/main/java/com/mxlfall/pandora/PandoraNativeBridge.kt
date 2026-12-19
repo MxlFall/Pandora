@@ -267,37 +267,27 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         if(trashRetentionDays()==days&&!Thread.currentThread().isInterrupted)retentionPrefs.edit().putLong("lastRun",now).apply()
         return JSONObject().put("ok",failed==0).put("completed",done).put("message","Limpeza automática: "+done+" item(ns) excluído(s)."+if(failed>0)" Falhas: "+failed else "").toString()
     }
-    private class GallerySnapshot(val id:String){
-        private val rows=ArrayList<JSONArray>()
-        @Synchronized fun add(row:JSONArray){rows.add(row)}
-        @Synchronized fun clear(){rows.clear();rows.trimToSize()}
-        @Synchronized fun page(offset:Int):String{
-            val start=offset.coerceIn(0,rows.size)
-            val end=minOf(start+200,rows.size)
-            val items=JSONArray()
-            for(i in start until end)items.put(rows[i])
-            return JSONObject().put("ok",true).put("items",items).put("next",end).put("available",rows.size).toString()
-        }
+    private val indexSnapshotLock=Any()
+    @Volatile private var gallerySnapshot:PandoraIndexSnapshot<JSONArray>?=null
+    @Volatile private var moduleSnapshot:PandoraIndexSnapshot<JSONObject>?=null
+
+    private fun <T:Any> indexPage(snapshot:PandoraIndexSnapshot<T>?,scanId:String,offset:Int):String{
+        if(snapshot?.id!=scanId)return JSONObject().put("ok",false).put("pending",true).toString()
+        val page=snapshot.page(offset)?:return JSONObject().put("ok",false).put("message","Posição de índice inválida ou índice liberado.").toString()
+        val items=JSONArray()
+        page.items.forEach{items.put(it)}
+        return JSONObject().put("ok",true).put("items",items).put("next",page.next).put("available",page.available).toString()
     }
-    @Volatile private var gallerySnapshot:GallerySnapshot?=null
-    @JavascriptInterface fun galleryIndexPage(scanId:String,offset:Int):String{
-        val snapshot=gallerySnapshot
-        return if(snapshot?.id==scanId)snapshot.page(offset)else JSONObject().put("ok",false).put("pending",true).toString()
-    }
-    @Volatile private var moduleSnapshot:PandoraModuleSnapshot?=null
-    @JavascriptInterface
-    fun moduleIndexPage(scanId:String,offset:Int):String{
-        val snapshot=moduleSnapshot
-        return if(snapshot?.id==scanId)snapshot.page(offset).toString()
-        else JSONObject().put("ok",false).put("pending",true).toString()
-    }
-    // Called by the WebView only after the last page or terminal scan failure.
+    @JavascriptInterface fun galleryIndexPage(scanId:String,offset:Int):String=indexPage(gallerySnapshot,scanId,offset)
+    @JavascriptInterface fun moduleIndexPage(scanId:String,offset:Int):String=indexPage(moduleSnapshot,scanId,offset)
     @JavascriptInterface fun releaseDirectoryListing(scanId:String){
         synchronized(directoryListings) { directoryListings.remove(scanId) }
     }
     @JavascriptInterface fun releaseIndexSnapshot(scanId:String){
-        gallerySnapshot?.takeIf{it.id==scanId}?.clear()
-        moduleSnapshot?.takeIf{it.id==scanId}?.clear()
+        synchronized(indexSnapshotLock){
+            if(gallerySnapshot?.id==scanId){gallerySnapshot?.release();gallerySnapshot=null}
+            if(moduleSnapshot?.id==scanId){moduleSnapshot?.release();moduleSnapshot=null}
+        }
     }
     @Volatile private var responder: ((String, String) -> Unit)? = null
     @Volatile private var closed=false
@@ -320,8 +310,10 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         archiveThumbWorker.shutdownNow()
         mediaWorker.shutdownNow()
         catalogueWorker.shutdownNow()
-        gallerySnapshot=null
-        moduleSnapshot=null
+        synchronized(indexSnapshotLock){
+            gallerySnapshot?.release();gallerySnapshot=null
+            moduleSnapshot?.release();moduleSnapshot=null
+        }
         packageWorker.shutdownNow()
         analysisId="";analysisWorker.shutdownNow()
         mediaFiles.clear()
@@ -1392,7 +1384,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             "moduleIndex"->{
                 val scanId=request.getString("scanId")
                 require(scanId.matches(Regex("[a-zA-Z0-9_-]{1,40}"))){"Identificador inválido."}
-                val snapshot=PandoraModuleSnapshot(scanId);moduleSnapshot=snapshot
+                val snapshot=PandoraIndexSnapshot<JSONObject>(scanId,180)
+                synchronized(indexSnapshotLock){check(!closed);moduleSnapshot?.release();moduleSnapshot=snapshot}
                 PandoraModuleIndex.scan(activity,rootFiles,::registerThumbnail,snapshot::add)
             }
             "moduleMetadata"->{
@@ -1575,8 +1568,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             "mediaIndexProgressive" -> {
                 val scanId=request.getString("scanId")
                 require(scanId.matches(Regex("[a-zA-Z0-9_-]{1,40}"))){"Identificador inválido."}
-                val snapshot=GallerySnapshot(scanId)
-                gallerySnapshot=snapshot
+                val snapshot=PandoraIndexSnapshot<JSONArray>(scanId,200)
+                synchronized(indexSnapshotLock){check(!closed);gallerySnapshot?.release();gallerySnapshot=snapshot}
                 PandoraMediaIndex.progressive(activity,rootFiles,::registerThumbnail,snapshot::add)
             }
             "mediaIndex" -> PandoraMediaIndex.preview(activity, rootFiles, ::registerThumbnail)

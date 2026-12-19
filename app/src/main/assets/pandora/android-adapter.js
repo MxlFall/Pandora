@@ -15,7 +15,8 @@
     catch (e) { return {ok:false, message:'Resposta do Android inválida.'}; }
   };
   try { android.setViewerTheme(pandoraTheme); } catch(_) {}
-  const rootResult = asJson(android.roots());
+  function readNativeRoots(){try{const result=asJson(android.roots());return result.ok&&Array.isArray(result.roots)&&result.roots.every(r=>r&&typeof r.name==='string'&&r.name.length>0)?result:{ok:false,roots:[]};}catch(_){return {ok:false,roots:[]}}}
+  const rootResult = readNativeRoots();
   const roots = rootResult.ok ? rootResult.roots : [];
   try {
     const name = android.appVersion();
@@ -27,7 +28,7 @@
   function refreshStorageIndicator(){
     if(document.hidden)return;
     try{
-      const result=asJson(android.roots());
+      const result=readNativeRoots();
       if(!result.ok)return;
       const changed=JSON.stringify(result.roots)!==JSON.stringify(roots);
       if(changed){

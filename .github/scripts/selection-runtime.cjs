@@ -202,6 +202,23 @@ async function library(){
   assert.equal(await evaluate("!document.getElementById('moduleSelectionBottom').classList.contains('hidden')"),true);
   await cancel();console.log('Library: full-path selection of two files sharing a basename OK');
 }
+async function tapGalleryNavigation(){
+  for(const title of ['Galeria','Imagens']){
+    await evaluate("shortcut("+JSON.stringify(title)+");galleryGrouping='folders';current().galleryFlat=false;galleryNavigate([]);current().galleryFlat=false;render()");
+    const folder=[...fixture,'folder-a'],albumKey=JSON.stringify(folder),mediaKey=JSON.stringify([...folder,'album-cover.png']);
+    await waitFor(title+' album missing',()=>evaluate("Boolean("+item('data-gallery-album',albumKey)+")"),75);
+    await tap(item('data-gallery-album',albumKey),true);
+    await waitFor(title+' album tap did not navigate',()=>evaluate("!selectionMode&&pathKey(current().path)==="+JSON.stringify(albumKey)+"&&Boolean("+item('data-gallery-media',mediaKey)+")"),15);
+    await tap(item('data-gallery-media',mediaKey),true);
+    await waitFor(title+' image tap did not open native viewer',()=>/ResumedActivity[^\n]*PandoraMediaActivity/.test(adb('shell','dumpsys','activity','activities')),20);
+    adb('shell','input','keyevent','4');
+    await waitFor(title+' did not return to WebView',()=>/ResumedActivity[^\n]*PandoraWebActivity/.test(adb('shell','dumpsys','activity','activities')),20);
+    await waitFor(title+' lost album on viewer return',()=>evaluate("!selectionMode&&pathKey(current().path)==="+JSON.stringify(albumKey)),15);
+    await tap(global('#backBtn'));
+    await waitFor(title+' back did not return to album list',()=>evaluate("current().kind==='gallery'&&current().path.length===0"),15);
+  }
+  console.log('Gallery and Images: actual album tap, native image viewer and back navigation OK');
+}
 async function albumFavorites(){
   await evaluate("shortcut('Galeria');galleryGrouping='folders';galleryNavigate([])");
   const a=JSON.stringify([...fixture,'folder-a']),b=JSON.stringify([...fixture,'folder-b']);
@@ -246,7 +263,7 @@ async function transferFolder(){
   console.log('Transfer: nested copy and move preserved SHA-256 and removed only moved fixture OK');
 }
 (async()=>{
-  try{await connect();await explorer();await archive();await gallery();await library();await albumFavorites();await transferFolder();
+  try{await connect();await explorer();await archive();await gallery();await library();await tapGalleryNavigation();await albumFavorites();await transferFolder();
     assert.deepEqual(exceptions,[],'Unhandled WebView exceptions');console.log('PASS: real Android WebView touch selection and file fixtures');
   }catch(e){
     console.error(e.stack||e);

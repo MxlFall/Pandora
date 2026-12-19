@@ -12,7 +12,7 @@ on:
       - 'app/src/main/assets/pandora/style.css'
       - 'app/src/main/java/com/mxlfall/pandora/PandoraNativeBridge.kt'
       - 'app/src/main/java/com/mxlfall/pandora/PandoraWebActivity.kt'
-      - 'app/src/main/java/com/mxlfall/pandora/PandoraModuleSnapshot.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraIndexSnapshot.kt'
       - 'app/src/main/java/com/mxlfall/pandora/PandoraMediaIndex.kt'
       - 'app/src/main/java/com/mxlfall/pandora/PandoraModuleIndex.kt'
       - 'app/src/main/java/com/mxlfall/pandora/PandoraDirectoryInfo.kt'
