@@ -1024,11 +1024,25 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             val specialPng = ext in setOf("rpgmvp","png_","psd","psb","ipv")
             val png = specialPng || ext in setOf("png","webp","gif","apng","apk","xapk")
             val mime = if(png) "image/png" else "image/jpeg"
-            val cached = synchronized(thumbnails) { thumbnails.get(key) } ?: readThumb(key)?.also{bytes->synchronized(thumbnails){thumbnails.put(key,bytes)}}
+            val cached = synchronized(thumbnails) { thumbnails.get(key) }
             if (cached != null) return WebResourceResponse(mime, null, ByteArrayInputStream(cached))
-            if(canCooldown&&thumbnailCooldown.blocked(key))return null
+            // Provider access and decoding share the same low-memory concurrency budget.
             thumbnailDecodeSlots.acquire();acquired=true
             if(Thread.currentThread().isInterrupted)return null
+            // Keep provider thumbnails in RAM only, avoiding a second persistent copy.
+            val shared = if (!specialPng && ext !in setOf("svg", "svgz", "apk", "xapk")) systemThumbnail(file) else null
+            if (shared != null) {
+                val bytes = try { ByteArrayOutputStream().use { output ->
+                    if(shared.compress(if(png) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG,81,output)) output.toByteArray() else ByteArray(0)
+                } } finally { shared.recycle() }
+                if (bytes.isNotEmpty()) {
+                    synchronized(thumbnails) { thumbnails.put(key,bytes) }
+                    return WebResourceResponse(mime,null,ByteArrayInputStream(bytes))
+                }
+            }
+            val privateCached = readThumb(key)?.also { bytes -> synchronized(thumbnails) { thumbnails.put(key,bytes) } }
+            if (privateCached != null) return WebResourceResponse(mime, null, ByteArrayInputStream(privateCached))
+            if(canCooldown&&thumbnailCooldown.blocked(key))return null
             if(ext=="apk"||ext=="xapk"){
                 val bytes=(if(ext=="xapk")PandoraXapkPreview.icon(file,activity.cacheDir,::apkIcon)else apkIcon(file))?:return failed()
                 if(bytes.isEmpty())return failed()
@@ -1050,18 +1064,6 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 if(bytes.isEmpty())return failed()
                 saveThumb(key,bytes)
                 return WebResourceResponse(mime,null,ByteArrayInputStream(bytes))
-            }
-            // Keep provider thumbnails in RAM only, avoiding a second persistent copy.
-            val shared = systemThumbnail(file)
-            if (shared != null) {
-                val bytes = try { ByteArrayOutputStream().use { output ->
-                    shared.compress(if(png) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG,81,output)
-                    output.toByteArray()
-                } } finally { shared.recycle() }
-                if (bytes.isNotEmpty()) {
-                    synchronized(thumbnails) { thumbnails.put(key,bytes) }
-                    return WebResourceResponse(mime,null,ByteArrayInputStream(bytes))
-                }
             }
             val bitmap = when (file.extension.lowercase()) {
                 "pdf","cbz","cbr","cb7","cbt","epub","docx" -> PandoraBookCover.render(file)?:return failed()
