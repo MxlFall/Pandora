@@ -8,6 +8,7 @@
 - Uma consulta de diretório abandonada libera seu snapshot; a resposta tardia não restaura cache invalidado. O orçamento de cache é flexível para a pasta ativa, que não pode ser expulsa por consultas auxiliares.
 - Os identificadores nativos pertencem à sessão da WebView. Respostas recuperadas de tarefas usam o mesmo despacho que respostas ao vivo.
 - Mudanças de permissão reconstroem a interface, inclusive quando o acesso é revogado; o despacho rejeita filas encerradas sem tentar escrever na WebView destruída.
+- A leitura de disco das pastas ocorre fora do monitor de snapshots. A expiração é por inatividade, e uma invalidação impede a publicação de uma geração antiga.
 - Os índices da Galeria e dos módulos são paginados, com offsets contíguos, contagem final validada e identificação por sessão.
 - Uma página inválida, ou um índice finalizado sem página acessível, encerra a leitura com erro, em vez de manter polling infinito.
 - Os snapshots compartilham uma implementação, com páginas limitadas, cópia independente e liberação terminal. Uma referência antiga de worker não pode repopular um snapshot liberado.

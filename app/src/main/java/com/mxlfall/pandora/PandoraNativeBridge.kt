@@ -281,7 +281,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     @JavascriptInterface fun galleryIndexPage(scanId:String,offset:Int):String=indexPage(gallerySnapshot,scanId,offset)
     @JavascriptInterface fun moduleIndexPage(scanId:String,offset:Int):String=indexPage(moduleSnapshot,scanId,offset)
     @JavascriptInterface fun releaseDirectoryListing(scanId:String){
-        synchronized(directoryListings) { directoryListings.remove(scanId) }
+        directoryListings.remove(scanId)
     }
     @JavascriptInterface fun releaseIndexSnapshot(scanId:String){
         synchronized(indexSnapshotLock){
@@ -302,7 +302,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         // Process-owned file tasks are independent of this WebView.
         workers.shutdownNow()
         directoryReader.shutdownNow()
-        synchronized(directoryListings) { directoryListings.clear() }
+        directoryListings.clear()
         statisticsReader.shutdownNow()
         activeSearchId=""
         searchWorker.shutdownNow()
@@ -672,7 +672,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
     internal fun invalidateStorageRoots() {
         cachedRoots = null
-        synchronized(directoryListings) { directoryListings.clear() }
+        directoryListings.clear()
         mediaFiles.clear()
         thumbnailCooldown.clear()
         synchronized(thumbnails) { thumbnails.evictAll() }
@@ -835,29 +835,27 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     private val otherThumbnailExtensions=setOf("apk","xapk","pdf","cbz","cbr","cb7","cbt","epub","docx","mp3","m4a","flac","ogg","opus")
     private fun supportsThumbnail(file:File,regularFile:Boolean=file.isFile):Boolean=regularFile&&file.extension.lowercase().let{it in imageExtensions||it in videoExtensions||it in otherThumbnailExtensions}
     // Only a few name snapshots are retained; each bridge response contains at most 512 rows.
-    private data class DirectoryListing(val path: String, val children: Array<File>, val modified: Long, val created: Long)
-    private val directoryListings = LinkedHashMap<String, DirectoryListing>()
+    private data class DirectoryListing(val path:String,val children:Array<File>,val modified:Long)
+    private val directoryListings=PandoraDirectorySnapshots<DirectoryListing>(4,120000L){android.os.SystemClock.elapsedRealtime()}
     private fun directoryListPage(request: JSONObject): String {
         val id = request.getString("scanId")
-        require(id.length in 1..100) { "Identificação de listagem inválida." }
+        require(id.matches(Regex("[a-zA-Z0-9_-]{1,40}"))) { "Identificação de listagem inválida." }
         val offset = request.optInt("offset",0)
         require(offset >= 0) { "Posição inválida." }
+        val generation=directoryListings.generation()
         val folder = readFile(request.getJSONArray("path"))
         require(folder.isDirectory && folder.canRead()) { "Pasta inacessível." }
         val canonical = folder.canonicalPath
-        val now = android.os.SystemClock.elapsedRealtime()
-        val snapshot = synchronized(directoryListings) {
-            directoryListings.entries.removeAll { now - it.value.created > 120000L }
-            if (offset == 0) {
-                val modified = folder.lastModified()
-                val children = folder.listFiles() ?: error("Não foi possível ler esta pasta.")
-                require(folder.lastModified() == modified) { "A pasta mudou durante a leitura. Atualize a listagem." }
-                val entry = DirectoryListing(canonical, children, modified, now)
-                directoryListings[id] = entry
-                while (directoryListings.size > 4) directoryListings.remove(directoryListings.keys.first())
-                entry
-            } else directoryListings[id] ?: error("Listagem expirada. Atualize a pasta.")
-        }
+        // Filesystem IO must not hold the store monitor: WebView cancellation
+        // and root invalidation remain responsive while a large directory is read.
+        val snapshot = if(offset==0){
+            val modified=folder.lastModified()
+            val children=folder.listFiles()?:error("Não foi possível ler esta pasta.")
+            require(folder.lastModified()==modified){"A pasta mudou durante a leitura. Atualize a listagem."}
+            val entry=DirectoryListing(canonical,children,modified)
+            require(!closed&&directoryListings.publish(generation,id,entry)){"A listagem foi invalidada. Atualize a pasta."}
+            entry
+        }else directoryListings.get(id)?:error("Listagem expirada. Atualize a pasta.")
         require(snapshot.path == canonical && snapshot.modified == folder.lastModified()) { "A pasta mudou durante a leitura. Atualize a listagem." }
         require(offset <= snapshot.children.size) { "Posição inválida." }
         val end = minOf(snapshot.children.size.toLong(), offset.toLong()+512L).toInt()
@@ -871,7 +869,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 .put(if (supportsThumbnail(file,info.regularFile)) registerThumbnail(file,info.modified,info.size) else JSONObject.NULL))
         }
         require(snapshot.modified == folder.lastModified()) { "A pasta mudou durante a leitura. Atualize a listagem." }
-        if (end == snapshot.children.size) synchronized(directoryListings) { directoryListings.remove(id) }
+        require(directoryListings.finishPage(id,snapshot,end==snapshot.children.size)){"A listagem foi invalidada. Atualize a pasta."}
         return JSONObject().put("ok",true).put("items",rows).put("count",snapshot.children.size)
             .put("next",end).put("truncated",end < snapshot.children.size).toString()
     }

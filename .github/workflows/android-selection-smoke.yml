@@ -16,6 +16,7 @@ on:
       - 'app/src/main/java/com/mxlfall/pandora/PandoraMediaIndex.kt'
       - 'app/src/main/java/com/mxlfall/pandora/PandoraModuleIndex.kt'
       - 'app/src/main/java/com/mxlfall/pandora/PandoraDirectoryInfo.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraDirectorySnapshots.kt'
       - 'app/src/main/java/com/mxlfall/pandora/PandoraReading.kt'
   workflow_dispatch:
 
