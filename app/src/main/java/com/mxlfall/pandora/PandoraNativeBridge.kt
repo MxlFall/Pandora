@@ -45,15 +45,21 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         }
         return file.parentFile?.canonicalPath ?: file.canonicalPath
     }
-    private fun registerThumbnail(
-        file: File, modified: Long = file.lastModified(), size: Long = file.length()
-    ): String {
-        val key = UUID.nameUUIDFromBytes(
+    private fun thumbnailKey(file: File, modified: Long, size: Long): String =
+        UUID.nameUUIDFromBytes(
             (file.absolutePath + ":" + modified + ":" + size + if(file.extension.equals("xapk",true))":xapk-icon-v2" else "")
                 .toByteArray(Charsets.UTF_8)
         ).toString()
+    private fun registerThumbnail(
+        file: File, modified: Long = file.lastModified(), size: Long = file.length()
+    ): String {
+        val key = thumbnailKey(file,modified,size)
         mediaFiles[key] = file
         return "$ORIGIN/thumb/$key"
+    }
+    private fun thumbnailVersionMatches(key: String, file: File): Boolean {
+        val info=PandoraDirectoryInfo.read(file)
+        return info.regularFile && key==thumbnailKey(file,info.modified,info.size)
     }
     private val diskThumbnails by lazy { File(activity.cacheDir,"pandora-thumbs-v3").apply{mkdirs()} }
     private val diskLock=Any()
@@ -262,6 +268,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     private class GallerySnapshot(val id:String){
         private val rows=ArrayList<JSONArray>()
         @Synchronized fun add(row:JSONArray){rows.add(row)}
+        @Synchronized fun clear(){rows.clear();rows.trimToSize()}
         @Synchronized fun page(offset:Int):String{
             val start=offset.coerceIn(0,rows.size)
             val end=minOf(start+200,rows.size)
@@ -281,6 +288,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val snapshot=moduleSnapshot
         return if(snapshot?.id==scanId)snapshot.page(offset).toString()
         else JSONObject().put("ok",false).put("pending",true).toString()
+    }
+    // Called by the WebView only after the last page or terminal scan failure.
+    @JavascriptInterface fun releaseIndexSnapshot(scanId:String){
+        gallerySnapshot?.takeIf{it.id==scanId}?.clear()
+        moduleSnapshot?.takeIf{it.id==scanId}?.clear()
     }
     @Volatile private var responder: ((String, String) -> Unit)? = null
 
@@ -1055,6 +1067,12 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     private fun thumbnailResponseLocked(key:String):WebResourceResponse?{
         val file = mediaFiles[key] ?: return null
         if (!mediaAllowed(file)) return null
+        // Never return an old revision's bytes after a file was replaced or edited.
+        if (!thumbnailVersionMatches(key,file)) {
+            synchronized(thumbnails) { thumbnails.remove(key) }
+            mediaFiles.remove(key,file)
+            return null
+        }
         val ext = file.extension.lowercase()
         // RPG resources may become readable immediately after a key is supplied.
         val canCooldown=ext !in setOf("rpgmvp","png_")
@@ -1071,14 +1089,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             if (cached != null) return WebResourceResponse(mime, null, ByteArrayInputStream(cached))
             // Provider access and decoding share the same low-memory concurrency budget.
             thumbnailDecodeSlots.acquire();acquired=true
-            if(Thread.currentThread().isInterrupted)return null
+            if(Thread.currentThread().isInterrupted||!thumbnailVersionMatches(key,file))return null
             // Keep provider thumbnails in RAM only, avoiding a second persistent copy.
             val shared = if (!specialPng && ext !in setOf("svg", "svgz", "apk", "xapk")) systemThumbnail(file) else null
             if (shared != null) {
                 val bytes = try { ByteArrayOutputStream().use { output ->
                     if(shared.compress(if(png) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG,81,output)) output.toByteArray() else ByteArray(0)
                 } } finally { shared.recycle() }
-                if (bytes.isNotEmpty()) {
+                if (bytes.isNotEmpty() && thumbnailVersionMatches(key,file)) {
                     synchronized(thumbnails) { thumbnails.put(key,bytes) }
                     return WebResourceResponse(mime,null,ByteArrayInputStream(bytes))
                 }
