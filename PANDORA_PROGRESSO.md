@@ -726,3 +726,18 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     `assembleDebug` e upload do artefato de depuração concluídos. Nenhum release,
     versão, assinatura ou merge na main foi alterado; validação em aparelho real
     continua pendente.
+
+- Grupo 2 — Editor de imagens: acabamento e validação em emulador (19/12/2026):
+  - “Restaurar transformação” agora preserva a região de recorte; o recorte com
+    proportion fixa também pode ser redimensionado pelos cantos, e a área de
+    toque dos cantos foi limitada para não interferir no movimento em telas de
+    alta densidade.
+  - Novos testes de instrumentação cobrem rotação com cores, desenho normalizado,
+    exportação legível, movedura de recorte, canto com proportion fixa e gesto de
+    desenho. Resultado no emulador API 29: **6 testes aprovados** no run
+    50555287212. CI e build de depuração também verdes nos runs 50555287210 e
+    50555287274. Dependências AndroidX foram adicionadas somente a `androidTest`.
+  - Um build intermediário falhou por HTTP 429 do Maven; após espera e EXCLUSÃO
+    de `app/src/androidTest/**` dos gatilhos dos builds normais, os runs finais
+    passaram. Validação visual e de desempenho em aparelho físico/Moto E7 ainda
+    permanece pendente. Sem release, versão, assinatura ou merge na main.
