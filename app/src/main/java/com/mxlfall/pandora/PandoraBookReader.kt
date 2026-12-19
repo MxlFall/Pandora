@@ -11,18 +11,20 @@ import java.util.zip.ZipFile
 /** Read-only reflowed text. No extraction, scripting, external requests or DTDs. */
 internal object PandoraBookReader {
     private const val MAX_XML=16L*1024*1024
+    private const val LARGE_XML=64L*1024*1024
     private const val MAX_BOOK=4_000_000
+    private const val LARGE_BOOK_CHARS=8_000_000
     private const val LARGE_EPUB_CHARS=32_000_000
     private const val SPILL_AFTER=1_000_000
     private const val PAGE=8000
-    private class Limited(input:InputStream):FilterInputStream(input){
+    private class Limited(input:InputStream,private val maxBytes:Long):FilterInputStream(input){
         private var readBytes=0L
-        private fun check(n:Int){if(n>0){readBytes+=n;require(readBytes<=MAX_XML){"Seção do documento grande demais."}}}
+        private fun check(n:Int){if(n>0){readBytes+=n;require(readBytes<=maxBytes){"Seção do documento grande demais."}}}
         override fun read():Int=super.read().also{if(it>=0)check(1)}
         override fun read(b:ByteArray,off:Int,len:Int):Int=super.read(b,off,len).also{check(it)}
     }
-    private fun parse(input:InputStream,visit:(XmlPullParser,Int)->Unit){
-        Limited(input).use{stream->
+    private fun parse(input:InputStream,maxBytes:Long= MAX_XML,visit:(XmlPullParser,Int)->Unit){
+        Limited(input,maxBytes).use{stream->
             val x=XmlPullParserFactory.newInstance().newPullParser()
             x.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES,true)
             runCatching{x.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL,false)}
@@ -41,9 +43,9 @@ internal object PandoraBookReader {
             }
         }
     }
-    private fun entry(zip:ZipFile,name:String):InputStream{
+    private fun entry(zip:ZipFile,name:String,maxBytes:Long= MAX_XML):InputStream{
         val e=zip.getEntry(name)?:error("Parte do documento ausente: "+name)
-        require(!e.isDirectory&&e.size in 0L..MAX_XML){"Parte do documento grande demais."}
+        require(!e.isDirectory&&e.size in 0L..maxBytes){"Parte do documento grande demais."}
         return zip.getInputStream(e)
     }
     private fun resolve(base:String,href:String):String{
@@ -56,58 +58,75 @@ internal object PandoraBookReader {
         require(path.isNotBlank()&&!path.contains('\\')&&path.split('/').none{it==".."||it=="."||it.isEmpty()}){"Caminho de capítulo inválido."}
         return path
     }
-    private fun append(out:StringBuilder,value:String){
-        require(value.length<=MAX_BOOK-out.length){"Livro acima do limite de texto deste leitor."}
+    private fun append(out:StringBuilder,value:String,maxChars:Int= MAX_BOOK){
+        require(value.length<=maxChars-out.length){"Livro acima do limite de texto deste leitor."}
         out.append(value)
     }
-    private fun line(out:StringBuilder){
-        if(out.isNotEmpty()&&out.last()!='\n')append(out,"\n")
+    private fun line(out:StringBuilder,maxChars:Int= MAX_BOOK){
+        if(out.isNotEmpty()&&out.last()!='\n')append(out,"\n",maxChars)
     }
-    private fun docx(zip:ZipFile):List<String>{
+    private fun docx(zip:ZipFile,tempDir:File?,spillAfter:Int,maxChars:Int):List<String>{
+        val maxBytes=if(tempDir!=null) LARGE_XML else MAX_XML
         val out=StringBuilder()
         var textDepth=-1
-        parse(entry(zip,"word/document.xml")){x,event->
+        parse(entry(zip,"word/document.xml",maxBytes),maxBytes){x,event->
             val word=x.namespace.orEmpty() in setOf("http://schemas.openxmlformats.org/wordprocessingml/2006/main","http://purl.oclc.org/ooxml/wordprocessingml/main")
             if(event==XmlPullParser.START_TAG&&word){
                 when(x.name){
                     "t"->textDepth=x.depth
-                    "tab"->append(out,"\t")
-                    "br","cr"->line(out)
+                    "tab"->append(out,"\t",maxChars)
+                    "br","cr"->line(out,maxChars)
                 }
-            }else if(event in setOf(XmlPullParser.TEXT,XmlPullParser.CDSECT,XmlPullParser.ENTITY_REF)&&textDepth>=0)append(out,x.text.orEmpty())
+            }else if(event in setOf(XmlPullParser.TEXT,XmlPullParser.CDSECT,XmlPullParser.ENTITY_REF)&&textDepth>=0)append(out,x.text.orEmpty(),maxChars)
             else if(event==XmlPullParser.END_TAG&&word){
                 if(x.name=="t"&&textDepth==x.depth)textDepth=-1
-                if(x.name=="p"||x.name=="tr")line(out)
+                if(x.name=="p"||x.name=="tr")line(out,maxChars)
             }
         }
-        return pages(out.toString())
+        val store=PageStore()
+        try{
+            for(page in pages(out.toString()))store.add(page,tempDir,spillAfter)
+            return store.finish()
+        }catch(t:Throwable){store.close();throw t}
     }
-    private fun prose(input:InputStream,fb2:Boolean=false):String{
+    private fun prose(input:InputStream,fb2:Boolean=false,maxBytes:Long= MAX_XML,maxChars:Int= MAX_BOOK,onTitle:((String)->Unit)?=null):String{
         val out=StringBuilder()
         var body=-1;var skip=-1;var imageTitle=""
+        var titleDepth=-1;var titleDone=false;val titleText=StringBuilder()
         val blocks=setOf("p","div","section","article","h1","h2","h3","h4","h5","h6","li","tr","title","subtitle","v","stanza","blockquote","br","empty-line")
-        parse(input){x,event->
+        parse(input,maxBytes,{x,event->
             if(event==XmlPullParser.START_TAG){
                 val tag=x.name.lowercase()
+                if(onTitle!=null&&!titleDone&&titleDepth<0&&(tag=="title"||tag=="h1")){
+                    titleDepth=x.depth;titleText.setLength(0)
+                }
                 if(tag=="body"&&body<0)body=x.depth
                 if(body>=0&&skip<0){
                     if(tag in setOf("script","style","svg","math","iframe","object","head"))skip=x.depth
-                    else if(tag in blocks){line(out);if(tag=="li")append(out,"• ")}
+                    else if(tag in blocks){line(out,maxChars);if(tag=="li")append(out,"• ",maxChars)}
                     else if(tag=="img"||tag=="image"){
                         imageTitle=x.getAttributeValue(null,"alt").orEmpty()
-                        if(imageTitle.isNotBlank())append(out,"["+imageTitle.take(300)+"]")
+                        if(imageTitle.isNotBlank())append(out,"["+imageTitle.take(300)+"]",maxChars)
                     }
                 }
-            }else if(event in setOf(XmlPullParser.TEXT,XmlPullParser.CDSECT,XmlPullParser.ENTITY_REF)&&body>=0&&skip<0){
-                val value=x.text.orEmpty().replace(Regex("\\s+")," ")
-                if(value.isNotBlank())append(out,value)
-                else if(out.isNotEmpty()&&!out.last().isWhitespace())append(out," ")
+            }else if(event in setOf(XmlPullParser.TEXT,XmlPullParser.CDSECT,XmlPullParser.ENTITY_REF)){
+                if(titleDepth>=0)titleText.append(x.text.orEmpty())
+                if(body>=0&&skip<0){
+                    val value=x.text.orEmpty().replace(Regex("\\s+")," ")
+                    if(value.isNotBlank())append(out,value,maxChars)
+                    else if(out.isNotEmpty()&&!out.last().isWhitespace())append(out," ",maxChars)
+                }
             }else if(event==XmlPullParser.END_TAG){
+                if(titleDepth==x.depth&&titleDepth>=0){
+                    val title=titleText.toString().trim()
+                    if(title.isNotEmpty())onTitle?.invoke(title)
+                    titleDone=true;titleDepth=-1
+                }
                 if(skip==x.depth)skip=-1
-                else if(body>=0&&skip<0&&x.name.lowercase() in blocks)line(out)
+                else if(body>=0&&skip<0&&x.name.lowercase() in blocks)line(out,maxChars)
                 if(body==x.depth&&x.name.equals("body",true))body=-1
             }
-        }
+        })
         return out.toString().trim()
     }
     /** Resolve only a declared raster cover, not arbitrary images or external URLs. */
@@ -140,16 +159,17 @@ internal object PandoraBookReader {
         return resolve(opf,href)
     }
 
-    private fun epub(zip:ZipFile,tempDir:File?,spillAfter:Int):List<String>{
+    private fun epub(zip:ZipFile,tempDir:File?,spillAfter:Int,chapterSink:((String,Int)->Unit)?):List<String>{
         if(zip.getEntry("META-INF/encryption.xml")!=null)error("EPUB protegido ou com recursos criptografados. Use um leitor compatível.")
+        val maxBytes=if(tempDir!=null) LARGE_XML else MAX_XML
         var opf=""
-        parse(entry(zip,"META-INF/container.xml")){x,event->
+        parse(entry(zip,"META-INF/container.xml",maxBytes),maxBytes){x,event->
             if(event==XmlPullParser.START_TAG&&x.name=="rootfile"&&opf.isEmpty())opf=x.getAttributeValue(null,"full-path").orEmpty()
         }
         require(opf.isNotBlank()){"Estrutura EPUB inválida."}
         opf=resolve("",opf)
         val manifest=linkedMapOf<String,String>();val spine=mutableListOf<String>()
-        parse(entry(zip,opf)){x,event->
+        parse(entry(zip,opf,maxBytes),maxBytes){x,event->
             if(event==XmlPullParser.START_TAG)when(x.name){
                 "item"->{val id=x.getAttributeValue(null,"id");val href=x.getAttributeValue(null,"href");val mime=x.getAttributeValue(null,"media-type")
                     if(id!=null&&href!=null&&mime in setOf("application/xhtml+xml","text/html"))manifest[id]=href
@@ -159,16 +179,23 @@ internal object PandoraBookReader {
         }
         val store=PageStore();var total=0
         val maxChars=if(tempDir!=null)LARGE_EPUB_CHARS else MAX_BOOK
-        for(id in spine){
-            val href=manifest[id]?:continue
-            val text=prose(entry(zip,resolve(opf,href)))
-            if(text.isBlank())continue
-            require(text.length<=MAX_BOOK){"Capítulo de EPUB grande demais para este leitor."}
-            total+=text.length;require(total<=maxChars){"Livro acima do limite de texto deste leitor."}
-            for(page in pages(text))store.add(page,tempDir,spillAfter)
-        }
-        require(store.isNotEmpty()){"Nenhum texto legível encontrado no EPUB."}
-        return store.finish()
+        try{
+            var chapterNumber=0
+            for(id in spine){
+                val href=manifest[id]?:continue
+                var chapterTitle=""
+                val text=prose(entry(zip,resolve(opf,href),maxBytes),maxBytes=maxBytes,onTitle={if(chapterTitle.isEmpty())chapterTitle=it})
+                if(text.isBlank())continue
+                require(text.length<=MAX_BOOK){"Capítulo de EPUB grande demais para este leitor."}
+                total+=text.length;require(total<=maxChars){"Livro acima do limite de texto deste leitor."}
+                val startPage=store.size()
+                for(page in pages(text))store.add(page,tempDir,spillAfter)
+                chapterNumber++
+                chapterSink?.invoke(chapterTitle.ifEmpty{"Capítulo $chapterNumber"},startPage)
+            }
+            require(store.isNotEmpty()){"Nenhum texto legível encontrado no EPUB."}
+            return store.finish()
+        }catch(t:Throwable){store.close();throw t}
     }
     private fun pages(text:String):List<String>{
         require(text.isNotBlank()){"Nenhum texto legível encontrado. Imagens e documentos digitalizados ainda não são renderizados."}
@@ -235,14 +262,25 @@ internal object PandoraBookReader {
             }
         }
         fun isNotEmpty()=disk!=null||memory.isNotEmpty()
+        fun size()=disk?.size?:memory.size
+        fun close(){disk?.close();disk=null}
         fun finish():List<String> = disk ?: memory
     }
 
-    fun read(file:File,kind:String,tempDir:File?=null,spillAfter:Int= SPILL_AFTER):List<String>{
-        if(kind=="fb2")return pages(prose(file.inputStream(),true))
-        return ZipFile(file).use{zip->
+    fun read(file:File,kind:String,tempDir:File?=null,spillAfter:Int= SPILL_AFTER,chapterSink:((String,Int)->Unit)?=null):List<String>{
+        val maxBytes=if(tempDir!=null) LARGE_XML else MAX_XML
+        val maxChars=if(tempDir!=null) LARGE_BOOK_CHARS else MAX_BOOK
+        if(kind=="fb2"){
+            val store=PageStore()
+            try{
+                val text=prose(file.inputStream(),true,maxBytes,maxChars)
+                for(page in pages(text))store.add(page,tempDir,spillAfter)
+                return store.finish()
+            }catch(t:Throwable){store.close();throw t}
+        }
+        return ZipFile(file).use{zip ->
             require(zip.size()<=20000){"Documento com entradas demais."}
-            when(kind){"docx"->docx(zip);"epub"->epub(zip,tempDir,spillAfter);else->error("Formato de livro não suportado.")}
+            when(kind){"docx"->docx(zip,tempDir,spillAfter,maxChars);"epub"->epub(zip,tempDir,spillAfter,chapterSink);else->error("Formato de livro não suportado.")}
         }
     }
 }

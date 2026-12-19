@@ -655,3 +655,19 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
   - Pendência registrada: lista de capítulos de EPUB no menu (as páginas de
     texto não expõem capítulos ainda). Compilação e testes pelo CI; validação em
     aparelho pendente. Sem versão, assinatura ou APK.
+
+- Grupo 3 — DOCX/FB2 em disco e capítulos de EPUB no menu (19/12/2026):
+  - **DOCX e FB2 com o mesmo tratamento de disco do EPUB**: páginas vão para o
+    PageStore (memória até 1M caracteres e derrame para arquivo temporário),
+    lidas sob demanda e removidas no fechamento. Com diretório temporário,
+    DOCX/FB2 aceitam até 8M caracteres (antes 4M em memória); sem ele, o
+    comportamento original é preservado. Limites de XML sobem para 64 MiB nesse
+    modo; EPUB mantém capítulo individual de 4M e total de 32M.
+  - **Capítulos de EPUB no menu**: o reader expõe `chapterSink` com o título
+    (`<title>`/`<h1>` ou rótulo "Capítulo N") e a página inicial de cada
+    capítulo. O botão Menu do visualizador ganha a opção "Capítulos (N)" para
+    saltar entre capítulos de livros EPUB.
+  - Testes: 4 novos em `PandoraBookReaderTest` (capítulos com título, rótulo
+    numerado, DOCX em disco e FB2 em disco, todos comparando página a página com
+    a leitura em memória e conferindo limpeza do arquivo). Compilação e testes
+    pelo CI; validação em aparelho pendente. Sem versão, assinatura ou APK.

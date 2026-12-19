@@ -140,6 +140,7 @@ class PandoraDocumentActivity:ComponentActivity(){
     private var searching=""
     private var comicNames:List<String>?=null
     private var bookPages:List<String>?=null
+    private var bookChapters=mutableListOf<Pair<String,Int>>()
     private val bookKind get()=session.kind in setOf("docx","epub","fb2")
     private val readingKey get()=PandoraReading.key(file)
     private fun temporarySource()=::session.isInitialized&&session.files.any{PandoraPathPolicy.isInside(cacheDir.canonicalPath,it.canonicalPath)}
@@ -417,6 +418,7 @@ class PandoraDocumentActivity:ComponentActivity(){
         index=target
         (bookPages as? PandoraBookReader.DiskBackedPages)?.close()
         bookPages=null
+        bookChapters.clear()
         adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear()
         bitmap?.recycle();bitmap=null;displayedPage=-1
         if(::pageImage.isInitialized)pageImage.setImageDrawable(null)
@@ -431,10 +433,21 @@ class PandoraDocumentActivity:ComponentActivity(){
         val items=mutableListOf<Pair<String,()->Unit>>()
         if(visualPages)items.add("Páginas (miniaturas)" to {pagePicker()})
         items.add("Ir para página" to {jump()})
+        if(bookChapters.isNotEmpty())items.add("Capítulos (${bookChapters.size})" to {chapterMenu()})
         if(session.files.size>1)items.add("Arquivo (${session.files.size})" to {chooseFile()})
         if(items.size==1){items[0].second();return}
         AlertDialog.Builder(this).setTitle("Navegação")
             .setItems(items.map{it.first}.toTypedArray()){d,which->d.dismiss();items[which].second()}.show()
+    }
+    private fun chapterMenu(){
+        if(bookChapters.isEmpty())return
+        AlertDialog.Builder(this).setTitle("Capítulos")
+            .setItems(bookChapters.map{it.first}.toTypedArray()){d,which->
+                d.dismiss()
+                page=bookChapters[which].second.toLong()
+                load()
+            }
+            .setNegativeButton("Cancelar",null).show()
     }
     private fun chooseFile(){
         val names=session.files.map{it.name}
@@ -532,7 +545,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                 "text"->Rendered(PandoraDocumentFormats.count(source.length(),PandoraDocumentFormats.TEXT_BYTES),PandoraDocumentFormats.textPage(source,target))
                 "hex"->Rendered(PandoraDocumentFormats.count(source.length(),PandoraDocumentFormats.HEX_BYTES),PandoraDocumentFormats.hex(PandoraDocumentFormats.read(source,target*PandoraDocumentFormats.HEX_BYTES,PandoraDocumentFormats.HEX_BYTES),target*PandoraDocumentFormats.HEX_BYTES))
                 "docx","epub","fb2"->{
-                    val content=bookPages?:PandoraBookReader.read(source,kind,cacheDir).also{bookPages=it}
+                    val content=bookPages?:PandoraBookReader.read(source,kind,cacheDir,chapterSink={title,start->bookChapters.add(title to start)}).also{bookPages=it}
                     Rendered(content.size.toLong(),content[target.coerceIn(0,content.lastIndex.toLong()).toInt()])
                 }
                 "pdf"->pdf(source,target)

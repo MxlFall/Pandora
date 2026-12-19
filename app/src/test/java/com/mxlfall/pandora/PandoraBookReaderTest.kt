@@ -17,7 +17,8 @@ class PandoraBookReaderTest {
         dir: File,
         chapters: List<String>,
         encrypted: Boolean = false,
-        externalChapter: Boolean = false
+        externalChapter: Boolean = false,
+        titles: List<String>? = null
     ): File {
         val file = File(dir, "book.epub")
         ZipOutputStream(file.outputStream()).use { zip ->
@@ -36,7 +37,8 @@ class PandoraBookReaderTest {
             val spine = chapters.indices.joinToString("") { i -> "<itemref idref=\"c$i\"/>" }
             entry("OEBPS/content.opf", "<package><manifest>$manifest</manifest><spine>$spine</spine></package>")
             chapters.forEachIndexed { i, text ->
-                entry("OEBPS/chap$i.xhtml", "<html><body><p>$text</p></body></html>")
+                val head = titles?.let { "<head><title>${it[i]}</title></head>" }.orEmpty()
+                entry("OEBPS/chap$i.xhtml", "<html>$head<body><p>$text</p></body></html>")
             }
         }
         return file
@@ -99,6 +101,74 @@ class PandoraBookReaderTest {
         try {
             val file = writeEpub(dir, chapters = listOf("Texto"), externalChapter = true)
             assertThrows(Exception::class.java) { PandoraBookReader.read(file, "epub", dir) }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun epubExpoeCapitulosComTitulos() {
+        val dir = tempDir()
+        try {
+            val file = writeEpub(dir, chapters = listOf("Um", "Dois", "Três"), titles = listOf("Intro", "Meio", "Fim"))
+            val chapters = mutableListOf<Pair<String, Int>>()
+            val pages = PandoraBookReader.read(file, "epub", dir, chapterSink = { title, start -> chapters.add(title to start) })
+            assertEquals(3, pages.size)
+            assertEquals(3, chapters.size)
+            assertEquals("Intro" to 0, chapters[0])
+            assertEquals("Meio" to 1, chapters[1])
+            assertEquals("Fim" to 2, chapters[2])
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun epubSemTituloUsaRotuloNumerado() {
+        val dir = tempDir()
+        try {
+            val file = writeEpub(dir, chapters = listOf("Um", "Dois"))
+            val chapters = mutableListOf<Pair<String, Int>>()
+            PandoraBookReader.read(file, "epub", dir, chapterSink = { title, start -> chapters.add(title to start) })
+            assertEquals("Capítulo 1" to 0, chapters[0])
+            assertEquals("Capítulo 2" to 1, chapters[1])
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun docxGrandeDerramaParaDisco() {
+        val dir = tempDir()
+        try {
+            val file = File(dir, "big.docx")
+            val text = "x".repeat(20000)
+            ZipOutputStream(file.outputStream()).use { zip ->
+                zip.putNextEntry(ZipEntry("word/document.xml"))
+                zip.write("<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>$text</w:t></w:r></w:p></w:body></w:document>".toByteArray())
+                zip.closeEntry()
+            }
+            val expected = PandoraBookReader.read(file, "docx", dir, Int.MAX_VALUE)
+            val actual = PandoraBookReader.read(file, "docx", dir, 1)
+            assertTrue(actual is PandoraBookReader.DiskBackedPages)
+            assertEquals(expected.size, actual.size)
+            for (i in expected.indices) assertEquals(expected[i], actual[i])
+            (actual as PandoraBookReader.DiskBackedPages).close()
+            assertTrue(dir.listFiles().orEmpty().none { it.name.endsWith(".pages") })
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun fb2GrandeDerramaParaDisco() {
+        val dir = tempDir()
+        try {
+            val file = File(dir, "big.fb2")
+            file.writeText("<FictionBook><body><section><p>${"y".repeat(20000)}</p></section></body></FictionBook>")
+            val expected = PandoraBookReader.read(file, "fb2", dir, Int.MAX_VALUE)
+            val actual = PandoraBookReader.read(file, "fb2", dir, 1)
+            assertTrue(actual is PandoraBookReader.DiskBackedPages)
+            assertEquals(expected.size, actual.size)
+            for (i in expected.indices) assertEquals(expected[i], actual[i])
+            (actual as PandoraBookReader.DiskBackedPages).close()
+            assertTrue(dir.listFiles().orEmpty().none { it.name.endsWith(".pages") })
         } finally {
             dir.deleteRecursively()
         }
