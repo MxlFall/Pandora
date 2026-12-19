@@ -72,20 +72,47 @@
     const entries=(response.items||[]).map(row=>{const name=String(row[0]);metadataCache.set(pathKey([...path,name]),{size:Number(row[2])||0,thumbUrl:typeof row[4]==='string'?row[4]:'',date:Number(row[3])||0,created:null,modified:Number(row[3])||0});return [name,row[1]]});
     const value={timestamp:Date.now(),entries,path:[...path],limit,count:Number(response.count)||entries.length,truncated:!!response.truncated};
     dirCache.set(key,value);
-    while(dirCache.size>16||[...dirCache.values()].reduce((sum,x)=>sum+x.entries.length,0)>25000)removeDirectory(dirCache.keys().next().value);
+    while(dirCache.size>1&&(dirCache.size>16||[...dirCache.values()].reduce((sum,x)=>sum+x.entries.length,0)>25000))removeDirectory(dirCache.keys().next().value);
     return value;
+  }
+  // Assemble one complete directory before sorting or exposing select-all.
+  function acceptDirectoryPage(token,response){
+    if(!response.ok)throw Error(response.message||'Não foi possível abrir a pasta.');
+    const count=Number(response.count),next=Number(response.next),rows=response.items;
+    if(!Number.isSafeInteger(count)||!Number.isSafeInteger(next)||!Array.isArray(rows)||
+      count<0||next!==token.offset+rows.length||next>count||
+      (token.count!==null&&token.count!==count)||(next<count&&rows.length===0)||
+      rows.some(r=>!Array.isArray(r)||typeof r[0]!=='string'||typeof r[1]!=='string'))
+      throw Error('Resposta de listagem inválida.');
+    token.count=count;token.offset=next;token.rows.push(...rows);
+    return next===count;
   }
   function requestDirectory(path){
     const key=pathKey(path);if(directoryPending.has(key)||directoryErrors.has(key))return;
-    const token={epoch:directoryEpoch};directoryPending.set(key,token);
-    const id=sessionPrefix+(++counter);
-    callbacks.set(id,response=>{
-      if(directoryPending.get(key)!==token||token.epoch!==directoryEpoch)return;
+    const token={epoch:directoryEpoch,scanId:sessionPrefix+(++counter),offset:0,count:null,rows:[]};directoryPending.set(key,token);
+    const valid=()=>directoryPending.get(key)===token&&token.epoch===directoryEpoch;
+    const visible=()=>{const t=current();return t&&t.kind==='folder'&&pathKey(t.path)===key};
+    function finish(error){
+      if(!valid())return;
       directoryPending.delete(key);
-      if(response.ok)rememberDirectory(path,response,10000);else directoryErrors.set(key,response.message||'Não foi possível abrir a pasta.');
-      const tab=current();if((tab == null ? void 0 : tab.kind)==='folder'&&pathKey(tab.path)===key)render();
-    });
-    try{android.submit(id,'directoryList',JSON.stringify({path}))}catch(e){callbacks.delete(id);directoryPending.delete(key);directoryErrors.set(key,'Falha ao consultar a pasta.')}
+      if(error)directoryErrors.set(key,error);
+      else rememberDirectory(path,{items:token.rows,count:token.count,truncated:false},token.count);
+      if(visible()&&!deferGestureRefresh(current()))render();
+    }
+    function nextPage(){
+      if(!valid())return;
+      if(!visible()){directoryPending.delete(key);return}
+      const id=sessionPrefix+(++counter);
+      callbacks.set(id,response=>{
+        if(!valid())return;
+        if(!visible()){directoryPending.delete(key);return}
+        try{if(acceptDirectoryPage(token,response))finish();else nextPage()}
+        catch(e){finish(e.message||'Falha ao consultar a pasta.')}
+      });
+      try{android.submit(id,'directoryListPage',JSON.stringify({path,scanId:token.scanId,offset:token.offset}))}
+      catch(e){callbacks.delete(id);finish('Falha ao consultar a pasta.')}
+    }
+    nextPage();
   }
   const trashIds = new Map(),trashAliases=new Map();
   let trashError='';
@@ -378,7 +405,7 @@
     const tab=current(),activeFolder=(tab == null ? void 0 : tab.kind)==='folder'&&isNativeFolder(tab.path)&&pathKey(tab.path)===key;
     if(cached){
       dirCache.delete(key);dirCache.set(key,cached);
-      if(Date.now()-cached.timestamp<15000&&(!activeFolder||cached.limit>=10000||!cached.truncated))return cached.entries;
+      if(Date.now()-cached.timestamp<15000&&(!activeFolder||!cached.truncated))return cached.entries;
       if(activeFolder){if(!selectionMode)requestDirectory(path);return cached.entries}
     }
     if(renderingExplorer&&activeFolder&&!searchQuery(tab)){
@@ -424,7 +451,7 @@
     t._explorerSnapshot=all;
     const shown=Math.min(t._explorerLimit||explorerBatch,all.length);
     const stale=directoryErrors.has(key)?'<div class="explorer-notice">'+esc(directoryErrors.get(key))+' <button class="explorer-more" data-explorer-retry>'+iconLabel('refresh','Tentar novamente')+'</button></div>':'';
-    const warning=cached.truncated?'<p class="explorer-notice">'+iconLabel('info','Listagem limitada: '+cached.entries.length+' de '+cached.count+' itens.')+'</p>':'';
+    const warning=cached.truncated?'<p class="explorer-notice">'+iconLabel('info','Carregando listagem completa: '+cached.entries.length+' de '+cached.count+' itens.')+'</p>':'';
     return stale+warning+explorerGridHTML(t,all.slice(0,shown),prefs(t),false,'data-file','Pasta vazia.')+explorerMoreHTML(shown,all.length);
   };
   function appendExplorer(t){
@@ -816,10 +843,12 @@
   });
   // Native mixed-media session, retaining the visible list order.
   function openNativeMedia(queue, index=0, playQueue=false) {
+    const target=queue[index];
+    if(!target||!isNativeFolder(target.path)){toast('Mídia indisponível. Atualize a listagem.');return}
     const clean=queue.filter(f=>isNativeFolder(f.path));
-    if(!clean.length){toast('Nenhuma mídia disponível.');return}
-    const target=queue[index]||clean[0];
-    const found=clean.findIndex(f=>pathKey([...f.path,f.name])===pathKey([...target.path,target.name]));
+    const targetKey=galleryFileKey(target);
+    const found=clean.findIndex(f=>galleryFileKey(f)===targetKey);
+    if(found<0){toast('Mídia indisponível.');return}
     const start=Math.max(0,Math.min(clean.length-20000,Math.max(0,found-10000)));
     perform('mediaViewer',{items:clean.slice(start,start+20000).map(f=>[...f.path,f.name]),index:Math.max(0,found-start),playQueue},r=>{if(!r.ok)toast(r.message||'Não foi possível abrir a mídia.')});
   }
@@ -838,11 +867,13 @@
     return oldVideoQueue(queue,index);
   };
   galleryOpenMedia=function(full) {
-    const file=indexedMedia.find(f=>pathKey([...f.path,f.name])===pathKey(full));
-    if(!file)return;
-    const visible=((()=>{var _current; return (_current = current()) == null ? void 0 : _current._galleryVisibleMedia})())||[];
-    const queue=visible.length?visible:indexedMedia.filter(f=>pathKey(f.path)===pathKey(file.path));
-    const index=queue.findIndex(f=>pathKey([...f.path,f.name])===pathKey(full));
+    const key=pathKey(full),tab=current(),visible=tab&&tab._galleryVisibleMedia||[];
+    const visibleIndex=visible.findIndex(f=>galleryFileKey(f)===key);
+    if(visibleIndex>=0){openNativeMedia(visible,visibleIndex);return}
+    const file=indexedMedia.find(f=>galleryFileKey(f)===key);
+    if(!file){toast('Mídia indisponível. Atualize a Galeria.');return}
+    const folder=pathKey(file.path),queue=indexedMedia.filter(f=>pathKey(f.path)===folder);
+    const index=queue.indexOf(file);
     openNativeMedia(index<0?[file]:queue,index<0?0:index);
   };
   // Delay the first media scan until the gallery is opened.
