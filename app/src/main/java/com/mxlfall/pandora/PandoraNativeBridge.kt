@@ -1248,10 +1248,13 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val strokeArray=request.optJSONArray("strokes")
         val strokes=if(strokeArray==null)emptyList()else{
             require(strokeArray.length()<=200){"Quantidade de traços excessiva."}
+            var pointCount=0
             (0 until strokeArray.length()).map{index->
                 val stroke=strokeArray.getJSONObject(index)
                 val pointArray=stroke.getJSONArray("points")
                 require(pointArray.length() in 1..5000){"Traçado de desenho inválido."}
+                pointCount+=pointArray.length()
+                require(pointCount<=20000){"Quantidade de pontos de desenho excessiva."}
                 val points=(0 until pointArray.length()).map{pointIndex->
                     val point=pointArray.getJSONArray(pointIndex)
                     PandoraEditPoint(point.getDouble(0).toFloat(),point.getDouble(1).toFloat())

@@ -100,13 +100,14 @@ internal class PandoraImageEditorDialog(
         editor.setPadding(dp(8),dp(8),dp(8),dp(8))
         val root=LinearLayout(context).apply{
             orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(12));setBackgroundColor(palette.background)
+            layoutParams=ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT)
         }
         root.addView(editor,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
         val toolNames=listOf("Transformar","Recorte","Filtros","Desenho","Redimensionar")
         val toolRow=LinearLayout(context).apply{orientation=LinearLayout.HORIZONTAL}
         toolNames.forEachIndexed{index,name->
             val item=button(name){selectTool(EditorTool.values()[index])}
-            item.tag=index;toolRow.addView(item,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
+            item.tag=index;toolRow.addView(item,LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         val toolScroll=HorizontalScrollView(context).apply{isFillViewport=true;addView(toolRow)}
         root.addView(toolScroll,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,LinearLayout.LayoutParams.WRAP_CONTENT))

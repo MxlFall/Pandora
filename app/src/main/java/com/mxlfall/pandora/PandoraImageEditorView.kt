@@ -76,9 +76,17 @@ internal class PandoraImageEditorView(context:Context):View(context){
         onSpecChanged?.invoke()
     }
     fun centerCrop(){
-        val source=original?:return
-        val transformed=PandoraImageEditorEngine.transformedSize(source.width,source.height,currentSpec.rotation)
-        spec=currentSpec.copy(crop=null)
+        if(original==null)return
+        val ratio=cropRatio
+        if(ratio!=null){applyCropRatio(ratio);return}
+        val current=currentSpec.crop
+        if(current==null){
+            spec=currentSpec.copy(crop=null)
+            onSpecChanged?.invoke()
+            return
+        }
+        val width=current.right-current.left;val height=current.bottom-current.top
+        spec=currentSpec.copy(crop=PandoraEditCrop((1f-width)/2f,(1f-height)/2f,(1f+width)/2f,(1f+height)/2f))
         onSpecChanged?.invoke()
     }
     fun release(){rendered?.recycle();rendered=null;currentStroke=null;drawingPoints.clear()}
