@@ -689,5 +689,5 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     e testes pelo CI; validação em aparelho pendente. Sem edição de tempos LRC,
     busca online ou novos contêineres de tags nesta etapa. Sem versão, assinatura
     ou APK.
-  - CI verde no run 50542407908 (commit 27ec47e), incluindo as duas novas সুইtes
-    de realocação de letras. Nenhum APK publicado.
+  - CI verde no run 50542407908 (commit 27ec47e), incluindo os novos
+    testes JVM de realocacao de letras. Nenhum APK publicado.
