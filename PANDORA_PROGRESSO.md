@@ -34,6 +34,33 @@ Validação: **compilação Kotlin e 189 testes unitários em sucesso** no
 Validações feitas pela CI: `compileDebugKotlin`, `compileDebugUnitTestKotlin` e
 `testDebugUnitTest`. Validação em aparelho (Moto E7) pendente.
 
+### Referências externas analisadas (19/12/2026)
+
+APKs recebidos via links do Google Drive (download estático no ambiente; sem
+execução/emulador). Análise por parsing do AndroidManifest binário (AXML) e
+listagem de conteúdo — sem decompilação de código.
+
+- **RS File Manager 2.3.2.tv** (`com.edili.filemanager`, XAPK): módulos de
+  seleção, ZIP, player de áudio, visualizador de imagem, FTP, USB/OTG, análise
+  de armazenamento, ocultar arquivos, multi-janela, temas, histórico, detalhes,
+  transferência, web share e editor Ace embutido nos assets. Usa ads,
+  Firebase e Dropbox — padrões que o Pandora não adota (offline/privacidade).
+- **EX File Manager 1.6.2** (`com.ace.ex.file.manager`, XAPK): mesma linhagem
+  arquitetural do RS (prefixo Ace), com módulos equivalentes e lixeira de
+  limpeza (`AceTrashCleanActivity`).
+- **Galeria 6.28.1** (`com.simplemobiletools.gallery.pro`, Simple Gallery Pro —
+  **open source GPL**): `ViewPagerActivity` (navegação paginada entre mídias),
+  `NewPhotoFetcher` (carga progressiva por serviço), `SearchActivity`,
+  `IncludedFoldersActivity`/`ExcludedFoldersActivity`/`HiddenFoldersActivity`
+  (filtros de pastas), `PanoramaPhotoActivity`/`PanoramaVideoActivity` (360°),
+  `NewPhotoEditActivity`/`NewVideoEditActivity`/`EditActivity` (edições) e
+  `PhotoVideoActivity`/`VideoPlayerActivity`. Como é open source, padrões de
+  código podem ser consultados no repositório do projeto original, respeitando
+  a licença; nenhum código foi copiado para o Pandora.
+
+Essas referências orientam os grupos de galeria/visualizador sem copiar código
+proprietário e preservando a identidade visual do Pandora.
+
 ### Revisão da Galeria e visualizadores (grupo amplo, 19/12/2026)
 
 Referências APKs externas (RS File Manager, EX File Manager, Galeria) não foram
