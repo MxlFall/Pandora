@@ -525,7 +525,7 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
   - **Explorador clássico acessível**: `LocalExplorerActivity` (Compose) e a ação
     `classic` do bridge existiam, mas nenhum script abria a tela. Novo item
     "Explorador clássico" no drawer de navegação (somente Android), com escolha da
-    raiz da aba atual ou fallback para o primeiro armazenamento e treatment de
+    raiz da aba atual ou fallback para o primeiro armazenamento e tratamento de
     erros via toast. Bridge reforçado: raiz ausente gera erro legível em vez de
     `!!` (NullPointerException).
   - **Corrigido filtro de pastas incluídas no Android**: o adaptador sobrescreve
