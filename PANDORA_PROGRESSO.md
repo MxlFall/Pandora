@@ -78,8 +78,8 @@ quem estiver programando. Observações de verificação do Vibe estão no final
 | Progresso de leitura | 🟡 |
 | Capas dos livros e quadrinhos | 🟡 |
 | Organização por coleções | 🟢 |
-| Otimização de arquivos grandes | ⚪ |
-| Revisão completa dos leitores | ⚪ |
+| Otimização de arquivos grandes | 🟡 |
+| Revisão completa dos leitores | 🟡 |
 
 ### Grupo 4 — Música e áudio
 | Trabalho | Estado |
@@ -615,3 +615,23 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     leitura/exportação); estruturas avançadas não suportadas caem para a prévia
     achatada; validação com arquivos reais do usuário no aparelho pendente para
     o próximo APK. Item adicionado à lista do Grupo 2 como 🟢 no código.
+
+- Grupo 3 — Leitura de livros grandes e testes do parser (19/12/2026):
+  - **EPUB com memória limitada em livros grandes**: o leitor agora pagina os
+    capítulos para um armazenamento que começa em memória e **derrama para um
+    arquivo temporário em disco** após 1M caracteres, lendo somente a página
+    pedida (`DiskBackedPages`). Livros EPUB até 32M caracteres passam a ser
+    aceitos com memória bounded; cada capítulo individual mantém limite de 4M
+    caracteres para conter o pico de parsing. O arquivo temporário é removido
+    no fechamento da activity. DOCX/FB2 mantêm o limite atual de 4M caracteres.
+  - **Parser testável em JVM**: `PandoraBookReader` usa
+    `XmlPullParserFactory` em vez de `android.util.Xml`, com dependência de teste
+    kxml2. Nova suíte `PandoraBookReaderTest`: EPUB pequeno em memória,
+    compatibilidade sem diretório temporário, derrame para disco com leitura
+    idêntica página a página e limpeza do arquivo, rejeição de EPUB
+    criptografado e de capítulo externo, leitura DOCX e FB2, e preservação de
+    pares substitutos na fronteira de páginas.
+  - Status do Grupo 3 atualizado: "Otimização de arquivos grandes" e "Revisão
+    completa dos leitores" passam a 🟡 (EPUB grande resolvido no código; DOCX/FB2
+    grandes e validação em aparelho permanecem). Compilação e testes pelo CI.
+    Sem versão, assinatura ou APK.

@@ -490,7 +490,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                 "text"->Rendered(PandoraDocumentFormats.count(source.length(),PandoraDocumentFormats.TEXT_BYTES),PandoraDocumentFormats.textPage(source,target))
                 "hex"->Rendered(PandoraDocumentFormats.count(source.length(),PandoraDocumentFormats.HEX_BYTES),PandoraDocumentFormats.hex(PandoraDocumentFormats.read(source,target*PandoraDocumentFormats.HEX_BYTES,PandoraDocumentFormats.HEX_BYTES),target*PandoraDocumentFormats.HEX_BYTES))
                 "docx","epub","fb2"->{
-                    val content=bookPages?:PandoraBookReader.read(source,kind).also{bookPages=it}
+                    val content=bookPages?:PandoraBookReader.read(source,kind,cacheDir).also{bookPages=it}
                     Rendered(content.size.toLong(),content[target.coerceIn(0,content.lastIndex.toLong()).toInt()])
                 }
                 "pdf"->pdf(source,target)
@@ -1331,5 +1331,5 @@ class PandoraDocumentActivity:ComponentActivity(){
         }
         super.onStop()
     }
-    override fun onDestroy(){dead=true;++generation;pagePickerDialog?.dismiss();pagePickerJob?.cancel(true);pagePickerWorker.shutdownNow();ui.removeCallbacksAndMessages(null);worker.shutdownNow();player?.let{p->audioListener?.let{p.removeListener(it)};PandoraPlaybackService.disarm(this,p);PandoraAudioEffects.release(p);p.release()};audioListener=null;player=null;if(::pageImage.isInitialized){pageImage.animate().cancel();pageImage.setImageDrawable(null);pageImage.closeRegions()};if(::neighborPage.isInitialized){neighborPage.animate().cancel();neighborPage.setImageDrawable(null)};adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear();bitmap?.recycle();if(::session.isInitialized)session.onClose?.invoke();super.onDestroy()}
+    override fun onDestroy(){dead=true;++generation;pagePickerDialog?.dismiss();pagePickerJob?.cancel(true);pagePickerWorker.shutdownNow();ui.removeCallbacksAndMessages(null);worker.shutdownNow();player?.let{p->audioListener?.let{p.removeListener(it)};PandoraPlaybackService.disarm(this,p);PandoraAudioEffects.release(p);p.release()};audioListener=null;player=null;if(::pageImage.isInitialized){pageImage.animate().cancel();pageImage.setImageDrawable(null);pageImage.closeRegions()};if(::neighborPage.isInitialized){neighborPage.animate().cancel();neighborPage.setImageDrawable(null)};adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear();bitmap?.recycle();if(::session.isInitialized)session.onClose?.invoke();(bookPages as? PandoraBookReader.DiskBackedPages)?.close();super.onDestroy()}
 }

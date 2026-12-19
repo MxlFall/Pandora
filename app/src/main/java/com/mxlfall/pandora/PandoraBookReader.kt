@@ -1,7 +1,7 @@
 package com.mxlfall.pandora
 
-import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserFactory
 import java.io.File
 import java.io.InputStream
 import java.io.FilterInputStream
@@ -12,6 +12,8 @@ import java.util.zip.ZipFile
 internal object PandoraBookReader {
     private const val MAX_XML=16L*1024*1024
     private const val MAX_BOOK=4_000_000
+    private const val LARGE_EPUB_CHARS=32_000_000
+    private const val SPILL_AFTER=1_000_000
     private const val PAGE=8000
     private class Limited(input:InputStream):FilterInputStream(input){
         private var readBytes=0L
@@ -21,7 +23,7 @@ internal object PandoraBookReader {
     }
     private fun parse(input:InputStream,visit:(XmlPullParser,Int)->Unit){
         Limited(input).use{stream->
-            val x=Xml.newPullParser()
+            val x=XmlPullParserFactory.newInstance().newPullParser()
             x.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES,true)
             x.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL,false)
             x.setInput(stream,null)
@@ -138,7 +140,7 @@ internal object PandoraBookReader {
         return resolve(opf,href)
     }
 
-    private fun epub(zip:ZipFile):List<String>{
+    private fun epub(zip:ZipFile,tempDir:File?,spillAfter:Int):List<String>{
         if(zip.getEntry("META-INF/encryption.xml")!=null)error("EPUB protegido ou com recursos criptografados. Use um leitor compatível.")
         var opf=""
         parse(entry(zip,"META-INF/container.xml")){x,event->
@@ -155,16 +157,18 @@ internal object PandoraBookReader {
                 "itemref"->{x.getAttributeValue(null,"idref")?.let{spine.add(it)};require(spine.size<=1000){"EPUB com muitos capítulos."}}
             }
         }
-        val result=mutableListOf<String>();var total=0
+        val store=PageStore();var total=0
+        val maxChars=if(tempDir!=null)LARGE_EPUB_CHARS else MAX_BOOK
         for(id in spine){
             val href=manifest[id]?:continue
             val text=prose(entry(zip,resolve(opf,href)))
             if(text.isBlank())continue
-            total+=text.length;require(total<=MAX_BOOK){"Livro acima do limite de texto deste leitor."}
-            result.addAll(pages(text))
+            require(text.length<=MAX_BOOK){"Capítulo de EPUB grande demais para este leitor."}
+            total+=text.length;require(total<=maxChars){"Livro acima do limite de texto deste leitor."}
+            for(page in pages(text))store.add(page,tempDir,spillAfter)
         }
-        require(result.isNotEmpty()){"Nenhum texto legível encontrado no EPUB."}
-        return result
+        require(store.isNotEmpty()){"Nenhum texto legível encontrado no EPUB."}
+        return store.finish()
     }
     private fun pages(text:String):List<String>{
         require(text.isNotBlank()){"Nenhum texto legível encontrado. Imagens e documentos digitalizados ainda não são renderizados."}
@@ -180,11 +184,65 @@ internal object PandoraBookReader {
         }
         return result
     }
-    fun read(file:File,kind:String):List<String>{
+    /** Lista de páginas persistida em arquivo temporário: lê somente a página pedida,
+     *  limitando a memória em livros grandes. O arquivo é removido em close(). */
+    internal class DiskBackedPages private constructor(private val file:File):AbstractList<String>() {
+        private val offsets=mutableListOf<Long>()
+        private val lengths=mutableListOf<Int>()
+        private val raf=java.io.RandomAccessFile(file,"rw")
+        companion object {
+            fun create(dir:File):DiskBackedPages {
+                dir.mkdirs()
+                return DiskBackedPages(File.createTempFile(".pandora-book-",".pages",dir))
+            }
+        }
+        fun append(page:String){
+            val bytes=page.toByteArray(Charsets.UTF_8)
+            raf.seek(raf.length())
+            offsets.add(raf.length());lengths.add(bytes.size)
+            raf.write(bytes)
+        }
+        override val size:get()=offsets.size
+        override fun get(index:Int):String{
+            if(index !in offsets.indices)throw IndexOutOfBoundsException(index.toString())
+            raf.seek(offsets[index])
+            val bytes=ByteArray(lengths[index])
+            raf.readFully(bytes)
+            return String(bytes,Charsets.UTF_8)
+        }
+        fun close(){
+            runCatching{raf.close()}
+            runCatching{file.delete()}
+        }
+    }
+
+    /** Acumula páginas em memória até o limite e derrama para disco em livros grandes. */
+    private class PageStore {
+        private val memory=mutableListOf<String>()
+        private var disk:DiskBackedPages?=null
+        private var chars=0
+        fun add(page:String,tempDir:File?,spillAfter:Int){
+            disk?.let{it.append(page);return}
+            if(tempDir!=null&&chars+page.length>spillAfter){
+                val created=DiskBackedPages.create(tempDir)
+                for(existing in memory)created.append(existing)
+                memory.clear()
+                created.append(page)
+                disk=created
+            }else{
+                memory.add(page)
+                chars+=page.length
+            }
+        }
+        fun isNotEmpty()=disk!=null||memory.isNotEmpty()
+        fun finish():List<String> = disk ?: memory
+    }
+
+    fun read(file:File,kind:String,tempDir:File?=null,spillAfter:Int= SPILL_AFTER):List<String>{
         if(kind=="fb2")return pages(prose(file.inputStream(),true))
         return ZipFile(file).use{zip->
             require(zip.size()<=20000){"Documento com entradas demais."}
-            when(kind){"docx"->docx(zip);"epub"->epub(zip);else->error("Formato de livro não suportado.")}
+            when(kind){"docx"->docx(zip);"epub"->epub(zip,tempDir,spillAfter);else->error("Formato de livro não suportado.")}
         }
     }
 }
