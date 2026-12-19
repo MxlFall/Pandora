@@ -549,3 +549,22 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     seleção — 35 aprovações; `node --check` sem erros nos scripts. Compilação
     Kotlin e regressões pelo CI automático; validação em aparelho pendente.
     Sem mudança de versão, assinatura ou APK.
+
+- Lixeira — miniaturas e informações dos itens (19/12/2026):
+  - Corrigido o fallback de miniaturas do grid do explorador: itens da Lixeira
+    eram ignorados quando o `thumbUrl` não vinha da listagem; agora o alias da
+    Lixeira é convertido para o caminho nativo (`trashNativePath`) e a miniatura
+    é gerada sob demanda pelo bridge, com cache. Pastas normais inalteradas.
+  - Itens da Lixeira exibem o **caminho original** do arquivo abaixo do nome no
+    modo grade (oculto em lista/compacto para manter as linhas compactas) e, no
+    modo lista grande, priorizam a **data de exclusão** em vez da modified do
+    arquivo. Metadados da listagem native incluem o campo `original`.
+  - Verificado no código nativo: abertura de imagens/vídeos (`mediaViewer`),
+    documentos (`documentViewer`), "Abrir com", navegação em subpastas da
+    Lixeira e miniaturas de APK/PDF/EPUB/áudio usam `readFile`, que já aceita
+    caminhos da Lixeira; `mediaAllowed` também cobre a pasta da lixeira.
+  - Testes locais em Node extraindo as funções reais: 9 verificações da Lixeira
+    (fallback de miniatura, origem no grid, data de exclusão) aprovadas, mais as
+    35 verificações anteriores sem regressões; `node --check` sem erros. CI
+    automático valida compilação e regressões; validação visual em aparelho
+    pendente para o próximo APK. Sem mudança de versão, assinatura ou APK.

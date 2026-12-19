@@ -408,7 +408,7 @@
           trashAliases.set(entry.id,name);
         }
         trashIds.set(name,{id:entry.id,name:entry.name,original:entry.original,date:entry.date});
-        metadataCache.set(pathKey([...path,name]),{size:Number(entry.size)||0,originalName:entry.name,thumbUrl:entry.thumbUrl||'',date:entry.date,modified:Number(entry.modified)||entry.date,created:null,available:entry.available!==false});
+        metadataCache.set(pathKey([...path,name]),{size:Number(entry.size)||0,originalName:entry.name,thumbUrl:entry.thumbUrl||'',date:entry.date,modified:Number(entry.modified)||entry.date,created:null,available:entry.available!==false,original:typeof entry.original==='string'?entry.original:''});
         return [name,entry.type];
       });
       dirCache.set(key,{timestamp:Date.now(),entries,path:[...path],limit:entries.length,count:entries.length,truncated:false});
@@ -643,6 +643,13 @@
     const glyph=apk?'app':book?'books':audio?'music':file.type==='video'?'video':'image';
     return '<span class="file-media-thumb explorer-deferred-thumb">'+icon(glyph)+'<img class="explorer-pending-thumb" data-explorer-thumb="'+esc(pathKey(path))+'"'+(src?' data-explorer-thumb-url="'+esc(src)+'"':'')+' decoding="async" alt="">'+thumbnailTypeBadge(apk?'app':book?'doc':audio?'audio':file.type,file.name)+'</span>';
   };
+  function explorerThumbFallbackUrl(key){
+    try{
+      const parts=JSON.parse(key),native=parts[0]==='Lixeira'?trashNativePath(parts):parts;
+      if(!native)return '';
+      return thumbnailFor({path:native.slice(0,-1),name:native[native.length-1]})||'';
+    }catch(_){return ''}
+  }
   let explorerThumbObserver=null,explorerThumbFrame=0,explorerThumbEpoch=0;
   function refreshExplorerThumbs(){
     if(explorerThumbObserver)explorerThumbObserver.disconnect();explorerThumbObserver=null;
@@ -653,7 +660,7 @@
     function pump(){explorerThumbFrame=0;if(epoch!==explorerThumbEpoch)return;let n=0;
       for(const img of queue){queue.delete(img);if(!img.isConnected||!img.hasAttribute('data-explorer-thumb'))continue;
         const key=img.dataset.explorerThumb;let url=img.dataset.explorerThumbUrl||'';img.removeAttribute('data-explorer-thumb');img.removeAttribute('data-explorer-thumb-url');
-        if(!url)try{const parts=JSON.parse(key);if(parts[0]!=='Lixeira')url=thumbnailFor({path:parts.slice(0,-1),name:parts[parts.length-1]})||'';}catch(_){}
+        if(!url)url=explorerThumbFallbackUrl(key);
         if(url){img.addEventListener('load',()=>{img.classList.remove('explorer-pending-thumb');if(img.parentElement)img.parentElement.classList.add('has-explorer-preview');},{once:true});img.src=url;}else img.remove();
         if(++n>=4)break;
       }
