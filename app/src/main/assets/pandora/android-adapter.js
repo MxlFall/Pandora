@@ -2056,7 +2056,7 @@
       }
     }catch(e){scan.result={ok:false,message:'Falha na leitura do índice.'}}
     const now=Date.now();
-    if(!scan.keepOld&&shouldPublishIndex(scan,now)){scan.publishedCount=scan.rows.length;scan.lastPublish=now;publishModuleRows(scan.rows);moduleRenderIfVisible()}
+    if(!scan.keepOld&&shouldPublishIndex(scan,now)){scan.publishedCount=scan.rows.length;scan.lastPublish=now;publishModuleRows(scan.rows.slice());moduleRenderIfVisible()}
     if(scan.result&&(!scan.result.ok||scan.offset>=Number(scan.result.count||0))){
       clearInterval(scan.timer);moduleScan=null;
       if(scan.nativeDone)releaseIndexSnapshot(scan.id);
