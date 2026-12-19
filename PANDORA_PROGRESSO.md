@@ -1,5 +1,21 @@
 # Pandora · reconstrução 0.39
 
+## Planejamento da atualização (19/12/2026)
+
+1. **Gerenciador de arquivos e desempenho — iniciado:** E/S do explorador em
+   thread de I/O, debounce de atualização, seleção com arraste/intervalo,
+   miniaturas com cache em disco LRU e suporte a APK/XAPK/PSD/SVG, remoção de
+   ações decorativas. Implementado e validado no CI; **falta teste em aparelho**.
+2. **Galeria e visualizadores — iniciado:** revisão estrutural concluída e filtro
+   de pastas excluídas implementado. Demais recursos já existiam na base 0.39.
+   **Falta teste em aparelho.**
+3. **Biblioteca e leitores — pendente** de grupo dedicado nesta branch.
+4. **Música e áudio — pendente** de grupo dedicado.
+5. **Integração, revisão dos demais módulos e acabamento — pendente.**
+6. **Validação e lançamento — pendente** (validação em aparelho, versão e
+   publicação somente com autorização do mantenedor).
+
+
 ## Sessão Vibe — branch `vibe/pandora-039-3f2f4d` (19/12/2026)
 
 Base: topo de `reconstrucao/pandora-0.39` (autorizado pelo mantenedor). Branches
