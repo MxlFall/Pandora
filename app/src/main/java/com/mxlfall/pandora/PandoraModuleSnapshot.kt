@@ -8,6 +8,7 @@ import org.json.JSONObject
 internal class PandoraModuleSnapshot(val id:String){
     private val rows=ArrayList<JSONObject>()
     @Synchronized fun add(row:JSONObject){rows.add(row)}
+    @Synchronized fun clear(){rows.clear();rows.trimToSize()}
     @Synchronized fun page(offset:Int,limit:Int=180):JSONObject{
         val start=offset.coerceIn(0,rows.size)
         val end=minOf(start+limit.coerceIn(1,180),rows.size)
