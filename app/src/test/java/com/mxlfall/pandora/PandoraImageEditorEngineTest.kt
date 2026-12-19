@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PandoraImageEditorEngineTest {
+    private fun assertCrop(expected:PandoraEditCrop,actual:PandoraEditCrop?){
+        val value=actual?:throw AssertionError("Recorte nulo")
+        assertEquals(expected.left,value.left,0.0001f)
+        assertEquals(expected.top,value.top,0.0001f)
+        assertEquals(expected.right,value.right,0.0001f)
+        assertEquals(expected.bottom,value.bottom,0.0001f)
+    }
+
     @Test fun rotationSwapsDimensionsOnlyForRightAngles(){
         assertEquals(1200 to 800,PandoraImageEditorEngine.transformedSize(1200,800,0))
         assertEquals(800 to 1200,PandoraImageEditorEngine.transformedSize(1200,800,90))
@@ -21,9 +29,9 @@ class PandoraImageEditorEngineTest {
 
     @Test fun cropFollowsRotationAndFlips(){
         val crop=PandoraEditCrop(.1f,.2f,.6f,.8f)
-        assertEquals(PandoraEditCrop(.2f,.1f,.8f,.6f),PandoraImageEditorEngine.rotateCrop(crop,1))
-        assertEquals(PandoraEditCrop(.4f,.2f,.9f,.8f),PandoraImageEditorEngine.flipCrop(crop,true,false))
-        assertEquals(PandoraEditCrop(.1f,.2f,.6f,.8f),PandoraImageEditorEngine.rotateCrop(PandoraImageEditorEngine.rotateCrop(crop,1),3))
+        assertCrop(PandoraEditCrop(.2f,.1f,.8f,.6f),PandoraImageEditorEngine.rotateCrop(crop,1))
+        assertCrop(PandoraEditCrop(.4f,.2f,.9f,.8f),PandoraImageEditorEngine.flipCrop(crop,true,false))
+        assertCrop(crop,PandoraImageEditorEngine.rotateCrop(PandoraImageEditorEngine.rotateCrop(crop,1),3))
     }
 
     @Test fun resizeCanUseWidthHeightOrFreeDimensions(){
