@@ -47,6 +47,25 @@ Implementado (código revisado por diff; **nenhuma compilação ou teste executa
   versionCode 86+, a confirmar contra o maior versionCode distribuído e o APK
   instalado. Application ID e chave de assinatura preservados; nenhum APK publicado.
 
+### Rodada CI (run 50522870609 — falha de compilação e correções)
+
+- Build manual do Actions falhou em `:app:compileDebugKotlin` com 17 erros.
+  Correções no commit `45d3522`: gesture reescrito sem `viewConfiguration`,
+  timeout e `scrollBy` (ativação por flag de `onLongClick`, coordenadas em
+  root); `decodeBytes` com nulidade explícita; `trimDiskCache` com
+  `minByOrNull`; SVG/SVGZ rasterizado com androidsvg (dependency já existente),
+  seguro e limitado à dimensão pedida. Auto-scroll removido desta rodada e
+  remanejado para depois da compilação verde.
+- **Descoberta estrutural:** a base `reconstrucao/pandora-biblioteca` está 93
+  commits atrás do topo de `reconstrucao/pandora-0.39` (trabalho de estabilidade,
+  índice e workflows `android-checks.yml`/`android-selection-smoke.yml` ausentes).
+  Os arquivos Gradle são idênticos entre as bases, e a 0.39 compila Kotlin no CI
+  (`Pandora Reconstruction Checks` em sucesso). Rebase da branch de trabalho
+  sobre o topo da 0.39 aguarda decisão do mantenedor; as 2 commits exclusivo da
+  biblioteca (ordenação natural ZIP/CBZ e docs) serão preservados.
+- Próximo passo: nova execução manual do workflow Android Debug APK na branch
+  (o agente não tem permissão de `workflow_dispatch` — HTTP 403).
+
 Limitações e pendências deste grupo:
 
 1. **Compilação pendente:** sem JDK/Android SDK no ambiente. A branch não está na lista de push do `android-release.yml`; validar com `workflow_dispatch` (Android Debug APK) e rodar os testes unitários antes de integrar.
