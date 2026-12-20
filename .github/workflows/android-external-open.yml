@@ -1,11 +1,22 @@
 name: Pandora external URI smoke
 on:
   push:
-    branches: [reconstrucao/pandora-0.39]
+    branches: [reconstrucao/pandora-0.39, vibe/pandora-039-3f2f4d]
     paths:
       - '.github/workflows/android-external-open.yml'
       - '.github/scripts/test-external-open.sh'
       - '.github/fixtures/external-open/**'
+      - 'app/build.gradle.kts'
+      - 'app/src/main/AndroidManifest.xml'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraExternal*.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraNativeBridge.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraWebActivity.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraMediaActivity.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraDocumentActivity.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraDocumentFormats.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraArchiveFormats.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraFileTasks.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraPathPolicy.kt'
   workflow_dispatch:
 permissions:
   contents: read

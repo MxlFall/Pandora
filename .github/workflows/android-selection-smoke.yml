@@ -1,17 +1,34 @@
 name: Pandora selection runtime smoke
 on:
   push:
-    branches: [reconstrucao/pandora-0.39]
+    branches: [reconstrucao/pandora-0.39, vibe/pandora-039-3f2f4d]
     paths:
       - '.github/workflows/android-selection-smoke.yml'
       - '.github/scripts/test-selection-runtime.sh'
       - '.github/scripts/selection-runtime.cjs'
       - '.github/fixtures/selection-input/**'
+      - 'app/build.gradle.kts'
+      - 'app/src/main/AndroidManifest.xml'
       - 'app/src/main/assets/pandora/app.js'
       - 'app/src/main/assets/pandora/android-adapter.js'
       - 'app/src/main/assets/pandora/style.css'
+      - 'app/src/main/java/com/mxlfall/pandora/ExplorerSelection.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/FilePreview.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/LocalExplorerActivity.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/LocalFileOperations.kt'
       - 'app/src/main/java/com/mxlfall/pandora/PandoraNativeBridge.kt'
       - 'app/src/main/java/com/mxlfall/pandora/PandoraWebActivity.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraMediaActivity.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraDocumentActivity.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraDocumentFormats.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraBookReader.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraLyrics.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraFileTasks.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraTrash.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraSafStorage.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraThumbnailKey.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraPathPolicy.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraPathLocks.kt'
       - 'app/src/main/java/com/mxlfall/pandora/PandoraIndexSnapshot.kt'
       - 'app/src/main/java/com/mxlfall/pandora/PandoraMediaIndex.kt'
       - 'app/src/main/java/com/mxlfall/pandora/PandoraModuleIndex.kt'
