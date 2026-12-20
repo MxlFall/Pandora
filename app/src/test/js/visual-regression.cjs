@@ -53,12 +53,31 @@ assert.deepEqual(propertyStats({ok:true,files:2,folders:3,selectedFolders:1,byte
 assert.deepEqual(propertyStats({ok:false},true),{files:'Indisponível',folders:'Indisponível',bytes:'Indisponível'});
 assert.match(source,/Renomear em lote','Apagar/);
 
+let favoriteSaves=0;
+const favoriteTools=new Function('pathKey','saveFavorites','let favorites=[["root","A"],["root","B"],["else","A"]];'+extract('function allFavoritePaths(','function favoriteType(')+';return {allFavoritePaths,toggleFavoritePaths,get favorites(){return favorites}}')(JSON.stringify,()=>favoriteSaves++);
 const favoriteCode=extract('function galleryAllFavorites(','function gallerySelectionAction(');
-const allFav=new Function('favorites','pathKey','galleryFileKey',favoriteCode+';return galleryAllFavorites')([['root','a.jpg']],JSON.stringify,f=>JSON.stringify([...f.path,f.name]));
-assert.equal(allFav([{path:['root'],name:'a.jpg'}]),true);
-assert.equal(allFav([{path:['root'],name:'b.jpg'}]),false);
+const allFav=new Function('allFavoritePaths',favoriteCode+';return galleryAllFavorites')(favoriteTools.allFavoritePaths);
+assert.equal(allFav([{path:['root'],name:'A'}]),true);
+assert.equal(allFav([{path:['root'],name:'missing'}]),false);
 assert.equal(allFav([]),false);
-assert.equal(allFav([{path:['root'],name:'a.jpg'},{path:['root'],name:'b.jpg'}]),false);
+assert.equal(allFav([{path:['root'],name:'A'},{path:['root'],name:'B'}]),true);
+assert.equal(favoriteTools.toggleFavoritePaths([['root','A'],['root','B']]),true);
+assert.deepEqual(favoriteTools.favorites,[['else','A']]);
+assert.equal(favoriteSaves,1);
+assert.equal(favoriteTools.toggleFavoritePaths([['root','A'],['root','B']]),false);
+assert.deepEqual(favoriteTools.favorites,[['else','A'],['root','A'],['root','B']]);
+assert.equal(favoriteSaves,2);
+assert.equal(favoriteTools.toggleFavoritePaths([['root','A'],['new','C']]),false);
+assert.deepEqual(favoriteTools.favorites,[['else','A'],['root','A'],['root','B'],['new','C']]);
+assert.equal(favoriteTools.toggleFavoritePaths([['root','A']],true),true);
+assert.deepEqual(favoriteTools.favorites,[['else','A'],['root','B'],['new','C']]);
+assert.equal(favoriteTools.toggleFavoritePaths([]),false);
+assert.equal(favoriteSaves,4);
+const moduleFavoriteLabel=new Function('allFavoritePaths',adapter.slice(adapter.indexOf('  function moduleFavoriteLabel('),adapter.indexOf('  function moduleOptionsDialog('))+';return moduleFavoriteLabel')(favoriteTools.allFavoritePaths);
+assert.equal(moduleFavoriteLabel([{path:['root','B']}]),'Remover dos favoritos');
+assert.equal(moduleFavoriteLabel([{path:['root','A']}]),'Adicionar aos favoritos');
+assert.equal(moduleFavoriteLabel([{path:['root','B']},{path:['root','A']}]),'Adicionar aos favoritos');
+assert.match(adapter,/toggleFavoritePaths\(\[r\.path\]\)/);
 
 const albumStart=adapter.indexOf('  function buildGalleryAlbums('),albumEnd=adapter.indexOf('  galleryMedia=function(tab)',albumStart);
 assert.ok(albumStart>=0&&albumEnd>albumStart);
@@ -206,7 +225,7 @@ console.log('Pandora hold/move/release and inclusive range controller checks OK'
 
 // Physical album folder selection and saved shortcuts are path-keyed and never delete files.
 const pathActions=extract('function pathSelectedRows(','const pathSelectionBar=');
-new Function('assert',pathActions+`
+new Function('assert',pathActions+extract('function allFavoritePaths(','function favoriteType(')+`
 let favorites=[['root','A'],['root','B'],['else','A']];const pathKey=JSON.stringify,selected=new Set([pathKey(['root','A']),pathKey(['root','B'])]),t={kind:'favorites',selected};
 const rows=favorites.map(path=>({path})),model={byKey:new Map(rows.map(r=>[pathKey(r.path),r])),order:new Map(rows.map((r,i)=>[pathKey(r.path),i]))};
 const selectionModel=()=>model;let saved=0,exited=0;const saveFavorites=()=>saved++,exitSelection=()=>exited++,toast=()=>{};

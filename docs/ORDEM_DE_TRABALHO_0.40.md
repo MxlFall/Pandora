@@ -76,7 +76,7 @@ Aceite: SHA-256 do áudio decodificado inalterado após editar só as tags.
 
 1. **Avisos de beta, teste ou demonstração** removidos das telas em uso. Preservar avisos de permissão, erro, segurança e confirmação de ação irreversível.
 2. **Configurações gerais e específicas** com uma única fonte de verdade, acessíveis por ambos os caminhos, sem duplicação.
-3. **Hatchable:** `web-preview/` já foi removido (commits `33930ce`–`089535b`). Restam `docs/HATCHABLE_ANDROID_INTEGRACAO.md` (fluxo obsoleto) e menções a `web-preview` em documentos históricos. Remover ou marcar como histórico.
+3. **Hatchable:** `web-preview/` já foi removido (commits `33930ce`–`089535b`). `docs/HATCHABLE_ANDROID_INTEGRACAO.md` foi marcado como histórico; menções restantes em documentos antigos devem ser mantidas apenas como registro, sem reapresentar o fluxo obsoleto como arquitetura atual.
 4. Padronizar menus compactos, com ícones, sem textos descritivos repetidos, e o comportamento do botão Voltar (fecha só a camada mais recente).
 
 Aceite: nenhum aviso de beta visível; Voltar retorna à origem com o contexto preservado.

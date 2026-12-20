@@ -110,13 +110,13 @@ quem estiver programando. Observações de verificação do Vibe estão no final
 | Padronização das barras de ferramentas | 🟡 |
 | Padronização dos modos de seleção | 🟡 |
 | Integração entre os módulos | 🟡 |
-| Revisão dos favoritos | ⚪ |
+| Revisão dos favoritos | 🟡 |
 | Revisão do módulo de aplicativos | ⚪ |
 | Revisão do conversor | 🟡 |
 | Revisão dos arquivos compactados | ⚪ |
 | Revisão do armazenamento interno e SD | 🟡 |
 | Eliminação de funções redundantes | 🟡 |
-| Correção de funções sem funcionamento | ⚪ |
+| Correção de funções sem funcionamento | 🟡 |
 | Otimização geral da interface | 🟡 |
 | Revisão de permissões | 🟡 |
 
@@ -148,6 +148,18 @@ quem estiver programando. Observações de verificação do Vibe estão no final
   no fim da atualização, após a geração do APK.**
 
 
+- **Grupo 5 — favoritos e acabamento (19/12/2026):** a lógica de favoritos foi
+  unificada entre explorador, Galeria e módulos. Nos módulos, a ação agora alterna
+  entre adicionar e remover, inclusive em seleção múltipla; seleções mistas preservam
+  os favoritos já existentes e não duplicam entradas. Os rótulos da barra e do menu
+  acompanham o estado atual. Nenhum arquivo é apagado por essa ação.
+  `docs/HATCHABLE_ANDROID_INTEGRACAO.md` foi marcado como histórico, pois o
+  `web-preview/hatchable` não existe mais na arquitetura atual.
+  Verificação local: sintaxe de todos os scripts JS e
+  `node app/src/test/js/visual-regression.cjs` aprovados, incluindo os novos casos de
+  favoritos. Playwright não está instalado no ambiente local; compilação Android,
+  teste de interface no WebView e validação em aparelho continuam pendentes. Sem
+  alteração de versão, assinatura, release ou merge na `main`.
 - Grupo 2, "Seleção avançada na galeria" (⚪ na lista): já existe no código
   (toque longo, arraste e intervalo) e passou nos testes de instrumentação do CI
   (`selection-runtime`). Na prática está 🟢 no código; falta validação no Moto E7.

@@ -45,6 +45,14 @@ function removeChosenFavorites(){
  favorites=favorites.filter(path=>!keys.has(pathKey(path)));saveFavorites();hideMenu();exitSelection();toast(keys.size+' item(ns) removido(s) dos favoritos.');
 }
 function addFavorites(){const t=current();let added=0;for(const [name,type] of chosenItems(t)){const path=[...t.path,name];if(!favorites.some(x=>JSON.stringify(x)===JSON.stringify(path))){favorites.push(path);added++}}saveFavorites();hideMenu();exitSelection();toast(added?added+' item(ns) adicionado(s) aos favoritos':'Os itens já estão nos favoritos')}
+function allFavoritePaths(paths){const saved=new Set(favorites.map(pathKey)),keys=new Set(paths.map(pathKey));return keys.size>0&&[...keys].every(key=>saved.has(key))}
+function toggleFavoritePaths(paths,remove=allFavoritePaths(paths)){
+ if(!paths.length)return false;
+ const keys=new Set(paths.map(pathKey)),saved=new Set(favorites.map(pathKey));
+ if(remove)favorites=favorites.filter(path=>!keys.has(pathKey(path)));
+ else for(const path of paths){const key=pathKey(path);if(!saved.has(key)){saved.add(key);favorites.push([...path])}}
+ saveFavorites();return remove
+}
 function favoriteType(path,parents=null){if(path.length===1)return 'folder';const parent=path.slice(0,-1),name=path.slice(-1)[0];if(!parents){const row=itemsAt(parent).find(x=>x[0]===name);return row?row[1]:null}const key=pathKey(parent);if(!parents.has(key))parents.set(key,new Map(itemsAt(parent)));return parents.get(key).get(name)||null}
 function favoriteHTML(){const parents=new Map();return favorites.length?'<div class="favorite-list">'+favorites.map((path,i)=>{const type=favoriteType(path,parents);return '<div class="favorite-row"><button data-favorite-open="'+i+'" data-favorite-key="'+esc(pathKey(path))+'" class="favorite-open" aria-pressed="false">'+'<span class="favorite-preview">'+iconFor(type||'file')+(type?thumbnailFormatBadge(type,path.slice(-1)[0]):'')+'</span><span><strong>'+esc(path.slice(-1)[0])+'</strong><small>'+esc(displayPath(path)+(type?'':' · Indisponível'))+'</small></span></button><button data-favorite-remove="'+i+'" class="favorite-remove" aria-label="Remover dos favoritos">'+icon('close')+'</button></div>'}).join('')+'</div>':'<p class="empty-message">Nenhum favorito. Selecione uma pasta ou arquivo e use Adicionar aos favoritos.</p>'}
 
@@ -1882,15 +1890,13 @@ document.addEventListener('click',e=>{if(blockedClickUntil>Date.now()&&$('pages'
 function gallerySelected(t=current()){if(galleryAlbumMode(t))return [];const model=selectionModel(t);return [...t.selected].filter(k=>model.byKey.has(k)).sort((a,b)=>model.order.get(a)-model.order.get(b)).map(k=>model.byKey.get(k))}
 function pathSelectedRows(t){const model=selectionModel(t);return [...t.selected].filter(k=>model.byKey.has(k)).sort((a,b)=>model.order.get(a)-model.order.get(b)).map(k=>model.byKey.get(k));}
 function sameParentPaths(rows){return rows.length>0&&rows.every(r=>r.path.length>1&&pathKey(r.path.slice(0,-1))===pathKey(rows[0].path.slice(0,-1)));}
-function pathFavoriteLabel(t,rows){const saved=new Set(favorites.map(pathKey));return t.kind==='favorites'||(rows.length&&rows.every(r=>saved.has(pathKey(r.path))))?'Remover dos favoritos':'Adicionar aos favoritos';}
+function pathFavoriteLabel(t,rows){return t.kind==='favorites'||allFavoritePaths(rows.map(r=>r.path))?'Remover dos favoritos':'Adicionar aos favoritos';}
 function pathSelectionAction(t,action){
  if(action==='cancel'){exitSelection(false);return}
  const rows=pathSelectedRows(t);if(!rows.length)return;
  if(action==='favorite'){
-  const keys=new Set(rows.map(r=>pathKey(r.path))),saved=new Set(favorites.map(pathKey));
-  const remove=t.kind==='favorites'||[...keys].every(k=>saved.has(k));
-  if(remove)favorites=favorites.filter(p=>!keys.has(pathKey(p)));else for(const r of rows){if(!saved.has(pathKey(r.path))){favorites.push([...r.path]);saved.add(pathKey(r.path));}}
-  saveFavorites();exitSelection();toast(remove?'Removido dos favoritos. Nenhum arquivo foi apagado.':'Adicionado aos favoritos.');return
+  const remove=toggleFavoritePaths(rows.map(r=>r.path),t.kind==='favorites'||allFavoritePaths(rows.map(r=>r.path)));
+  exitSelection();toast(remove?'Removido dos favoritos. Nenhum arquivo foi apagado.':'Adicionado aos favoritos.');return
  }
  if(action==='info'){modal('Detalhes','<p>'+esc(rows.length+' '+(t.kind==='favorites'?'favorito(s)':'pasta(s)'))+'</p>'+(rows.length===1?'<p>'+esc(displayPath(rows[0].path))+'</p>':'')+'<button class="action" data-modal-action="close">OK</button>');return}
  if(action==='locate'&&sameParentPaths(rows)){
@@ -1906,8 +1912,7 @@ function updatePathSelectionBar(t){
  const rows=pathSelectedRows(t);pathSelectionBar.querySelectorAll('button').forEach(b=>{const a=b.dataset.pathSelection;b.disabled=a!=='cancel'&&(!rows.length||a==='locate'&&!sameParentPaths(rows));if(a==='favorite'){const label=pathFavoriteLabel(t,rows);if(b.getAttribute('aria-label')!==label){b.innerHTML=iconLabel('star',label.startsWith('Remover')?'Desfavoritar':'Favoritar');b.setAttribute('aria-label',label);}}});
 }
 function galleryAllFavorites(picked){
- const existing=new Set(favorites.map(pathKey));
- return picked.length>0&&picked.every(f=>existing.has(galleryFileKey(f)));
+ return allFavoritePaths(picked.map(f=>[...f.path,f.name]));
 }
 function gallerySelectionAction(action){
  if(action==='cancel'){exitSelection(false);return}
@@ -1919,10 +1924,8 @@ function gallerySelectionAction(action){
   const path=[...picked[0].path],names=picked.map(f=>f.name);exitSelection();makeTab(path.slice(-1)[0],path);const target=current();names.forEach(n=>target.selected.add(n));selectionMode=true;render();return;
  }
  if(action==='favorite'||action==='unfavorite'){
-  const selected=new Set(picked.map(galleryFileKey)),existing=new Set(favorites.map(pathKey));
-  if(action==='unfavorite'){favorites=favorites.filter(path=>!selected.has(pathKey(path)))}
-  else for(const f of picked){const path=[...f.path,f.name],key=pathKey(path);if(!existing.has(key)){existing.add(key);favorites.push(path)}}
-  saveFavorites();exitSelection();toast(action==='unfavorite'?'Removido dos favoritos':'Adicionado aos favoritos');return
+  const remove=toggleFavoritePaths(picked.map(f=>[...f.path,f.name]),action==='unfavorite');
+  exitSelection();toast(remove?'Removido dos favoritos':'Adicionado aos favoritos');return
  }
  if(action==='info'){
   const row=(label,value)=>'<div class="property-row"><span>'+esc(label)+':</span><span>'+esc(value)+'</span></div>';
