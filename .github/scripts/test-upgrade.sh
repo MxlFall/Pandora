@@ -81,21 +81,24 @@ adb shell wm dismiss-keyguard
 adb shell dumpsys activity activities | grep -i 'ResumedActivity' | head -3 || true
 adb logcat -d -s chromium:W | tail -10
 adb shell dumpsys webviewupdate | grep -i 'Current WebView' || true
-adb shell uiautomator dump /sdcard/pandora.xml
-adb exec-out cat /sdcard/pandora.xml > "$RUNNER_TEMP/home.xml"
 python3 - <<'PYTHON'
 import os, re, subprocess, time, xml.etree.ElementTree as ET
 def label(n):
     return " ".join(n.get(k,"") for k in ("text","content-desc"))
 def screen():
-    subprocess.run(["adb","shell","uiautomator","dump","/sdcard/pandora.xml"],check=True)
-    raw=subprocess.check_output(["adb","exec-out","cat","/sdcard/pandora.xml"])
-    if not raw:return "",None
-    with open(os.environ["RUNNER_TEMP"]+"/home.xml","wb") as output:output.write(raw)
-    tree=ET.fromstring(raw)
-    result=" ".join(map(label,tree.iter("node")))
-    print("Screen",result[:420])
-    return result,tree
+    for attempt in range(3):
+        try:
+            subprocess.run(["adb","shell","uiautomator","dump","/sdcard/pandora.xml"],check=True,timeout=20)
+            raw=subprocess.check_output(["adb","exec-out","cat","/sdcard/pandora.xml"],timeout=20)
+            if not raw:raise ValueError("Resposta vazia do uiautomator")
+            tree=ET.fromstring(raw)
+            with open(os.environ["RUNNER_TEMP"]+"/home.xml","wb") as output:output.write(raw)
+            result=" ".join(map(label,tree.iter("node")))
+            print("Screen",result[:420])
+            return result,tree
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired,ET.ParseError,ValueError):
+            if attempt==2:raise
+            time.sleep(1)
 def wait_for(required,timeout=45):
     deadline=time.time()+timeout
     while True:
