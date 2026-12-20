@@ -85,25 +85,30 @@ adb shell uiautomator dump /sdcard/pandora.xml
 adb exec-out cat /sdcard/pandora.xml > "$RUNNER_TEMP/home.xml"
 python3 - <<'PYTHON'
 import os, re, subprocess, time, xml.etree.ElementTree as ET
-home=ET.parse(os.environ["RUNNER_TEMP"] + "/home.xml")
 def label(n):
     return " ".join(n.get(k,"") for k in ("text","content-desc"))
-labels=" ".join(map(label,home.iter("node")))
-print("Home",labels[:480])
-assert "Analisador" in labels and "Galeria" in labels
+def screen():
+    subprocess.run(["adb","shell","uiautomator","dump","/sdcard/pandora.xml"],check=True)
+    raw=subprocess.check_output(["adb","exec-out","cat","/sdcard/pandora.xml"])
+    if not raw:return "",None
+    with open(os.environ["RUNNER_TEMP"]+"/home.xml","wb") as output:output.write(raw)
+    tree=ET.fromstring(raw)
+    result=" ".join(map(label,tree.iter("node")))
+    print("Screen",result[:420])
+    return result,tree
+def wait_for(required,timeout=45):
+    deadline=time.time()+timeout
+    while True:
+        result,tree=screen()
+        if tree is not None and all(text in result for text in required):return tree
+        if time.time()>=deadline:raise AssertionError("Elementos não apareceram: "+", ".join(required))
+        time.sleep(1)
+home=wait_for(("Analisador","Galeria","Música"))
 music=next(n for n in home.iter("node") if "Música" in label(n))
 x,y,u,v=map(int,re.findall(r"\d+",music.get("bounds")))
 subprocess.run(["adb","shell","input","tap",str((x+u)//2),str((y+v)//2)],check=True)
-time.sleep(3)
-def screen():
-    subprocess.run(["adb","shell","uiautomator","dump","/sdcard/pandora.xml"],check=True)
-    tree=ET.fromstring(subprocess.check_output(["adb","exec-out","cat","/sdcard/pandora.xml"]))
-    result=" ".join(map(label,tree.iter("node")))
-    print("Screen",result[:420])
-    return result
-assert "Playlists" in screen()
+wait_for(("Playlists",),30)
 subprocess.run(["adb","shell","input","keyevent","KEYCODE_BACK"],check=True)
-time.sleep(2)
-assert "Analisador" in screen()
+wait_for(("Analisador",),30)
 PYTHON
 echo "Início, Música e Voltar aprovados na API $API" >> "$GITHUB_STEP_SUMMARY"
