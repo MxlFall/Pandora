@@ -202,6 +202,17 @@ async function library(){
   assert.equal(await evaluate("!document.getElementById('moduleSelectionBottom').classList.contains('hidden')"),true);
   await cancel();console.log('Library: full-path selection of two files sharing a basename OK');
 }
+async function dismissFullscreenConfirmation(){
+  adb('shell','uiautomator','dump','/sdcard/pandora-selection-window.xml');
+  const xml=adb('exec-out','cat','/sdcard/pandora-selection-window.xml');
+  if(!xml.includes('Viewing full screen'))return false;
+  const size=adb('shell','wm','size').match(/Physical size:\s*(\d+)x(\d+)/);
+  const x=size?Math.round(Number(size[1])/2):500;
+  const y=size?Math.round(Number(size[2])*.35):600;
+  adb('shell','input','swipe',String(x),'20',String(x),String(y),'350');
+  await delay(600);
+  return true;
+}
 async function tapGalleryNavigation(){
   for(const title of ['Galeria','Imagens']){
     await evaluate("shortcut("+JSON.stringify(title)+");galleryGrouping='folders';galleryNavigate([])");
@@ -214,10 +225,14 @@ async function tapGalleryNavigation(){
     await tap(item('data-gallery-media',mediaKey),true);
     await waitFor(title+' image tap did not open native viewer',()=>/ResumedActivity[^\n]*PandoraMediaActivity/.test(adb('shell','dumpsys','activity','activities')),20);
     // The media viewer may reveal its controls on the first Back press.
-    for(let press=0;press<3;press++){
+    // Android can also show its first-run fullscreen confirmation above the viewer.
+    for(let press=0;press<6;press++){
       const foreground=adb('shell','dumpsys','activity','activities');
       if(/ResumedActivity[^\n]*PandoraWebActivity/.test(foreground))break;
-      if(/ResumedActivity[^\n]*PandoraMediaActivity/.test(foreground))adb('shell','input','keyevent','4');
+      if(/ResumedActivity[^\n]*PandoraMediaActivity/.test(foreground)){
+        if(await dismissFullscreenConfirmation())continue;
+        adb('shell','input','keyevent','4');
+      }
       await delay(600);
     }
     await waitFor(title+' did not return to WebView',()=>/ResumedActivity[^\n]*PandoraWebActivity/.test(adb('shell','dumpsys','activity','activities')),20);
