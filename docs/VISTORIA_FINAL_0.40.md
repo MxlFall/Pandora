@@ -99,3 +99,14 @@ equivalem a teste em aparelho.
   sessão recebeu HTTP 403 ao tentar `workflow_dispatch`. O APK, o certificado e o
   teste de atualização 84→86 ainda dependem dessa execução; nenhum merge na `main`
   foi feito.
+
+## Resultado do primeiro disparo manual
+
+- O run [50566337934](https://github.com/MxlFall/Pandora/actions/runs/50566337934)
+  gerou o APK assinado 0.40/build 86 e passou no upgrade da API 35. Na API 29, a
+  atualização 84→86 também foi instalada, mas o teste leu a interface antes do
+  WebView renderizar. O diagnóstico posterior mostrou a home completa; a falha foi no
+  roteiro, não na assinatura ou no pacote.
+- O script de upgrade foi ajustado em `dc43735` para aguardar os elementos visíveis
+  e repetir as asserções. Um novo disparo manual é necessário para confirmar a API
+  29 e concluir a validação do artefato.

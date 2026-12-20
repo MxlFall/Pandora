@@ -813,3 +813,15 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     na branch `vibe/pandora-039-3f2f4d`. APK, certificado e upgrade 84→86 ainda
     precisam ser conferidos após essa execução; testes em aparelho físico ficam
     com o mantenedor.
+- Release manual `50566337934` (20/12/2026):
+  - `assemble-release` passou: testes JVM, APK 0.40/build 86 assinado, certificado
+    SHA-256 esperado, package e artefato `Pandora-signed-release` foram confirmados.
+  - O upgrade 84→86 passou na API 35. Na API 29, a instalação também passou, mas o
+    roteiro leu a home antes da renderização do WebView e falhou na asserção inicial.
+    O diagnóstico posterior continha Início, Analisador, Galeria e Música; não houve
+    crash do Pandora nem falha de assinatura.
+  - `.github/scripts/test-upgrade.sh` foi corregido em `dc43735` para aguardar os
+    elementos da home, de Música e do retorno, sem relaxar as asserções. `bash -n`,
+    compilação do Python e `git diff --check` passaram localmente. É necessário um novo
+    disparo manual para validar a API 29 com esse commit; o artefato do run anterior
+    não é tratado como entrega final validada.
