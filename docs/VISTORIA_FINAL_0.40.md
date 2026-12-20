@@ -110,3 +110,13 @@ equivalem a teste em aparelho.
 - O script de upgrade foi ajustado em `dc43735` para aguardar os elementos visíveis
   e repetir as asserções. Um novo disparo manual é necessário para confirmar a API
   29 e concluir a validação do artefato.
+
+## Segundo disparo manual
+
+- O run [50567852964](https://github.com/MxlFall/Pandora/actions/runs/50567852964)
+  passou no `assemble-release` e na API 29. Na API 35, a atualização foi instalada,
+  mas a leitura ADB do XML foi morta com código 137; o diagnóstico posterior também
+  mostrou a home completa.
+- O roteiro foi endurecido em `8ed7aab` com timeout e até três tentativas para
+  falhas transitórias de ADB/XML, sem alterar as asserções. É necessário um novo
+  disparo para confirmar uma execução completa nas duas APIs.

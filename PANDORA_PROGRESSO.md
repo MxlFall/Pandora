@@ -825,3 +825,11 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     compilação do Python e `git diff --check` passaram localmente. É necessário um novo
     disparo manual para validar a API 29 com esse commit; o artefato do run anterior
     não é tratado como entrega final validada.
+- Release manual `50567852964` (20/12/2026):
+  - `assemble-release` e o upgrade da API 29 passaram. Na API 35, a instalação 84→86
+    também passou, mas a leitura do `uiautomator` foi morta com código 137; o
+    diagnóstico posterior mostrou a home completa. Não há evidência de falha no APK.
+  - O script recebeu timeout e até três tentativas apenas para falhas de transporte/
+    XML transitórias em `8ed7aab`, preservando todas as asserções. `bash -n`,
+    compilação do Python e `git diff --check` passaram localmente. Um novo disparo
+    manual é necessário para obter uma execução completa verde.
