@@ -1597,11 +1597,13 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             "moduleApps"->{
                 val pm=activity.packageManager
                 val apps=JSONArray()
-                appIconPackages.clear();synchronized(appIcons){appIcons.evictAll()}
-                val visible=pm.getInstalledApplications(0).sortedBy{pm.getApplicationLabel(it).toString().lowercase()}
-                for(app in visible.take(3000)){
+                val visible=pm.getInstalledPackages(0).mapNotNull { info ->
+                    val app=info.applicationInfo?:return@mapNotNull null
+                    info to app
+                }.sortedBy { (_,app)->pm.getApplicationLabel(app).toString().lowercase() }.take(3000)
+                for((info,app) in visible){
                     val label=pm.getApplicationLabel(app).toString()
-                    val version=runCatching{pm.getPackageInfo(app.packageName,0).versionName}.getOrNull().orEmpty()
+                    val version=info.versionName.orEmpty()
                     apps.put(JSONObject().put("package",app.packageName).put("name",label).put("version",version)
                         .put("system",(app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM)!=0)
                         .put("launchable",pm.getLaunchIntentForPackage(app.packageName)!=null).put("icon",registerAppIcon(app.packageName)))
