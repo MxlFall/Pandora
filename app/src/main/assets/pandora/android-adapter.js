@@ -2585,6 +2585,9 @@
     if(rows.length>visible.length)html+=moduleLoadButton();
     return html+'</div>';
   };
+  function moduleExtractDialog(r){
+    modal('Descompactar','<p>'+esc(r.name)+'</p><p>Destino: Documents/Pandora/Compactados/'+esc(r.name.replace(/\.zip$/i,''))+'</p><label class="delete-check"><input id="moduleTrashOriginal" type="checkbox"> Enviar o original à Lixeira após extrair</label><button class="action" data-module-confirm-extract="'+r.id+'">Descompactar</button>');
+  }
   function moduleOpen(r,t,playQueue=false,shuffle=false){
     if(!r)return;
     if(t.title==='Conversor'){
@@ -2595,8 +2598,7 @@
     if(t.title==='Compactados'){
       moduleDialogRow=r;
       if(['zip','rar','7z','tar','gz','tgz','bz2','tbz2','xz','txz','tar.gz','tar.bz2','tar.xz'].includes(r.ext)){openZipTab(r.path,r.name);return}
-      if(r.ext!=='zip'){modal('Compactado','<p>'+esc(r.name)+'</p><p>Formato indisponível no leitor interno.</p><button class="action" data-module-external="'+r.id+'">Abrir com outro aplicativo</button>');return}
-      modal('Descompactar','<p>'+esc(r.name)+'</p><p>Destino: Documents/Pandora/Compactados/'+esc(r.name.replace(/\.zip$/i,''))+'</p><label class="delete-check"><input id="moduleTrashOriginal" type="checkbox"> Enviar o original à Lixeira após extrair</label><button class="action" data-module-confirm-extract="'+r.id+'">Descompactar</button>');return;
+      modal('Compactado','<p>'+esc(r.name)+'</p><p>Formato indisponível no leitor interno.</p><button class="action" data-module-external="'+r.id+'">Abrir com outro aplicativo</button>');return;
     }
     if(r.kind==='audio'){
       const rows=moduleVisible(t).filter(x=>moduleMode(t)!=='Pastas'||x.folder.join('/')===t.moduleGroup),found=rows.findIndex(x=>x.id===r.id),start=Math.max(0,Math.min(rows.length-500,Math.max(0,found-250)));
@@ -2610,7 +2612,7 @@
   function moduleFavoriteLabel(rows){return allFavoritePaths(rows.map(r=>r.path))?'Remover dos favoritos':'Adicionar aos favoritos'}
   function moduleOptionsDialog(r){
     if(!r)return;moduleDialogRow=r;
-    modal('Opções','<p>'+esc(r.name)+'</p><div class="module-dialog-actions">'+(r.kind==='book'?'<button class="action" data-book-collections>'+iconLabel('books','Coleções')+'</button>':'')+(r.kind==='audio'&&r.ext==='mp3'?'<button class="action" data-edit-mp3>'+iconLabel('edit','Editar tags e capa')+'</button>':'')+(r.kind==='audio'?'<button class="action secondary" data-music-rename>'+iconLabel('edit','Renomear por tags')+'</button>':'')+'<button class="action secondary" data-module-delete="'+r.id+'">'+iconLabel('trash','Apagar')+'</button><button class="action secondary" data-module-locate="'+r.id+'">'+icon('folder')+' Localizar na pasta</button><button class="action secondary" data-module-favorite="'+r.id+'">'+icon('star')+' '+moduleFavoriteLabel([r])+'</button><button class="action secondary" data-module-hide="'+r.id+'">'+icon('eye')+' Esconder deste módulo</button><button class="action secondary" data-module-external="'+r.id+'">'+icon('open')+' Abrir com</button>'+(['video','audio'].includes(r.kind)?'<button class="action secondary" data-video-playlist-add>'+iconLabel('playlist','Adicionar à playlist')+'</button>'+(moduleMode(current())==='Playlists'&&current().moduleGroup?'<button class="action secondary" data-video-playlist-remove>'+iconLabel('trash','Remover da playlist')+'</button>':''):'')+'</div>');
+    modal('Opções','<p>'+esc(r.name)+'</p><div class="module-dialog-actions">'+(r.kind==='book'?'<button class="action" data-book-collections>'+iconLabel('books','Coleções')+'</button>':'')+(r.kind==='audio'&&r.ext==='mp3'?'<button class="action" data-edit-mp3>'+iconLabel('edit','Editar tags e capa')+'</button>':'')+(r.kind==='audio'?'<button class="action secondary" data-music-rename>'+iconLabel('edit','Renomear por tags')+'</button>':'')+(r.kind==='archive'&&r.ext==='zip'?'<button class="action secondary" data-module-confirm-extract="'+r.id+'" data-module-extract-dialog>'+iconLabel('extract','Extrair ZIP')+'</button>':'')+'<button class="action secondary" data-module-delete="'+r.id+'">'+iconLabel('trash','Apagar')+'</button><button class="action secondary" data-module-locate="'+r.id+'">'+icon('folder')+' Localizar na pasta</button><button class="action secondary" data-module-favorite="'+r.id+'">'+icon('star')+' '+moduleFavoriteLabel([r])+'</button><button class="action secondary" data-module-hide="'+r.id+'">'+icon('eye')+' Esconder deste módulo</button><button class="action secondary" data-module-external="'+r.id+'">'+icon('open')+' Abrir com</button>'+(['video','audio'].includes(r.kind)?'<button class="action secondary" data-video-playlist-add>'+iconLabel('playlist','Adicionar à playlist')+'</button>'+(moduleMode(current())==='Playlists'&&current().moduleGroup?'<button class="action secondary" data-video-playlist-remove>'+iconLabel('trash','Remover da playlist')+'</button>':''):'')+'</div>');
   }
   function conversionBatch(t){
     const c=conversions.find(x=>x.id===t.conversion),rows=moduleVisible(t).slice(0,100);
@@ -2725,7 +2727,7 @@
     if(!r||r.id!==idx){closeModal();toast('Arquivo indisponível.');return}
     if(d.moduleDelete!==undefined)return deleteDialog([r.path]);
     if(d.moduleConfirmConvert!==undefined){if(perform('moduleConvert',{path:r.path,conversion:d.conversion},res=>{toast(res.message);render()}))closeModal();return}
-    if(d.moduleConfirmExtract!==undefined){if(perform('moduleExtract',{path:r.path,trashOriginal:Boolean(((()=>{var _$; return (_$ = $('moduleTrashOriginal')) == null ? void 0 : _$.checked})()))},res=>{toast(res.message);render()}))closeModal();return}
+    if(d.moduleConfirmExtract!==undefined){if(d.moduleExtractDialog!==undefined){moduleExtractDialog(r);return}if(perform('moduleExtract',{path:r.path,trashOriginal:Boolean(((()=>{var _$; return (_$ = $('moduleTrashOriginal')) == null ? void 0 : _$.checked})()))},res=>{toast(res.message);render()}))closeModal();return}
     if(d.moduleLocate!==undefined){closeModal();makeTab(r.folder.slice(-1)[0],r.folder);return}
     if(d.moduleFavorite!==undefined){const remove=toggleFavoritePaths([r.path]);closeModal();toast(remove?'Removido dos favoritos. Nenhum arquivo foi apagado.':'Adicionado aos favoritos.');render();return}
     if(d.moduleHide!==undefined){closeModal();hideFromModule(r.kind,[r.path]);return}

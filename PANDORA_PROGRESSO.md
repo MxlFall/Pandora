@@ -388,6 +388,17 @@ Notas técnicas da rodada de CI:
   na interface), testes físicos inclusive Moto E7, validação de atualização 84→86,
   confirmação da assinatura no release autorizado e alteração definitiva para 0.40/86.
   Nenhum APK Signed, merge na `main`, mudança de versão ou assinatura foi feito.
+- Continuidade da vistoria (20/12/2026, 01:18 UTC):
+  - Ocultei da interface as opções reservadas de Nuvem, editor de vídeo e editor de
+    texto, sem apagar as rotas ou a estrutura futura. A Galeria e o editor de imagens
+    permanecem visíveis.
+  - No módulo Compactados, o toque continua abrindo o arquivo; “Extrair ZIP” agora
+    está acessível nas opções do item e abre o diálogo de confirmação nativo. A ação
+    anterior estava inacessível porque o toque sempre abria o compactado.
+  - `node --check` em todos os scripts, `visual-regression.cjs` e `git diff --check`
+    passaram localmente, incluindo os novos testes de visibilidade e extração. A
+    compilação Android, os testes JVM e a validação em aparelho continuam pela CI e
+    pelo APK final; versão, assinatura e merge na `main` não foram alterados.
 
 ---
 

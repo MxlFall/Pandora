@@ -12,6 +12,14 @@ assert.equal(galleryAppend({prefix:'a',cards:['one']},{prefix:'b',cards:['one','
 assert.equal(galleryAppend(null,{prefix:'a',cards:['one']}),false);
 console.log('Pandora visual regression smoke checks OK');
 
+const uiVisibility=new Function(extract('const deferredUiLabels','function iconLabel')+';return uiItemHidden')();
+assert.equal(uiVisibility('Nuvem'),true);
+assert.equal(uiVisibility('Editor de vídeo'),true);
+assert.equal(uiVisibility('Editor de texto'),true);
+assert.equal(uiVisibility('Editor de imagens'),false);
+assert.equal(uiVisibility('Galeria'),false);
+console.log('Pandora deferred UI visibility checks OK');
+
 assert.match(source,/modal\('Renomear em lote',/);
 
 const adapter=fs.readFileSync(path.join(__dirname,'../../main/assets/pandora/android-adapter.js'),'utf8');
@@ -394,3 +402,21 @@ new Function('window',resumeScript)({});
 new Function('window',resumeScript)({PandoraResumeReading:()=>readingResumes++});
 assert.equal(readingResumes,1);
 console.log('Pandora WebView resume callback compatibility checks OK');
+
+const moduleExtractStart=adapter.indexOf('  function moduleExtractDialog('),moduleExtractEnd=adapter.indexOf('  function moduleOpen(',moduleExtractStart);
+assert.ok(moduleExtractStart>=0&&moduleExtractEnd>moduleExtractStart);
+let extractDialogBody='';
+const moduleExtractDialog=new Function('modal','esc',adapter.slice(moduleExtractStart,moduleExtractEnd)+';return moduleExtractDialog')((title,body)=>{extractDialogBody=body},String);
+moduleExtractDialog({id:42,name:'Arquivo.zip'});
+assert.match(extractDialogBody,/data-module-confirm-extract="42"/);
+assert.match(extractDialogBody,/moduleTrashOriginal/);
+const moduleOptionsStart=adapter.indexOf('  function moduleOptionsDialog('),moduleOptionsEnd=adapter.indexOf('  function conversionBatch(',moduleOptionsStart);
+assert.ok(moduleOptionsStart>=0&&moduleOptionsEnd>moduleOptionsStart);
+let moduleOptionsBody='';
+const moduleOptionsDialog=new Function('modal','esc','iconLabel','icon','moduleFavoriteLabel','moduleMode','current',adapter.slice(moduleOptionsStart,moduleOptionsEnd)+';return moduleOptionsDialog')(
+ (title,body)=>{moduleOptionsBody=body},String,(name,label)=>name+label,()=>'',()=> 'Adicionar',()=> 'Todos',()=>({})
+);
+moduleOptionsDialog({id:42,name:'Arquivo.zip',kind:'archive',ext:'zip',path:['root','Arquivo.zip']});
+assert.match(moduleOptionsBody,/data-module-confirm-extract="42" data-module-extract-dialog/);
+assert.match(adapter,/d\.moduleExtractDialog!==undefined\)\{moduleExtractDialog\(r\);return\}/);
+console.log('Pandora archive module extraction action checks OK');
