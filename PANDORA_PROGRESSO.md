@@ -111,7 +111,7 @@ quem estiver programando. Observações de verificação do Vibe estão no final
 | Padronização dos modos de seleção | 🟡 |
 | Integração entre os módulos | 🟡 |
 | Revisão dos favoritos | 🟡 |
-| Revisão do módulo de aplicativos | ⚪ |
+| Revisão do módulo de aplicativos | 🟡 |
 | Revisão do conversor | 🟡 |
 | Revisão dos arquivos compactados | ⚪ |
 | Revisão do armazenamento interno e SD | 🟡 |
@@ -162,6 +162,15 @@ quem estiver programando. Observações de verificação do Vibe estão no final
   passaram no commit `a6d2e3e`. Playwright não está instalado no ambiente local;
   teste de interface no WebView e validação em aparelho continuam pendentes. Sem
   alteração de versão, assinatura, release ou merge na `main`.
+- **Grupo 5 — Aplicativos (19/12/2026):** a listagem de aplicativos instalados
+  passou a usar uma consulta em lote de `PackageInfo`, em vez de consultar a versão
+  individualmente para cada pacote. O cache de ícones não é mais despejado a cada
+  atualização, reduzindo trabalho e recarregamento em aparelhos modestos. Os runs
+  [50559794120](https://github.com/MxlFall/Pandora/actions/runs/50559794120) (checks,
+  compilação Kotlin e testes JVM) e
+  [50559794126](https://github.com/MxlFall/Pandora/actions/runs/50559794126)
+  (APK de depuração) passaram no commit `7af1d4e`. A listagem e o backup continuam
+  precisando de validação visual e funcional em aparelho real.
 - Grupo 2, "Seleção avançada na galeria" (⚪ na lista): já existe no código
   (toque longo, arraste e intervalo) e passou nos testes de instrumentação do CI
   (`selection-runtime`). Na prática está 🟢 no código; falta validação no Moto E7.
