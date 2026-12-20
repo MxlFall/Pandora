@@ -155,9 +155,11 @@ quem estiver programando. Observações de verificação do Vibe estão no final
   acompanham o estado atual. Nenhum arquivo é apagado por essa ação.
   `docs/HATCHABLE_ANDROID_INTEGRACAO.md` foi marcado como histórico, pois o
   `web-preview/hatchable` não existe mais na arquitetura atual.
-  Verificação local: sintaxe de todos os scripts JS e
-  `node app/src/test/js/visual-regression.cjs` aprovados, incluindo os novos casos de
-  favoritos. Playwright não está instalado no ambiente local; compilação Android,
+  Verificações: sintaxe de todos os scripts JS e
+  `node app/src/test/js/visual-regression.cjs` aprovados localmente, incluindo os
+  novos casos de favoritos. No GitHub, [checks e testes JVM](https://github.com/MxlFall/Pandora/actions/runs/50559397001)
+  e [build do APK de depuração](https://github.com/MxlFall/Pandora/actions/runs/50559397020)
+  passaram no commit `a6d2e3e`. Playwright não está instalado no ambiente local;
   teste de interface no WebView e validação em aparelho continuam pendentes. Sem
   alteração de versão, assinatura, release ou merge na `main`.
 - Grupo 2, "Seleção avançada na galeria" (⚪ na lista): já existe no código
