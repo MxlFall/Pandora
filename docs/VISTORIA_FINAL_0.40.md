@@ -78,3 +78,24 @@ equivalem a teste em aparelho.
 - Revisão de formatos de áudio e consumo de recursos do player.
 - Validação de arquivos grandes, memória e branches antes da consolidação final.
 - Amostras reais de PSD/PSB/IPV e de livros/compactados com recursos avançados.
+
+## Atualização de 20/12/2026 — preparo para disparo manual
+
+- O mantenedor definiu que Nuvem e editor de vídeo ficam para uma atualização
+  futura; suas opções foram ocultadas sem excluir a estrutura. O editor de texto
+  decorativo também foi ocultado. Os testes em aparelho físico serão feitos com o
+  APK 0.40 assinado, como combinado.
+- A revisão estática do Conversor não confirmou falha nova. Nos Compactados, a ação
+  “Extrair ZIP” foi tornada acessível nas opções do item, com confirmação nativa.
+  Menus e o override do botão Voltar foram conferidos no código atual.
+- Nos runs [50564161135](https://github.com/MxlFall/Pandora/actions/runs/50564161135),
+  [50564161134](https://github.com/MxlFall/Pandora/actions/runs/50564161134) e
+  [50564161181](https://github.com/MxlFall/Pandora/actions/runs/50564161181), os
+  checks/JVM, APK debug e seleção nas APIs 29/35 passaram no commit `a5e3965`.
+- `app/build.gradle.kts` foi alterado para **0.40 (versionCode 86)**. O maior release
+  público localizado continua sendo 0.38/build 84; `applicationId` e a configuração
+  de assinatura não foram alterados.
+- O workflow de release será disparado manualmente pelo mantenedor porque esta
+  sessão recebeu HTTP 403 ao tentar `workflow_dispatch`. O APK, o certificado e o
+  teste de atualização 84→86 ainda dependem dessa execução; nenhum merge na `main`
+  foi feito.

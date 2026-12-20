@@ -796,3 +796,20 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     de `app/src/androidTest/**` dos gatilhos dos builds normais, os runs finais
     passaram. Validação visual e de desempenho em aparelho físico/Moto E7 ainda
     permanece pendente. Sem release, versão, assinatura ou merge na main.
+
+- Preparo do APK 0.40 para disparo manual (20/12/2026):
+  - A versão foi alterada para **0.40 (versionCode 86)** porque o maior release
+    público localizado é 0.38/build 84. `applicationId` e a assinatura original foram
+    preservados; nenhum merge na `main` foi feito.
+  - A revisão final ocultou as opções reservadas de Nuvem/editores e tornou
+    “Extrair ZIP” acessível nas opções do módulo Compactados. Os runs
+    [50564161135](https://github.com/MxlFall/Pandora/actions/runs/50564161135),
+    [50564161134](https://github.com/MxlFall/Pandora/actions/runs/50564161134) e
+    [50564161181](https://github.com/MxlFall/Pandora/actions/runs/50564161181)
+    passaram no commit `a5e3965`.
+  - A sessão recebeu HTTP 403 ao tentar disparar workflows. O mantenedor fará o
+    disparo manual de
+    [Pandora Signed Release](https://github.com/MxlFall/Pandora/actions/workflows/android-release.yml)
+    na branch `vibe/pandora-039-3f2f4d`. APK, certificado e upgrade 84→86 ainda
+    precisam ser conferidos após essa execução; testes em aparelho físico ficam
+    com o mantenedor.
