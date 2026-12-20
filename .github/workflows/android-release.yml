@@ -78,7 +78,7 @@ jobs:
           grep -F "package: name='com.mxlfall.pandora'" "$RUNNER_TEMP/badging.txt"
           grep -Fx "sdkVersion:'29'" "$RUNNER_TEMP/badging.txt"
           grep -Fx "targetSdkVersion:'35'" "$RUNNER_TEMP/badging.txt"
-          if [[ "$GITHUB_REF_NAME" == reconstrucao/pandora-0.39 ]]; then
+          if [[ "$GITHUB_REF_NAME" == reconstrucao/pandora-0.39 || "$GITHUB_REF_NAME" == vibe/pandora-039-3f2f4d ]]; then
             grep -F "versionCode='86' versionName='0.40'" "$RUNNER_TEMP/badging.txt"
           fi
           echo "Certificate SHA-256 $digest" >> "$GITHUB_STEP_SUMMARY"
@@ -92,6 +92,6 @@ jobs:
           retention-days: 15
 
   check-upgrade:
-    if: github.ref_name == 'reconstrucao/pandora-0.39'
+    if: github.ref_name == 'reconstrucao/pandora-0.39' || github.ref_name == 'vibe/pandora-039-3f2f4d'
     needs: assemble-release
     uses: ./.github/workflows/android-upgrade.yml
