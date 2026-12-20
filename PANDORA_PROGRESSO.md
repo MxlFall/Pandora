@@ -6,6 +6,8 @@ Versão alvo da atualização: **0.40 (build 86)**, partindo da 0.39 (build 85).
 Legenda: 🟢 implementado no código · 🟡 iniciado/parcial ou aguardando validação · ⚪ pendente.
 A lista abaixo é a referência principal de acompanhamento, independentemente de
 quem estiver programando. Observações de verificação do Vibe estão no final da seção.
+A [vistoria final de 19/12/2026](docs/VISTORIA_FINAL_0.40.md) detalha os bloqueios
+antes do APK Signed; os itens 🟢 significam implementação no código, não validação em aparelho.
 
 ### Grupo 1 — Gerenciador de arquivos e desempenho
 | Trabalho | Estado |
@@ -126,8 +128,8 @@ quem estiver programando. Observações de verificação do Vibe estão no final
 | Recuperação da base 0.39 | 🟢 |
 | Automação das verificações do GitHub | 🟢 |
 | Compilação Kotlin | 🟢 |
-| 189 testes unitários aprovados, conforme CI | 🟢 |
-| Preservação da assinatura original | 🟢 |
+| Testes JVM executados pelo CI | 🟢 |
+| Preservação da identidade e configuração de assinatura | 🟡 |
 | Correção e validação no Android 10 | 🟡 |
 | Validação no Android 15 | ⚪ |
 | Testes de regressão | 🟡 |
@@ -367,6 +369,25 @@ Notas técnicas da rodada de CI:
 - SDKs de publicidade nas referências, fora do escopo: Comic (AdMob); EX (AppLovin, Mintegral e billing); iTag (AdMob); Música (AppLovin, AdMob, Audience Network, InMobi, IronSource, Mintegral e Vungle). Não foi encontrado SDK de anúncios na Galeria.
 - Ambiente: sem Android SDK, Gradle, `aapt` ou `apksigner`, e sem rede no shell. Compilação e assinatura só pelo GitHub Actions.
 - Gatilhos de CI: `android-release.yml` roda em push que altera `app/build.gradle.kts` na branch de reconstrução. Pushes que não alteram esse arquivo não compilam. Depois do release, `android-upgrade.yml` instala a 0.38 (84) e atualiza para a versão assinada, verificando `version 86`.
+
+## Vistoria final antes do APK Signed — 20/12/2026
+
+- A auditoria dos seis grupos está registrada em `docs/VISTORIA_FINAL_0.40.md`.
+  A lista do ChatGPT foi comparada com o código e os registros disponíveis; itens
+  implementados não foram tratados como validados em aparelho.
+- O smoke de seleção inicialmente falhou porque o Android exibiu a introdução do
+  sistema “Viewing full screen” sobre o visualizador. Capturas e logs confirmaram
+  que a janela do sistema consumia os eventos de Voltar. O commit `e00f198` ajustou
+  somente o roteiro de teste para dispensar esse aviso identificado, sem relaxar as
+  asserções do Pandora.
+- [Seleção nas APIs 29/35](https://github.com/MxlFall/Pandora/actions/runs/50561547493):
+  aprovado no commit `e00f198`. [Abertura externa nas APIs 29/35](https://github.com/MxlFall/Pandora/actions/runs/50560547833):
+  aprovado no commit `196f7d2`. `node --check` e `visual-regression.cjs` também passaram
+  localmente. Estes resultados não substituem a validação em aparelho físico.
+- Continuam bloqueios antes do APK Signed: decisão sobre a nubem (hoje apenas reservada
+  na interface), testes físicos inclusive Moto E7, validação de atualização 84→86,
+  confirmação da assinatura no release autorizado e alteração definitiva para 0.40/86.
+  Nenhum APK Signed, merge na `main`, mudança de versão ou assinatura foi feito.
 
 ---
 
