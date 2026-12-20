@@ -120,3 +120,18 @@ equivalem a teste em aparelho.
 - O roteiro foi endurecido em `8ed7aab` com timeout e até três tentativas para
   falhas transitórias de ADB/XML, sem alterar as asserções. É necessário um novo
   disparo para confirmar uma execução completa nas duas APIs.
+
+## Entrega validada — 20/12/2026
+
+- O run [50568761322](https://github.com/MxlFall/Pandora/actions/runs/50568761322)
+  terminou com sucesso no build assinado e nos upgrades das APIs 29 e 35. O APK foi
+  produzido a partir do commit `bbcb339` e está disponível em
+  [Pandora-signed-release](https://github.com/MxlFall/Pandora/actions/runs/50568761322/artifacts/17342721632).
+- SHA-256 do `app-release.apk`:
+  `da1b9ad115312782acc12e85e75cdc659410f86bb699f887142b3dd469f53beb`.
+  O artefato foi extraído e passou no teste de integridade do ZIP local. O workflow
+  confirmou o certificado original, `applicationId`, versão 0.40/build 86, minSdk 29
+  e targetSdk 35.
+- Testes em aparelhos físicos/Moto E7 e validação de amostras reais de formatos
+  avançados continuam pendentes. PR #4 permanece em rascunho; não houve merge na
+  `main` nem publicação de release.

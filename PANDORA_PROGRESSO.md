@@ -833,3 +833,15 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     XML transitórias em `8ed7aab`, preservando todas as asserções. `bash -n`,
     compilação do Python e `git diff --check` passaram localmente. Um novo disparo
     manual é necessário para obter uma execução completa verde.
+- Entrega do APK 0.40 assinado (20/12/2026):
+  - O run [50568761322](https://github.com/MxlFall/Pandora/actions/runs/50568761322)
+    passou no build assinado, nos testes JVM e nos upgrades das APIs 29 e 35,
+    incluindo Início, Música e Voltar. O APK foi gerado a partir do commit `bbcb339`.
+  - [Baixar o artefato Pandora-signed-release](https://github.com/MxlFall/Pandora/actions/runs/50568761322/artifacts/17342721632).
+    O `app-release.apk` tem SHA-256
+    `da1b9ad115312782acc12e85e75cdc659410f86bb699f887142b3dd469f53beb` e passou no
+    teste de integridade do ZIP local. O certificado original e o package/versão foram
+    confirmados pelo workflow; o artefato tem retenção de 15 dias.
+  - Permanecem testes em aparelho físico/Moto E7 e validação de amostras reais de
+    formatos avançados. PR #4 continua em rascunho; nenhum merge na `main` ou
+    publicação de release foi feito.
