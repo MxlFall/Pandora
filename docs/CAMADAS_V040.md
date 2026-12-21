@@ -18,3 +18,4 @@ A prévia agora usa `MediaZoomView`, permite zoom/deslocamento e oferece um fund
 - `PandoraPsdLayersTest` e `PandoraIpvLayersTest` cobrem leitura, ordem, opacidade, máscaras, bandas, miniaturas, integridade e fallbacks.
 - A interface nova exige confirmação visual em telefone pequeno/grande e arquivos reais com grupos, máscaras, transparência e muitas camadas; essas validações físicas permanecem pendentes.
 - Nenhum APK intermediário, mudança de versão ou alteração de assinatura foi feito neste bloco.
+- Validação final no commit `197842e`: checks/JVM, debug, [seleção](https://github.com/MxlFall/Pandora/actions/runs/50868678829) e [abertura externa](https://github.com/MxlFall/Pandora/actions/runs/50868678823) passaram.

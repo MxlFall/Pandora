@@ -866,3 +866,13 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
   - A migração visual completa de todos os módulos, medições de desempenho em
     aparelho e testes físicos/amostras reais continuam pendentes. Nenhum APK,
     versão, assinatura ou merge na `main` foi alterado neste bloco.
+- Validação final da reforma (21/12/2026, commit `197842e`):
+  - [Checks/JVM 50868678827](https://github.com/MxlFall/Pandora/actions/runs/50868678827),
+    [debug 50868678730](https://github.com/MxlFall/Pandora/actions/runs/50868678730),
+    [editor API 29 50868678826](https://github.com/MxlFall/Pandora/actions/runs/50868678826),
+    [seleção 50868678829](https://github.com/MxlFall/Pandora/actions/runs/50868678829) e
+    [abertura externa 50868678823](https://github.com/MxlFall/Pandora/actions/runs/50868678823)
+    terminaram com sucesso.
+  - `node --check` em todos os scripts, `visual-regression.cjs` e `git diff --check`
+    também passaram localmente. A PR #4 continua em rascunho; nenhum APK intermediário
+    ou merge na `main` foi feito.
