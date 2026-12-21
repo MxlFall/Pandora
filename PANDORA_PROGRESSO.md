@@ -923,7 +923,7 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     também passou nas APIs 29 e 35. Resultado de aparelho físico e amostras reais
     continuam pendentes. Nenhum APK intermediário/signed, versão, assinatura ou merge
     foi alterado.
-- Editor — reorganização visual segundo os PDFs (21/12/2026, commit `7c43834`):
+- Editor — reorganização visual segundo os PDFs (21/12/2026, commits `7c43834`, `b09b876`, `aa501af`):
   - Removido o cabeçalho superior e a faixa de prévia duplicada. A imagem agora ocupa
     a área central; Original, zoom, desfazer e refazer ficam em controles flutuantes.
   - Barra inferior no modelo `X / EDITOR / Salvar`; ao abrir uma ferramenta, o título
@@ -932,13 +932,20 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
   - `Modificar` reúne rotação, espelhamento, presets de recorte em rolagem horizontal,
     centralizar/redefinir recorte e grade 3×3. `Ajustar` reúne brilho, contraste,
     saturação, dimensões e redefinição; `Filtro` permanece separado.
+  - `b09b876` unifica o Voltar superior e o do sistema no visualizador: primeiro
+    desbloqueia ou mostra os controles e só então fecha. `aa501af` limita o efeito Foco
+    aos pixels existentes com `SRC_ATOP`, preservando transparência; teste de alfa zero
+    foi adicionado à instrumentação do editor.
   - Validação local: `node --check`, `visual-regression.cjs` e `git diff --check`
-    aprovados. O runtime anterior [50883806017](https://github.com/MxlFall/Pandora/actions/runs/50883806017)
-    passou no commit `314c62c`; os runs do commit `7c43834` estão
-    [checks 50885079686](https://github.com/MxlFall/Pandora/actions/runs/50885079686),
-    [debug 50885079692](https://github.com/MxlFall/Pandora/actions/runs/50885079692) e
-    [editor 50885079782](https://github.com/MxlFall/Pandora/actions/runs/50885079782).
-  - O smoke externo 50883272005 teve API 35 aprovada; API 29 falhou apenas na resolução
-    de dependências com HTTP 429 do Maven Central. Não há evidência de regressão nesse
-    smoke. Validação visual, rotação/recriação, amostras reais e Moto E7 continuam pendentes.
+    aprovados. CI final de `aa501af`: [checks 50886571577](https://github.com/MxlFall/Pandora/actions/runs/50886571577),
+    [debug 50886571640](https://github.com/MxlFall/Pandora/actions/runs/50886571640) e
+    [editor 50886571693](https://github.com/MxlFall/Pandora/actions/runs/50886571693)
+    verdes. Em `b09b876`, [seleção 50885491277](https://github.com/MxlFall/Pandora/actions/runs/50885491277)
+    e [abertura externa 50885491175](https://github.com/MxlFall/Pandora/actions/runs/50885491175)
+    também passaram nas APIs 29/35.
+  - O run inicial 50885079686 detectou um literal de cor `Long` na grade; foi corrigido
+    em `b09b876`. O smoke externo antigo 50883272005 teve API 29 bloqueada por HTTP 429
+    do Maven, não por código; a execução posterior ficou verde. Validação visual em
+    aparelho, rotação/recriação, amostras reais e Moto E7 continuam pendentes. Ajuste
+    fino de rotação e decodificação avançada PSD/IPV não foram declarados concluídos.
     Nenhum APK intermediário/signed, versão, assinatura ou merge na `main` foi alterado.
