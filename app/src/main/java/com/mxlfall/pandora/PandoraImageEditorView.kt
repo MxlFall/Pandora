@@ -136,7 +136,7 @@ internal class PandoraImageEditorView(context:Context):View(context){
             val file=File(path)
             val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
             BitmapFactory.decodeFile(file.absolutePath,bounds)
-            require(bounds.outWidth>0&&bounds.outHeight>0){"Sobreposição inválida."}
+            require(file.length() in 1..16L*1024*1024&&bounds.outWidth>0&&bounds.outHeight>0){"Sobreposição inválida ou grande demais."}
             val(width,height)=PandoraImageEditorEngine.fitPixelBudget(bounds.outWidth,bounds.outHeight,640_000L)
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)){decoder,info,_->
                 require(!info.isAnimated){"Imagens animadas não são aceitas."}

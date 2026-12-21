@@ -316,7 +316,7 @@ internal object PandoraImageEditorEngine {
     }
 
     private fun decodeOverlay(file:File,maxPixels:Long):Bitmap{
-        require(file.isFile&&file.canRead()&&!Files.isSymbolicLink(file.toPath())){"Sobreposição inacessível."}
+        require(file.isFile&&file.canRead()&&!Files.isSymbolicLink(file.toPath())&&file.length() in 1..16L*1024*1024){"Sobreposição inacessível ou grande demais."}
         val budget=minOf(4_000_000L,(maxPixels/4).coerceAtLeast(128_000L))
         return ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)){decoder,info,_->
             require(!info.isAnimated){"Imagens animadas não são aceitas como sobreposição."}
