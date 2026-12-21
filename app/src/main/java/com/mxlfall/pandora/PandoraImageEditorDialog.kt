@@ -475,7 +475,7 @@ internal class PandoraImageEditorDialog(
 
     fun setOverlay(file:File):Boolean{
         if(!file.isFile)return false
-        if(file.absolutePath !in overlayFiles&&overlayFiles.size>=4){
+        if(overlayFiles.none{it.absolutePath==file.absolutePath}&&overlayFiles.size>=4){
             val reusable=overlayFiles.firstOrNull{candidate->history.none{it.overlay?.path==candidate.absolutePath}&&editor.spec.overlay?.path!=candidate.absolutePath}
             if(reusable==null)return false
             reusable.delete();overlayFiles.remove(reusable)
