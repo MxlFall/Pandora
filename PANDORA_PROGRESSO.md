@@ -892,3 +892,13 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
   - Adicionado `PandoraArchiveFormatsTest.cbzUsesTheZipBackend` para listagem, leitura
     e verificação de entradas. O teste JVM está pendente no CI porque o ambiente local
     não possui Java/Android SDK; nenhum resultado de aparelho foi inventado.
+- Conversor documental (21/12/2026):
+  - Adicionado `PandoraConversionDocuments` para imagens→PDF, imagens→CBZ,
+    PDF→CBZ e CBZ/CBR→PDF, com lote de até 100 imagens, limites de memória,
+    cancelamento cooperativo, nomes sem sobrescrita e validação antes da publicação.
+  - O catálogo foi atualizado no adaptador e no bridge; PDF→CBZ e quadrinho→PDF
+    aceitam um arquivo por operação. RAR de escrita e conversões de áudio/vídeo não
+    foram anunciadas sem codec ou biblioteca real.
+  - Testes de catálogo JS e asserções de extensão foram adicionados. Compilação
+    Kotlin, testes JVM e validação com imagens/PDF/CBZ/CBR reais ficam pendentes
+    no CI e em aparelho; nenhum APK foi gerado.

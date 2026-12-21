@@ -2082,7 +2082,11 @@
     {id:'bmp-png',from:'BMP',to:'PNG',ext:['bmp'],note:'Imagem estática'},
     {id:'gif-png',from:'GIF',to:'PNG',ext:['gif'],note:'Somente primeiro quadro'},
     {id:'pdf-png',from:'PDF',to:'PNG',ext:['pdf'],note:'Todas as páginas · pasta própria · até 500 páginas'},
-    {id:'pdf-jpg',from:'PDF',to:'JPG',ext:['pdf'],note:'Todas as páginas · pasta própria · até 500 páginas'}
+    {id:'pdf-jpg',from:'PDF',to:'JPG',ext:['pdf'],note:'Todas as páginas · pasta própria · até 500 páginas'},
+    {id:'images-pdf',from:'Imagens',to:'PDF',ext:['jpg','jpeg','png','webp','bmp','gif'],note:'Uma imagem por página · lote de até 100 arquivos'},
+    {id:'images-cbz',from:'Imagens',to:'CBZ',ext:['jpg','jpeg','png','webp','bmp','gif'],note:'Páginas numeradas · ZIP sem perda · lote de até 100 arquivos'},
+    {id:'pdf-cbz',from:'PDF',to:'CBZ',ext:['pdf'],note:'Todas as páginas em PNG · até 500 páginas'},
+    {id:'comic-pdf',from:'CBZ / CBR',to:'PDF',ext:['cbz','cbr'],note:'Páginas em ordem natural · até 5000 páginas'}
   ];
   let videoHistory={},videoHistoryRevision=0,videoPlaylists=[];
   const playlistKey='pandora.video.playlists.v1';
@@ -2579,7 +2583,7 @@
     if(!rows.length)return html+'<p class="empty-message">'+(moduleState==='loading'?'Buscando arquivos desta categoria…':'Nenhum arquivo encontrado nesta categoria.')+'</p></div>';
     if(t.title==='Música')html+='<div class="music-actions"><button class="module-primary" data-module-random>'+iconLabel('shuffle','Aleatório')+'</button><button class="module-primary" data-module-play>'+iconLabel('play','Reproduzir')+'</button>'+(rows.some(r=>r.ext==='mp3')?'<button class="module-primary" data-music-tags-batch>'+iconLabel('edit','Editar tags em lote')+'</button>':'')+'</div>';
     else if(isMediaModule(t)&&mode==='Playlists')html+='<button class="module-primary" data-module-play>'+iconLabel('play','Reproduzir fila')+'</button>';
-    if(t.title==='Conversor'&&t.conversion)html+='<button class="module-primary" data-convert-batch>'+iconLabel('check','Converter em lote')+'</button><button class="module-back" data-convert-output>'+iconLabel('folder','Abrir pasta de resultados')+'</button>';
+    if(t.title==='Conversor'&&t.conversion)html+=(['pdf-cbz','comic-pdf'].includes(t.conversion)?'':'<button class="module-primary" data-convert-batch>'+iconLabel('check','Converter em lote')+'</button>')+'<button class="module-back" data-convert-output>'+iconLabel('folder','Abrir pasta de resultados')+'</button>';
     t._moduleSelectionRows=rows;const visible=rows.slice(0,t.moduleLimit||80);
     html+=t.title==='Biblioteca'&&t.moduleView==='grid'?moduleBooks(visible,t):'<div class="'+(t.moduleView==='grid'?'module-grid':'')+'">'+visible.map(r=>moduleRow(r,t)).join('')+'</div>';
     if(rows.length>visible.length)html+=moduleLoadButton();
@@ -2616,6 +2620,7 @@
   }
   function conversionBatch(t){
     const c=conversions.find(x=>x.id===t.conversion),rows=moduleVisible(t).slice(0,100);
+    if(['pdf-cbz','comic-pdf'].includes(t.conversion)){toast('Selecione um arquivo para esta conversão.');return}
     if(!c||!rows.length)return;
     modal('Converter em lote','<p class="note">'+esc(c.from+' → '+c.to)+' · Selecione até 100 arquivos. Use a pesquisa para reduzir a lista. O original será mantido.</p><label class="delete-check"><input type="checkbox" data-convert-all> Marcar todos desta lista</label><div class="archive-conflict-list">'+rows.map((r,i)=>'<label class="extension-choice"><input type="checkbox" data-convert-index="'+i+'"><span>'+esc(r.name)+'<small> · '+esc(r.folder.join('/'))+'</small></span></label>').join('')+'</div><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-convert-start>Converter selecionados</button></div>');
     const body=$('modalBody');body.querySelector('[data-convert-all]').addEventListener('change',e=>body.querySelectorAll('[data-convert-index]').forEach(x=>x.checked=e.target.checked));

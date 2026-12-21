@@ -1551,9 +1551,18 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 require(kind in PandoraModuleConversion.conversions){"Conversão indisponível."}
                 val output=prepareModuleFolder("Cópia de Conversão")
                 val cap=PandoraMediaBudget.imagePixels(memoryInfo.memoryClass,memoryInfo.isLowRamDevice).toLong()
+                val documentary=kind in PandoraConversionDocuments.kinds
+                val expected=if(documentary)1 else inputs.size
                 val errors=mutableListOf<String>();val outputs=mutableListOf<String>()
-                PandoraOperation.total(inputs.size)
-                for(file in inputs){
+                PandoraOperation.total(expected)
+                if(documentary){
+                    try{
+                        val target=PandoraConversionDocuments.convert(inputs,output,kind,cap)
+                        outputs.add(target.name)
+                    }catch(e:Exception){errors.add("Documento: "+PandoraStorageErrors.describe(e))}
+                    catch(_:OutOfMemoryError){errors.add("Documento: Memória insuficiente para converter.")}
+                    finally{PandoraOperation.next()}
+                }else for(file in inputs){
                     if(PandoraOperation.current.get()?.cancelled==true)break
                     try{
                         val target=PandoraModuleConversion.convert(file,output,kind,cap,request.optInt("jpegQuality",95).coerceIn(1,100)){viewerRpg(it)}
@@ -1563,9 +1572,9 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     finally{PandoraOperation.next()}
                 }
                 if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; resultados já concluídos foram mantidos.")
-                if(outputs.size<inputs.size&&errors.isEmpty())errors.add("Conversão incompleta.")
-                JSONObject().put("ok",errors.isEmpty()).put("completed",outputs.size).put("outputs",JSONArray(outputs))
-                    .put("errors",JSONArray(errors)).put("message",outputs.size.toString()+"/"+inputs.size+" convertido(s) · Documents/Pandora/Cópia de Conversão"+if(errors.isEmpty())""else " · "+errors.size+" falha(s)").toString()
+                if(outputs.size<expected&&errors.isEmpty())errors.add("Conversão incompleta.")
+                JSONObject().put("ok",errors.isEmpty()&&outputs.size==expected).put("completed",outputs.size).put("outputs",JSONArray(outputs))
+                    .put("errors",JSONArray(errors)).put("message",outputs.size.toString()+"/"+expected+" convertido(s) · Documents/Pandora/Cópia de Conversão"+if(errors.isEmpty())""else " · "+errors.size+" falha(s)").toString()
             }
             "moduleExtract"->{
                 val source=resolve(request.getJSONArray("path"))

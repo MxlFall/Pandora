@@ -6,6 +6,12 @@ class PandoraConversionTest {
         assertEquals("jpg",PandoraModuleConversion.extension("pdf-jpg"))
         assertEquals("png",PandoraModuleConversion.extension("pdf-png"))
         assertTrue("pdf" in PandoraModuleConversion.conversions.getValue("pdf-png"))
+        assertEquals("pdf",PandoraModuleConversion.extension("images-pdf"))
+        assertEquals("cbz",PandoraModuleConversion.extension("images-cbz"))
+        assertEquals("cbz",PandoraModuleConversion.extension("pdf-cbz"))
+        assertEquals("pdf",PandoraModuleConversion.extension("comic-pdf"))
+        assertTrue("cbz" in PandoraModuleConversion.conversions.getValue("comic-pdf"))
+        assertTrue("cbr" in PandoraModuleConversion.conversions.getValue("comic-pdf"))
     }
     @Test fun pdfDimensionsAreBounded(){
         val (w,h)=PandoraModuleConversion.pdfSize(612,792,4_000_000)

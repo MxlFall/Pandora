@@ -474,3 +474,15 @@ assert.equal(available('indisponível'),false);assert.equal(capabilityMessages.l
 let extractFallbackMessage='';const extractFallback=new Function('toast',extract('function applyExtract(','const OPEN_AS_CATEGORIES=')+';return applyExtract')(message=>{extractFallbackMessage=message});
 extractFallback();assert.match(extractFallbackMessage,/extração de compactados/);assert.doesNotMatch(source,/archiveExamples/);
 console.log('Pandora native capability and non-simulated fallback checks OK');
+
+const conversionCatalogStart=adapter.indexOf('  const conversions=['),conversionCatalogEnd=adapter.indexOf('  let videoHistory=',conversionCatalogStart);
+assert.ok(conversionCatalogStart>=0&&conversionCatalogEnd>conversionCatalogStart);
+const conversionCatalog=new Function(adapter.slice(conversionCatalogStart,conversionCatalogEnd)+';return conversions')();
+const conversionIds=conversionCatalog.map(item=>item.id);
+for(const id of ['images-pdf','images-cbz','pdf-cbz','comic-pdf'])assert.ok(conversionIds.includes(id),id);
+assert.equal(conversionCatalog.find(item=>item.id==='images-pdf').to,'PDF');
+assert.equal(conversionCatalog.find(item=>item.id==='images-cbz').to,'CBZ');
+assert.equal(conversionCatalog.find(item=>item.id==='pdf-cbz').to,'CBZ');
+assert.equal(conversionCatalog.find(item=>item.id==='comic-pdf').to,'PDF');
+assert.ok(!conversionIds.some(id=>id.endsWith('-cbr')||id==='images-cbr'||id==='pdf-cbr'));
+console.log('Pandora document conversion catalogue checks OK');
