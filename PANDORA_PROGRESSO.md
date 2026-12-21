@@ -919,6 +919,7 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
   - Validação local: `node --check`, `node app/src/test/js/visual-regression.cjs` e
     `git diff --check` aprovados. [Checks/JVM 50878512310](https://github.com/MxlFall/Pandora/actions/runs/50878512310)
     e [APK de depuração 50878512017](https://github.com/MxlFall/Pandora/actions/runs/50878512017)
-    passaram no commit `ab66c5a`. O smoke de seleção `50878512134` ainda estava em
-    execução no registro; resultado de aparelho físico e amostras reais continuam
-    pendentes. Nenhum APK intermediário/signed, versão, assinatura ou merge foi alterado.
+    passaram no commit `ab66c5a`. O [smoke de seleção 50878512134](https://github.com/MxlFall/Pandora/actions/runs/50878512134)
+    também passou nas APIs 29 e 35. Resultado de aparelho físico e amostras reais
+    continuam pendentes. Nenhum APK intermediário/signed, versão, assinatura ou merge
+    foi alterado.
