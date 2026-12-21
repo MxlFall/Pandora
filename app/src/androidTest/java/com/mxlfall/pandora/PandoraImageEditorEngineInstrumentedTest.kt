@@ -117,6 +117,37 @@ class PandoraImageEditorEngineInstrumentedTest {
         }
     }
 
+    @Test fun focusTextAndStickerAreRendered(){
+        val source=Bitmap.createBitmap(100,100,Bitmap.Config.ARGB_8888)
+        source.eraseColor(Color.RED)
+        val spec=PandoraImageEditSpec(focus=100,
+            text=PandoraEditText("T",color=Color.WHITE,size=.2f,x=.75f,y=.75f),
+            sticker=PandoraEditSticker("circle",color=Color.BLUE,x=.25f,y=.25f,scale=.2f))
+        val output=PandoraImageEditorEngine.render(source,spec)
+        assertEquals(Color.BLUE,output.getPixel(25,25))
+        assertNotEquals(Color.RED,output.getPixel(0,0))
+        output.recycle();source.recycle()
+    }
+
+    @Test fun overlayIsDecodedAndExported(){
+        val root=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"image-editor-overlay-test")
+        root.deleteRecursively();assertTrue(root.mkdirs())
+        try{
+            val source=File(root,"source.png")
+            val base=Bitmap.createBitmap(80,60,Bitmap.Config.ARGB_8888);base.eraseColor(Color.RED)
+            source.outputStream().use{base.compress(Bitmap.CompressFormat.PNG,100,it)};base.recycle()
+            val overlay=File(root,"pandora-editor-overlay-test.png")
+            val second=Bitmap.createBitmap(20,20,Bitmap.Config.ARGB_8888);second.eraseColor(Color.BLUE)
+            overlay.outputStream().use{second.compress(Bitmap.CompressFormat.PNG,100,it)};second.recycle()
+            val folder=File(root,"output");assertTrue(folder.mkdirs())
+            val target=PandoraImageEditorEngine.applyComposed(source,folder,PandoraImageEditSpec(
+                overlay=PandoraEditOverlay(overlay.absolutePath,scale=.5f,opacity=100)),"png",90,2_000_000)
+            val decoded=BitmapFactory.decodeFile(target.absolutePath)
+            assertEquals(Color.BLUE,decoded.getPixel(decoded.width/2,decoded.height/2))
+            decoded.recycle()
+        }finally{root.deleteRecursively()}
+    }
+
     @Test fun composedExportCreatesReadableCopy(){
         val root=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"image-editor-test")
         root.deleteRecursively()
