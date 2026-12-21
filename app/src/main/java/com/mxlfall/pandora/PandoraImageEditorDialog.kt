@@ -1,14 +1,23 @@
 package com.mxlfall.pandora
 
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
@@ -21,6 +30,8 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -38,34 +49,79 @@ internal class PandoraImageEditorDialog(
     private enum class EditorTool{TRANSFORM,CROP,FILTER,DRAW,RESIZE}
     private val palette=PandoraPalettes.get(context)
     private val editor=PandoraImageEditorView(context)
-    private var dialog:AlertDialog?=null
+    private var dialog:Dialog?=null
     private var options=LinearLayout(context)
-    private var tool=EditorTool.TRANSFORM
+    private var outputPanel:LinearLayout?=null
+    private var tool=EditorTool.NONE
     private var ratioChoice=0
     private var saving=false
     private var savedFile:File?=null
-    private var saveButton:Button?=null
+    private val saveButtons=mutableListOf<Button>()
     private var shareButton:Button?=null
     private var qualityPanel:LinearLayout?=null
     private var formatSpinner:Spinner?=null
     private var qualityBar:SeekBar?=null
+    private var undoButton:Button?=null
+    private var redoButton:Button?=null
+    private var compareButton:Button?=null
+    private val toolButtons=mutableListOf<Pair<EditorTool,Button>>()
+    private var initialSpec=PandoraImageEditSpec()
+    private var toolStartSpec=PandoraImageEditSpec()
+    private var history=mutableListOf<PandoraImageEditSpec>()
+    private var historyIndex=-1
+    private var toolHistorySnapshot:List<PandoraImageEditSpec> = emptyList()
+    private var toolHistoryIndexSnapshot=-1
+    private var restoringHistory=false
+    private var closeAfterSave=false
 
     private fun dp(value:Int)=(value*context.resources.displayMetrics.density+.5f).toInt()
-    private fun text(value:String,size:Float=14f)=TextView(context).apply{
-        text=value;textSize=size*PandoraPalettes.textScale(context);setTextColor(palette.bright);setPadding(0,dp(4),0,dp(4))
+    private fun rounded(color:Int,radius:Int=10,stroke:Int?=null)=GradientDrawable().apply{
+        setColor(color);cornerRadius=dp(radius).toFloat()
+        if(stroke!=null)setStroke(dp(1),stroke)
     }
-    private fun button(value:String,click:()->Unit)=Button(context).apply{
-        text=value;isAllCaps=false;textSize=12f*PandoraPalettes.textScale(context);setTextColor(palette.bright)
-        minHeight=dp(44);minimumHeight=dp(44);setOnClickListener{click()}
+    private fun text(value:String,size:Float=14f)=TextView(context).apply{
+        text=value;textSize=size*PandoraPalettes.textScale(context);setTextColor(palette.ink);setPadding(0,dp(4),0,dp(4))
+    }
+    private fun mutedText(value:String,size:Float=12f)=text(value,size).apply{setTextColor(palette.muted)}
+    private fun section(value:String)=text(value,14f).apply{setTextColor(palette.accent);typeface=Typeface.DEFAULT_BOLD}
+    private fun styleButton(view:Button,primary:Boolean=false,selected:Boolean=false){
+        val filled=primary||selected
+        view.setTextColor(if(filled)palette.background else palette.bright)
+        val ripple=if(PandoraPalettes.key(context)=="light")0x33000000 else 0x33ffffff
+        view.background=RippleDrawable(ColorStateList.valueOf(ripple),rounded(if(filled)palette.accent else palette.card,10,if(filled)null else palette.line),null)
+    }
+    private fun button(value:String,click:()->Unit,primary:Boolean=false)=Button(context).apply{
+        text=value;contentDescription=value;isAllCaps=false;textSize=12f*PandoraPalettes.textScale(context)
+        minWidth=dp(48);minimumWidth=dp(48);minHeight=dp(48);minimumHeight=dp(48);setPadding(dp(8),0,dp(8),0)
+        styleButton(this,primary);setOnClickListener{click()}
+    }
+    private fun iconButton(resource:Int,description:String,click:()->Unit)=Button(context).apply{
+        contentDescription=description;text="";isAllCaps=false;minWidth=dp(48);minimumWidth=dp(48);minHeight=dp(48);minimumHeight=dp(48);setPadding(0,0,0,0)
+        val icon=context.getDrawable(resource)?.mutate();icon?.setTint(palette.bright);icon?.setBounds(0,0,dp(22),dp(22))
+        setCompoundDrawablesRelative(icon,null,null,null);compoundDrawablePadding=0
+        styleButton(this);setOnClickListener{click()}
     }
     private fun row(vararg views:View):LinearLayout=LinearLayout(context).apply{
-        orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL
+        orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
         views.forEach{addView(it,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))}
     }
+    private fun card():LinearLayout=LinearLayout(context).apply{
+        orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(6),dp(8),dp(6));background=rounded(palette.card,10,palette.line)
+    }
     private fun spinner(items:List<String>,selected:Int,onSelect:(Int)->Unit):Spinner{
-        val view=Spinner(context)
-        view.adapter=ArrayAdapter(context,android.R.layout.simple_spinner_dropdown_item,items)
-        view.setSelection(selected.coerceIn(items.indices))
+        val adapter=object:ArrayAdapter<String>(context,android.R.layout.simple_spinner_item,items){
+            override fun getView(position:Int,convertView:View?,parent:ViewGroup):View{
+                val view=super.getView(position,convertView,parent);(view as? TextView)?.setTextColor(palette.ink);return view
+            }
+            override fun getDropDownView(position:Int,convertView:View?,parent:ViewGroup):View{
+                val view=super.getDropDownView(position,convertView,parent);(view as? TextView)?.setTextColor(palette.ink);return view
+            }
+        }
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        val view=Spinner(context).apply{
+            this.adapter=adapter;setSelection(selected.coerceIn(items.indices));minimumHeight=dp(48);minHeight=dp(48)
+            background=rounded(palette.card,8,palette.line);setPopupBackgroundDrawable(rounded(palette.card,8,palette.line))
+        }
         var previous=selected.coerceIn(items.indices)
         view.onItemSelectedListener=object:android.widget.AdapterView.OnItemSelectedListener{
             override fun onNothingSelected(parent:android.widget.AdapterView<*>?){}
@@ -78,81 +134,123 @@ internal class PandoraImageEditorDialog(
     }
     private fun slider(parent:LinearLayout,name:String,lower:Int,upper:Int,value:Int,onChange:(Int)->Unit){
         val caption=text(name+": "+value,13f)
-        val bar=SeekBar(context).apply{max=upper-lower;progress=(value-lower).coerceIn(0,upper-lower);contentDescription=name}
+        val bar=SeekBar(context).apply{
+            max=upper-lower;progress=(value-lower).coerceIn(0,upper-lower);contentDescription=name;minHeight=dp(48)
+            progressTintList=ColorStateList.valueOf(palette.accent);thumbTintList=ColorStateList.valueOf(palette.bright)
+        }
         bar.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
             override fun onStartTrackingTouch(seekBar:SeekBar){}
             override fun onProgressChanged(seekBar:SeekBar,progress:Int,fromUser:Boolean){caption.text=name+": "+(progress+lower)}
-            override fun onStopTrackingTouch(seekBar:SeekBar){onChange(seekBar.progress+lower)}
+            override fun onStopTrackingTouch(seekBar:SeekBar){onChange(seekBar.progress+lower);changed()}
         })
         parent.addView(caption);parent.addView(bar)
     }
     private fun numberEdit(value:Int)=EditText(context).apply{
         inputType=InputType.TYPE_CLASS_NUMBER;maxLines=1;setText(value.toString());setSelection(text.length);hint="0"
+        setTextColor(palette.ink);setHintTextColor(palette.muted);minHeight=dp(48);setPadding(dp(8),0,dp(8),0);background=rounded(palette.card,8,palette.line)
     }
     private fun addButtonRow(vararg buttons:Button){
         val row=LinearLayout(context).apply{orientation=LinearLayout.HORIZONTAL}
-        buttons.forEach{row.addView(it,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))}
+        buttons.forEach{row.addView(it,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f).apply{setMargins(dp(2),dp(2),dp(2),dp(2))})}
         options.addView(row)
     }
+    private fun changed(){editor.onSpecChanged?.invoke()}
 
     fun show(){
         editor.original=original
+        editor.contentDescription="Imagem editável; use pinça para zoom e arraste para mover"
         editor.setPadding(dp(8),dp(8),dp(8),dp(8))
+        initialSpec=editor.spec;history=mutableListOf(initialSpec);historyIndex=0
+        editor.onSpecChanged={if(!restoringHistory)recordHistory();updateHistoryButtons()}
+        options=LinearLayout(context).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(4),dp(2),dp(4),dp(2))}
+        outputPanel=buildOutputPanel()
         val root=LinearLayout(context).apply{
-            orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(12));setBackgroundColor(palette.background)
+            orientation=LinearLayout.VERTICAL;setBackgroundColor(palette.background)
             layoutParams=ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        root.addView(editor,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
+        val header=LinearLayout(context).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
+        header.addView(iconButton(R.drawable.mv_back,"Voltar"){requestClose()},LinearLayout.LayoutParams(dp(48),dp(48)))
+        val titles=LinearLayout(context).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_VERTICAL}
+        titles.addView(text("Editor de imagem",17f).apply{typeface=Typeface.DEFAULT_BOLD;setPadding(dp(6),0,dp(4),0)})
+        titles.addView(mutedText(source.name,11f).apply{isSingleLine=true;ellipsize=android.text.TextUtils.TruncateAt.END;setPadding(dp(6),0,dp(4),0)})
+        header.addView(titles,LinearLayout.LayoutParams(0,dp(52),1f))
+        val undo=iconButton(R.drawable.mv_restore,"Desfazer"){undo()};undoButton=undo;header.addView(undo,LinearLayout.LayoutParams(dp(48),dp(48)))
+        val redo=iconButton(R.drawable.mv_forward,"Refazer"){redo()};redoButton=redo;header.addView(redo,LinearLayout.LayoutParams(dp(48),dp(48)))
+        val topSave=button("Salvar",primary=true){saveCopy()};saveButtons.add(topSave);header.addView(topSave,LinearLayout.LayoutParams(dp(76),dp(48)))
+        root.addView(header,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(58)))
+        val previewActions=LinearLayout(context).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(4),0,dp(4),0)}
+        val compare=button("Ver original"){toggleCompare()};compareButton=compare
+        previewActions.addView(compare,LinearLayout.LayoutParams(0,dp(46),1f))
+        previewActions.addView(button("Ajustar zoom"){editor.resetView()},LinearLayout.LayoutParams(0,dp(46),1f))
+        root.addView(previewActions,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(48)))
+        val stage=android.widget.FrameLayout(context).apply{background=rounded(palette.surface,12)}
+        stage.addView(editor,android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(stage,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1.2f))
         val toolNames=listOf("Transformar","Recorte","Filtros","Desenho","Redimensionar")
-        val toolRow=LinearLayout(context).apply{orientation=LinearLayout.HORIZONTAL}
+        val toolIcons=listOf(R.drawable.mv_rotate,R.drawable.mv_fullscreen,R.drawable.mv_image,R.drawable.mv_edit,R.drawable.mv_fullscreen)
+        val toolRow=LinearLayout(context).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(4),dp(2),dp(4),dp(2))}
         toolNames.forEachIndexed{index,name->
             val item=button(name){selectTool(EditorTool.values()[index])}
-            item.tag=index;toolRow.addView(item,LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,LinearLayout.LayoutParams.WRAP_CONTENT))
+            val icon=context.getDrawable(toolIcons[index])?.mutate();icon?.setTint(palette.bright);icon?.setBounds(0,0,dp(18),dp(18))
+            item.setCompoundDrawablesRelative(icon,null,null,null);item.compoundDrawablePadding=dp(3);item.minWidth=dp(76)
+            toolRow.addView(item,LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,dp(54)).apply{setMargins(dp(2),0,dp(2),0)})
+            toolButtons.add(EditorTool.values()[index] to item)
         }
-        val toolScroll=HorizontalScrollView(context).apply{isFillViewport=true;addView(toolRow)}
-        root.addView(toolScroll,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,LinearLayout.LayoutParams.WRAP_CONTENT))
-        options=LinearLayout(context).apply{orientation=LinearLayout.VERTICAL}
-        val optionsScroll=ScrollView(context).apply{addView(options)}
-        root.addView(optionsScroll,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(270)))
-        root.addView(buildOutputPanel())
+        val toolScroll=HorizontalScrollView(context).apply{isFillViewport=true;isHorizontalScrollBarEnabled=false;addView(toolRow)}
+        root.addView(toolScroll,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(62)))
+        val optionsScroll=ScrollView(context).apply{isFillViewport=true;isVerticalScrollBarEnabled=true;addView(options)}
+        root.addView(optionsScroll,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,.8f))
+        val saveAction=button("Salvar cópia",primary=true){saveCopy()}
         val actions=row(
-            button("Cancelar"){dialog?.dismiss()},
-            button("Salvar cópia"){saveCopy()},
-            button("Compartilhar"){shareSaved()}
+            button("Cancelar"){requestClose()},
+            button("Compartilhar"){shareSaved()},
+            saveAction
         )
-        saveButton=actions.getChildAt(1) as Button
-        shareButton=actions.getChildAt(2) as Button
+        shareButton=actions.getChildAt(1) as Button;saveButtons.add(saveAction)
         shareButton?.isEnabled=false;shareButton?.alpha=.4f
-        root.addView(actions)
-        dialog=AlertDialog.Builder(context).setTitle("Editor de imagem").setView(root).create()
-        dialog?.setOnDismissListener{editor.release();original.recycle()}
+        root.addView(actions,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(58)))
+        dialog=Dialog(context,palette.style).apply{
+            requestWindowFeature(Window.FEATURE_NO_TITLE);setContentView(root)
+            setOnDismissListener{editor.release();original.recycle();dialog=null}
+            setOnKeyListener{_,keyCode,event->if(keyCode==KeyEvent.KEYCODE_BACK&&event.action==KeyEvent.ACTION_UP){requestClose();true}else false}
+        }
         dialog?.show()
-        dialog?.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT)
+        dialog?.window?.apply{setBackgroundDrawable(ColorDrawable(palette.background));setDimAmount(0f);setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT)}
+        ViewCompat.setOnApplyWindowInsetsListener(root){view,insets->
+            val bars=insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(bars.left,bars.top,bars.right,bars.bottom);insets
+        }
+        ViewCompat.requestApplyInsets(root)
         selectTool(EditorTool.TRANSFORM)
+        updateHistoryButtons()
     }
 
     private fun buildOutputPanel():LinearLayout{
-        val panel=LinearLayout(context).apply{orientation=LinearLayout.VERTICAL}
-        formatSpinner=spinner(listOf("PNG · sem perdas","JPEG · fundo branco"),0){position->
-            qualityPanel?.visibility=if(position==1)View.VISIBLE else View.GONE
-        }
-        panel.addView(text("Formato de saída",13f));panel.addView(formatSpinner)
+        val panel=card()
+        panel.addView(section("Exportação"))
+        val formatRow=row(text("Formato",13f))
+        val format=spinner(listOf("PNG · sem perdas","JPEG · fundo branco"),0){position->qualityPanel?.visibility=if(position==1)View.VISIBLE else View.GONE}
+        formatSpinner=format;formatRow.addView(format,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
+        panel.addView(formatRow)
         qualityPanel=LinearLayout(context).apply{orientation=LinearLayout.VERTICAL;visibility=View.GONE}
         panel.addView(qualityPanel)
-        qualityBar=SeekBar(context).apply{max=99;progress=94;contentDescription="Qualidade JPEG"}
+        val quality=SeekBar(context).apply{max=99;progress=94;contentDescription="Qualidade JPEG";minHeight=dp(48);progressTintList=ColorStateList.valueOf(palette.accent);thumbTintList=ColorStateList.valueOf(palette.bright)}
+        qualityBar=quality
         qualityPanel?.addView(text("Qualidade JPEG: 95",13f))
-        qualityPanel?.addView(qualityBar)
-        qualityBar?.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+        qualityPanel?.addView(quality)
+        quality.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
             override fun onStartTrackingTouch(seekBar:SeekBar){}
             override fun onProgressChanged(seekBar:SeekBar,progress:Int,fromUser:Boolean){qualityPanel?.getChildAt(0)?.let{(it as TextView).text="Qualidade JPEG: "+(progress+1)}}
             override fun onStopTrackingTouch(seekBar:SeekBar){}
         })
-        panel.addView(text("Prévia reduzida. O original permanece intacto; metadados compatíveis são preservados quando possível.",12f))
+        panel.addView(mutedText("Prévia reduzida. O original permanece intacto; metadados compatíveis são preservados quando possível.",11f))
         return panel
     }
 
     private fun selectTool(value:EditorTool){
-        tool=value
+        if(value==tool)return
+        if(tool!=EditorTool.NONE)closeTool(true)
+        tool=value;toolStartSpec=editor.spec;toolHistorySnapshot=history.toList();toolHistoryIndexSnapshot=historyIndex
         editor.changeTool(when(value){EditorTool.CROP->PandoraImageEditorView.Tool.CROP;EditorTool.DRAW->PandoraImageEditorView.Tool.DRAW;else->PandoraImageEditorView.Tool.NONE})
         options.removeAllViews()
         when(value){
@@ -161,20 +259,69 @@ internal class PandoraImageEditorDialog(
             EditorTool.FILTER->showFilterOptions()
             EditorTool.DRAW->showDrawOptions()
             EditorTool.RESIZE->showResizeOptions()
+            EditorTool.NONE->Unit
         }
+        if(value!=EditorTool.NONE){
+            addButtonRow(button("Cancelar ferramenta"){closeTool(false)},button("Aplicar",primary=true){closeTool(true)})
+            outputPanel?.let{options.addView(it)}
+        }
+        updateToolButtons()
+    }
+
+    private fun closeTool(apply:Boolean){
+        if(tool==EditorTool.NONE)return
+        if(!apply){
+            history=toolHistorySnapshot.toMutableList();historyIndex=toolHistoryIndexSnapshot
+            restoringHistory=true;editor.spec=toolStartSpec;restoringHistory=false
+        }
+        tool=EditorTool.NONE;editor.changeTool(PandoraImageEditorView.Tool.NONE);options.removeAllViews();updateToolButtons();updateHistoryButtons()
+    }
+
+    private fun updateToolButtons(){toolButtons.forEach{(value,button)->styleButton(button,selected=value==tool)}}
+    private fun recordHistory(){
+        val current=editor.spec
+        if(historyIndex>=0&&history.getOrNull(historyIndex)==current){updateHistoryButtons();return}
+        while(history.size>historyIndex+1)history.removeAt(history.lastIndex)
+        history.add(current);if(history.size>40)history.removeAt(0);historyIndex=history.lastIndex;updateHistoryButtons()
+    }
+    private fun updateHistoryButtons(){
+        undoButton?.let{it.isEnabled=historyIndex>0;it.alpha=if(it.isEnabled)1f else .4f}
+        redoButton?.let{it.isEnabled=historyIndex<history.lastIndex;it.alpha=if(it.isEnabled)1f else .4f}
+    }
+    private fun restoreHistory(index:Int){
+        if(index !in history.indices)return
+        restoringHistory=true;historyIndex=index;editor.spec=history[index];restoringHistory=false;updateHistoryButtons()
+    }
+    private fun undo(){if(historyIndex>0)restoreHistory(historyIndex-1)}
+    private fun redo(){if(historyIndex<history.lastIndex)restoreHistory(historyIndex+1)}
+    private fun hasUnsavedChanges()=editor.spec!=initialSpec
+    private fun toggleCompare(){
+        editor.showingOriginal=!editor.showingOriginal
+        compareButton?.let{it.text=if(editor.showingOriginal)"Ver editada"else "Ver original";styleButton(it,selected=editor.showingOriginal)}
+    }
+    private fun requestClose(){
+        if(saving){Toast.makeText(context,"Aguarde a cópia ser salva.",Toast.LENGTH_SHORT).show();return}
+        if(tool!=EditorTool.NONE){closeTool(false);return}
+        if(editor.showingOriginal){toggleCompare();return}
+        if(!hasUnsavedChanges()){dialog?.dismiss();return}
+        AlertDialog.Builder(context,palette.style).setTitle("Descartar alterações?")
+            .setMessage("A edição ainda não foi salva como cópia.")
+            .setNegativeButton("Continuar editando",null)
+            .setNeutralButton("Descartar"){_,_->dialog?.dismiss()}
+            .setPositiveButton("Salvar cópia"){_,_->closeAfterSave=true;saveCopy()}.show()
     }
 
     private fun showTransformOptions(){
-        options.addView(text("Rotação e espelhamento"))
+        options.addView(section("Rotação e espelhamento"))
         addButtonRow(button("Girar esquerda"){editor.rotate(-90)},button("Girar direita"){editor.rotate(90)},button("Girar 180°"){editor.rotate(180)})
         addButtonRow(button("Espelhar horizontal"){editor.flip(true)},button("Espelhar vertical"){editor.flip(false)})
         options.addView(button("Restaurar transformação"){editor.resetTransform()})
-        options.addView(text("As operações permanecem ativas na prévia e na cópia exportada.",13f))
+        options.addView(mutedText("As operações permanecem ativas na prévia e na cópia exportada.",13f))
     }
 
     private fun showCropOptions(){
         val ratios=listOf("Livre","1:1","4:3","16:9","2:3","3:2","9:16","16:10","Personalizado")
-        options.addView(text("Proporção do recorte",13f))
+        options.addView(section("Proporção do recorte"))
         options.addView(spinner(ratios,ratioChoice){index->
             ratioChoice=index
             when(index){
@@ -190,7 +337,7 @@ internal class PandoraImageEditorDialog(
             }
         })
         options.addView(button("Centralizar recorte"){editor.centerCrop()})
-        options.addView(text("Arraste o retângulo. No modo livre, use os cantos para redimensionar.",13f))
+        options.addView(mutedText("Arraste o retângulo. No modo livre, use os cantos para redimensionar.",13f))
     }
 
     private fun showCustomRatio(){
@@ -198,7 +345,7 @@ internal class PandoraImageEditorDialog(
         width.hint="Largura";height.hint="Altura"
         val panel=LinearLayout(context).apply{orientation=LinearLayout.HORIZONTAL;setPadding(dp(16),dp(8),dp(16),dp(8))}
         panel.addView(width,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f));panel.addView(height,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
-        AlertDialog.Builder(context).setTitle("Proporção personalizada").setView(panel).setNegativeButton("Cancelar",null).setPositiveButton("Aplicar"){_,_->
+        AlertDialog.Builder(context,palette.style).setTitle("Proporção personalizada").setView(panel).setNegativeButton("Cancelar",null).setPositiveButton("Aplicar"){_,_->
             val w=width.text.toString().toDoubleOrNull();val h=height.text.toString().toDoubleOrNull()
             if(w!=null&&h!=null&&w.isFinite()&&h.isFinite()&&w>0&&h>0){ratioChoice=8;editor.applyCropRatio(w/h)}else Toast.makeText(context,"Informe dois números maiores que zero.",Toast.LENGTH_SHORT).show()
         }.show()
@@ -208,9 +355,9 @@ internal class PandoraImageEditorDialog(
         val filters=listOf("none","gray","sepia","cold","warm","soft","contrast")
         val labels=listOf("Original","Preto e branco","Sépia","Frio","Quente","Suave","Contraste")
         val selected=filters.indexOf(editor.spec.filter).coerceAtLeast(0)
-        options.addView(text("Filtro",13f))
-        options.addView(spinner(labels,selected){index->editor.spec=editor.spec.copy(filter=filters[index])})
-        val adjustments=LinearLayout(context).apply{orientation=LinearLayout.VERTICAL}
+        options.addView(section("Filtro"))
+        options.addView(spinner(labels,selected){index->editor.spec=editor.spec.copy(filter=filters[index]);changed()})
+        val adjustments=card()
         slider(adjustments,"Brilho",-100,100,editor.spec.brightness){editor.spec=editor.spec.copy(brightness=it)}
         slider(adjustments,"Contraste",-100,100,editor.spec.contrast){editor.spec=editor.spec.copy(contrast=it)}
         slider(adjustments,"Saturação",0,200,editor.spec.saturation){editor.spec=editor.spec.copy(saturation=it)}
@@ -218,20 +365,21 @@ internal class PandoraImageEditorDialog(
     }
 
     private fun showDrawOptions(){
-        options.addView(text("Toque e arraste sobre a imagem para desenhar.",13f))
+        options.addView(section("Desenho"))
+        options.addView(mutedText("Toque e arraste sobre a imagem para desenhar.",13f))
         options.addView(button("Escolher cor"){
             val colors=listOf(Color.BLACK,Color.WHITE,0xffff5555.toInt(),0xff55ff55.toInt(),0xff5555ff.toInt(),0xffffcc00.toInt(),0xffff00ff.toInt(),0xff00ffff.toInt())
             val names=listOf("Preto","Branco","Vermelho","Verde","Azul","Amarelo","Magenta","Ciano")
-            AlertDialog.Builder(context).setTitle("Cor do desenho").setSingleChoiceItems(names.toTypedArray(),0){picker,which->
+            AlertDialog.Builder(context,palette.style).setTitle("Cor do desenho").setSingleChoiceItems(names.toTypedArray(),0){picker,which->
                 editor.changeDrawColor(colors[which]);picker.dismiss()
             }.show()
         })
-        val brush=LinearLayout(context).apply{orientation=LinearLayout.VERTICAL}
-        slider(brush,"Espessura",1,100,(editor.drawWidth*1000).roundToInt().coerceIn(1,100)){editor.changeDrawWidth(it/1000f)}
-        options.addView(brush)
-        addButtonRow(button("Desfazer"){
-            if(editor.spec.strokes.isNotEmpty())editor.spec=editor.spec.copy(strokes=editor.spec.strokes.dropLast(1))
-        },button("Limpar desenho") {editor.spec=editor.spec.copy(strokes=emptyList())})
+        val brush=card();slider(brush,"Espessura",1,100,(editor.drawWidth*1000).roundToInt().coerceIn(1,100)){editor.changeDrawWidth(it/1000f)};options.addView(brush)
+        addButtonRow(button("Desfazer traço"){
+            if(editor.spec.strokes.isNotEmpty()){editor.spec=editor.spec.copy(strokes=editor.spec.strokes.dropLast(1));changed()}
+        },button("Limpar desenho") {
+            if(editor.spec.strokes.isNotEmpty()){editor.spec=editor.spec.copy(strokes=emptyList());changed()}
+        })
     }
 
     private fun baseSize():Pair<Int,Int>{
@@ -243,35 +391,29 @@ internal class PandoraImageEditorDialog(
         val width=numberEdit(editor.spec.resizeWidth?:base.first)
         val height=numberEdit(editor.spec.resizeHeight?:base.second)
         width.hint="Largura";height.hint="Altura"
-        val keep=CheckBox(context).apply{text="Manter proporção";isChecked=editor.spec.keepAspectRatio;setTextColor(palette.bright)}
+        val keep=CheckBox(context).apply{text="Manter proporção";isChecked=editor.spec.keepAspectRatio;setTextColor(palette.ink);minHeight=dp(48)}
         var updating=false
         fun updatedWidth(value:Int?):Int?{
             if(!keep.isChecked||value==null)return value
-            val current=baseSize()
-            return maxOf(1,(value.toDouble()*current.second/current.first).roundToInt())
+            val current=baseSize();return maxOf(1,(value.toDouble()*current.second/current.first).roundToInt())
         }
         fun updatedHeight(value:Int?):Int?{
             if(!keep.isChecked||value==null)return value
-            val current=baseSize()
-            return maxOf(1,(value.toDouble()*current.first/current.second).roundToInt())
+            val current=baseSize();return maxOf(1,(value.toDouble()*current.first/current.second).roundToInt())
         }
         fun setFields(newWidth:Int?,newHeight:Int?){
-            updating=true
-            newWidth?.let{width.setText(it.toString())};newHeight?.let{height.setText(it.toString())}
-            updating=false
+            updating=true;newWidth?.let{width.setText(it.toString())};newHeight?.let{height.setText(it.toString())};updating=false
         }
         fun watchWidth(){
             if(updating)return
-            val value=width.text.toString().toIntOrNull()
-            val calculated=updatedWidth(value)
-            editor.spec=editor.spec.copy(resizeWidth=value,resizeHeight=if(keep.isChecked)calculated else height.text.toString().toIntOrNull())
+            val value=width.text.toString().toIntOrNull();val calculated=updatedWidth(value)
+            editor.spec=editor.spec.copy(resizeWidth=value,resizeHeight=if(keep.isChecked)calculated else height.text.toString().toIntOrNull());changed()
             if(keep.isChecked&&calculated!=null)setFields(null,calculated)
         }
         fun watchHeight(){
             if(updating)return
-            val value=height.text.toString().toIntOrNull()
-            val calculated=updatedHeight(value)
-            editor.spec=editor.spec.copy(resizeWidth=if(keep.isChecked)calculated else width.text.toString().toIntOrNull(),resizeHeight=value)
+            val value=height.text.toString().toIntOrNull();val calculated=updatedHeight(value)
+            editor.spec=editor.spec.copy(resizeWidth=if(keep.isChecked)calculated else width.text.toString().toIntOrNull(),resizeHeight=value);changed()
             if(keep.isChecked&&calculated!=null)setFields(calculated,null)
         }
         width.addTextChangedListener(object:TextWatcher{
@@ -284,14 +426,9 @@ internal class PandoraImageEditorDialog(
             override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){}
             override fun afterTextChanged(s:Editable?){watchHeight()}
         })
-        keep.setOnCheckedChangeListener{_,checked->
-            editor.spec=editor.spec.copy(keepAspectRatio=checked)
-            if(checked)watchWidth()
-        }
-        options.addView(text("Dimensões da cópia",13f))
-        options.addView(row(width,height))
-        options.addView(keep)
-        options.addView(text("A prévia segue a proporção; a exportação respeita o limite de memória do aparelho.",13f))
+        keep.setOnCheckedChangeListener{_,checked->editor.spec=editor.spec.copy(keepAspectRatio=checked);changed();if(checked)watchWidth()}
+        options.addView(section("Dimensões da cópia"));options.addView(row(width,height));options.addView(keep)
+        options.addView(mutedText("A prévia segue a proporção; a exportação respeita o limite de memória do aparelho.",13f))
     }
 
     private fun buildRequest():JSONObject{
@@ -314,13 +451,15 @@ internal class PandoraImageEditorDialog(
         return request
     }
 
+    private fun setSaving(enabled:Boolean){saveButtons.forEach{it.isEnabled=enabled;it.alpha=if(enabled)1f else .4f}}
     private fun saveCopy(){
         if(saving)return
         if(source.length()!=size||source.lastModified()!=modified){Toast.makeText(context,"A imagem mudou. Abra o editor novamente.",Toast.LENGTH_SHORT).show();return}
-        saving=true;saveButton?.isEnabled=false;shareButton?.isEnabled=false
+        saving=true;setSaving(false);shareButton?.isEnabled=false;shareButton?.alpha=.4f
         save(buildRequest()){file->
-            saving=false
-            if(dialog?.isShowing==true){saveButton?.isEnabled=true;savedFile=file;shareButton?.isEnabled=file!=null;shareButton?.alpha=if(file!=null)1f else .4f}
+            saving=false;savedFile=file;setSaving(true)
+            shareButton?.isEnabled=file!=null;shareButton?.alpha=if(file!=null)1f else .4f
+            if(closeAfterSave){closeAfterSave=false;if(file!=null)dialog?.dismiss()}
         }
     }
 

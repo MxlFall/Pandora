@@ -100,6 +100,23 @@ class PandoraImageEditorEngineInstrumentedTest {
         }
     }
 
+    @Test fun comparisonAndViewZoomPreserveEditSpec(){
+        withEditorView { view->
+            view.original?.eraseColor(Color.RED)
+            view.spec=view.spec.copy(rotation=90)
+            val expected=view.spec
+            view.showingOriginal=true
+            assertEquals(expected,view.spec)
+            view.showingOriginal=false
+            view.zoomBy(2f)
+            assertEquals(expected,view.spec)
+            view.changeTool(PandoraImageEditorView.Tool.CROP)
+            assertEquals(expected,view.spec)
+            view.resetView()
+            assertEquals(expected,view.spec)
+        }
+    }
+
     @Test fun composedExportCreatesReadableCopy(){
         val root=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"image-editor-test")
         root.deleteRecursively()

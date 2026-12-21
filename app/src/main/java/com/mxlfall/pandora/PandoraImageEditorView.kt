@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import kotlin.math.abs
 import kotlin.math.max
@@ -20,6 +21,8 @@ internal class PandoraImageEditorView(context:Context):View(context){
         get()=currentSpec
         set(value){currentSpec=value;render()}
     var original:Bitmap?=null
+        set(value){field=value;render()}
+    var showingOriginal=false
         set(value){field=value;render()}
     var tool=Tool.NONE
         set(value){field=value;currentStroke=null;drawingPoints.clear();render()}
@@ -38,10 +41,32 @@ internal class PandoraImageEditorView(context:Context):View(context){
     private val borderPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=2f;color=0xffeac16d.toInt()}
     private val shadePaint=Paint().apply{color=0x99000000.toInt()}
     private val handlePaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.FILL;color=Color.WHITE}
+    private var viewScale=1f
+    private var viewDx=0f
+    private var viewDy=0f
+    private var panStartX=0f
+    private var panStartY=0f
+    private val scaling=ScaleGestureDetector(context,object:ScaleGestureDetector.SimpleOnScaleGestureListener(){
+        override fun onScale(detector:ScaleGestureDetector):Boolean{
+            val old=viewScale
+            viewScale=(viewScale*detector.scaleFactor).coerceIn(1f,8f)
+            val ratio=viewScale/old
+            viewDx=(viewDx-(detector.focusX-width/2f))*ratio+(detector.focusX-width/2f)
+            viewDy=(viewDy-(detector.focusY-height/2f))*ratio+(detector.focusY-height/2f)
+            clampView();invalidate();return true
+        }
+    }).apply{isQuickScaleEnabled=false}
 
     private fun dp(value:Int)=(value*resources.displayMetrics.density+.5f).toInt()
+    private fun clampView(){
+        val maxX=imageRect.width()*(viewScale-1f)/2f
+        val maxY=imageRect.height()*(viewScale-1f)/2f
+        viewDx=viewDx.coerceIn(-maxX,maxX);viewDy=viewDy.coerceIn(-maxY,maxY)
+    }
+    fun resetView(){viewScale=1f;viewDx=0f;viewDy=0f;invalidate()}
+    fun zoomBy(factor:Float){viewScale=(viewScale*factor).coerceIn(1f,8f);clampView();invalidate()}
 
-    fun changeTool(value:Tool){tool=value}
+    fun changeTool(value:Tool){tool=value;if(value!=Tool.NONE)resetView()}
     fun changeDrawColor(value:Int){drawColor=value}
     fun changeDrawWidth(value:Float){drawWidth=value.coerceIn(.001f,.2f)}
     fun updateCrop(value:PandoraEditCrop?){
@@ -99,6 +124,7 @@ internal class PandoraImageEditorView(context:Context):View(context){
     private fun render(){
         val source=original
         if(source==null||source.isRecycled){rendered?.recycle();rendered=null;invalidate();return}
+        if(showingOriginal){rendered?.recycle();rendered=null;invalidate();return}
         val renderSpec=if(tool==Tool.CROP)currentSpec.copy(crop=null,strokes=emptyList())else currentSpec
         val next=try{PandoraImageEditorEngine.render(source,renderSpec,900)}catch(_:Exception){null}catch(_:OutOfMemoryError){null}?:return
         rendered?.recycle()
@@ -107,7 +133,8 @@ internal class PandoraImageEditorView(context:Context):View(context){
     }
 
     private fun updateImageRect(){
-        val bitmap=rendered?:return
+        val bitmap=if(showingOriginal) original else rendered
+        if(bitmap==null)return
         val availableWidth=(width-paddingLeft-paddingRight).coerceAtLeast(1)
         val availableHeight=(height-paddingTop-paddingBottom).coerceAtLeast(1)
         val scale=min(availableWidth.toFloat()/bitmap.width,availableHeight.toFloat()/bitmap.height)
@@ -163,12 +190,17 @@ internal class PandoraImageEditorView(context:Context):View(context){
     override fun onDraw(canvas:Canvas){
         super.onDraw(canvas)
         updateImageRect()
-        val bitmap=rendered?:return
+        val bitmap=if(showingOriginal) original else rendered
+        if(bitmap==null)return
+        canvas.save()
+        canvas.translate(viewDx,viewDy)
+        canvas.scale(viewScale,viewScale,imageRect.centerX(),imageRect.centerY())
         canvas.drawBitmap(bitmap,null,imageRect,null)
-        if(tool==Tool.CROP)drawCrop(canvas)
-        if(currentStroke!=null)drawCurrentStroke(canvas)
+        if(!showingOriginal&&tool==Tool.CROP)drawCrop(canvas)
+        if(!showingOriginal&&currentStroke!=null)drawCurrentStroke(canvas)
+        canvas.restore()
     }
-    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){super.onSizeChanged(w,h,oldw,oldh);updateImageRect()}
+    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){super.onSizeChanged(w,h,oldw,oldh);updateImageRect();clampView()}
 
     private fun fixedRatioCrop(corner:Int,x:Float,y:Float):PandoraEditCrop?{
         val ratio=cropRatio?.toFloat()?:return null
@@ -280,9 +312,27 @@ internal class PandoraImageEditorView(context:Context):View(context){
         return true
     }
 
+    private fun touchView(event:MotionEvent):Boolean{
+        scaling.onTouchEvent(event)
+        when(event.actionMasked){
+            MotionEvent.ACTION_DOWN->{
+                panStartX=event.x;panStartY=event.y;parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            MotionEvent.ACTION_MOVE->{
+                if(event.pointerCount==1&&viewScale>1f){
+                    viewDx+=event.x-panStartX;viewDy+=event.y-panStartY;clampView();invalidate()
+                }
+                panStartX=event.x;panStartY=event.y
+            }
+            MotionEvent.ACTION_POINTER_UP->{panStartX=event.x;panStartY=event.y}
+            MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        return true
+    }
+
     override fun onTouchEvent(event:MotionEvent):Boolean=when(tool){
         Tool.CROP->touchCrop(event)
         Tool.DRAW->touchDraw(event)
-        Tool.NONE->false
+        Tool.NONE->touchView(event)
     }
 }
