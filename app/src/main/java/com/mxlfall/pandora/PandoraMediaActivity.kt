@@ -745,6 +745,7 @@ class PandoraMediaActivity:ComponentActivity(){
         val thumbnail:(Int)->PanelThumbnail,
         val renderBands:(Set<Int>,Int,Int,(Int,Int,IntArray)->Unit)->Unit,
         val backgroundLabel:String="",
+        val validationLabel:String="",
         val release:()->Unit={}
     )
     private fun psdPanel(doc:PandoraPsdLayers.Document,forward:Boolean):PanelDocument{
@@ -756,10 +757,11 @@ class PandoraMediaActivity:ComponentActivity(){
             {ids->PandoraPsdLayers.effective(doc,ids,forward).size},
             {ids,w,h->PandoraPsdLayers.render(doc,ids,forward,w,h)},
             {i->val t=PandoraPsdLayers.thumbnail(doc,i);PanelThumbnail(t.pixels,t.width,t.height)},
-            {ids,w,h,emit->PandoraPsdLayers.renderBands(doc,ids,forward,w,h,consume=emit)})
+            {ids,w,h,emit->PandoraPsdLayers.renderBands(doc,ids,forward,w,h,consume=emit)},
+            validationLabel=" · Camadas reconstruídas e comparadas com a prévia incorporada")
     }
     private fun ipvPanel(doc:PandoraIpvLayers.Document):PanelDocument{
-        val layers=doc.layers.mapIndexed{i,l->l.meta.id to PanelLayer("Camada "+(i+1),l.meta.visible,l.meta.opacity,"Normal",0)}.toMap()
+        val layers=doc.layers.map{l->l.meta.id to PanelLayer("ID "+l.meta.id,l.meta.visible,l.meta.opacity,"Não informado",0)}.toMap()
         return PanelDocument(doc.file,doc.length,doc.modified,doc.width,doc.height,
             layers,doc.layers.asReversed().map{PanelNode(it.meta.id,emptyList(),0)},
             {pixels,side->PandoraIpvLayers.dimensions(doc,pixels,side)},
@@ -768,7 +770,8 @@ class PandoraMediaActivity:ComponentActivity(){
             {i->val t=PandoraIpvLayers.thumbnail(doc,i);PanelThumbnail(t.pixels,t.width,t.height)},
             {ids,w,h,emit->PandoraIpvLayers.renderBands(doc,ids,w,h,emit)},
             if(doc.whiteBackground)" · Fundo branco"else " · Fundo transparente",
-            {doc.close()})
+            validationLabel=" · Camadas reconstruídas e validadas com a prévia incorporada",
+            release={doc.close()})
     }
     private fun showIpvLayers(source:File){
         val token=generation
@@ -832,12 +835,28 @@ class PandoraMediaActivity:ComponentActivity(){
         val collapsed=mutableSetOf<Int>()
         fun effectiveCount(selection:Set<Int>)=doc.effectiveCount(selection)
         val (w,h)=doc.dimensions(350_000L,720)
-        val panel=row(false).apply{setPadding(dp(10),dp(4),dp(10),dp(4))}
-        val preview=ImageView(this).apply{
-            scaleType=ImageView.ScaleType.FIT_CENTER
-            background=CheckerBackground(dp(12));contentDescription="Composição das camadas visíveis"
+        val panel=row(false).apply{
+            setPadding(dp(10),dp(8),dp(10),dp(8))
+            background=GradientDrawable().apply{setColor(palette.background);cornerRadius=dp(12).toFloat();setStroke(dp(1),palette.line)}
         }
-        panel.addView(preview,LinearLayout.LayoutParams(-1,dp(200)))
+        panel.addView(label(doc.file.name,12f).apply{setTextColor(palette.muted);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END})
+        val preview=MediaZoomView(this).apply{
+            background=CheckerBackground(dp(12));contentDescription="Composição das camadas visíveis; use pinça para zoom"
+        }
+        preview.setOnTouchListener{_,event->
+            when(event.actionMasked){
+                MotionEvent.ACTION_DOWN->preview.parent?.requestDisallowInterceptTouchEvent(true)
+                MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->preview.parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            false
+        }
+        panel.addView(preview,LinearLayout.LayoutParams(-1,dp(220)))
+        val previewTools=row(true)
+        previewTools.addView(button("Ajustar zoom"){preview.resetZoom()},LinearLayout.LayoutParams(0,dp(48),1f))
+        val checker=CheckBox(this).apply{text="Quadriculado";isChecked=true;setTextColor(palette.ink);minimumHeight=dp(48)}
+        checker.setOnCheckedChangeListener{_,checked->preview.background=if(checked)CheckerBackground(dp(12))else android.graphics.drawable.ColorDrawable(palette.surface)}
+        previewTools.addView(checker,LinearLayout.LayoutParams(0,dp(48),1f))
+        panel.addView(previewTools)
         val status=label("",12f).apply{setTextColor(palette.ink)}
         panel.addView(status)
         val tools=row(true)
@@ -851,7 +870,7 @@ class PandoraMediaActivity:ComponentActivity(){
         val pageSize=12
         val scroller=ScrollView(this).apply{addView(list)}
         var updating=false;var closed=false;var revision=0
-        var shown:Bitmap?=null;var rendered=false;var handedOff=false
+        var shown:Bitmap?=null;var rendered=false;var handedOff=false;var previewReady=false
         lateinit var dialog:AlertDialog
         fun refresh(){
             if(closed)return
@@ -865,8 +884,10 @@ class PandoraMediaActivity:ComponentActivity(){
                 runOnUiThread{
                     if(dead||closed||token!=revision){bitmap?.recycle();return@runOnUiThread}
                     if(bitmap==null){status.text="Não foi possível compor a seleção.";return@runOnUiThread}
-                    preview.setImageBitmap(bitmap);shown?.recycle();shown=bitmap
-                    status.text="${effectiveCount(selection)} / $rasterCount visíveis · ${doc.width} × ${doc.height}"+doc.backgroundLabel
+                    preview.setImageBitmap(bitmap)
+                    if(!previewReady){preview.resetZoom();previewReady=true}
+                    shown?.recycle();shown=bitmap
+                    status.text="${effectiveCount(selection)} / $rasterCount visíveis · ${doc.width} × ${doc.height}"+doc.backgroundLabel+doc.validationLabel
                     rendered=true;dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled=true
                 }
             }
@@ -960,7 +981,7 @@ class PandoraMediaActivity:ComponentActivity(){
         dialog=AlertDialog.Builder(this).setTitle("Camadas · "+rasterCount).setView(ScrollView(this).apply{addView(panel)})
             .setNegativeButton("Voltar",null).setPositiveButton("Salvar imagem PNG",null).create()
         dialog.setOnDismissListener{
-            closed=true;++revision;layerJob?.cancel(true);layerJob=null;preview.setImageDrawable(null);shown?.recycle()
+            closed=true;++revision;layerJob?.cancel(true);layerJob=null;preview.setImageDrawable(null);preview.closeRegions();shown?.recycle()
             clearThumbs();thumbWorker.shutdownNow()
             if(!handedOff)doc.release()
             if(layerDialog===dialog)layerDialog=null

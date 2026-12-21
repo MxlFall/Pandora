@@ -18,4 +18,4 @@ A edição usa uma superfície nativa em tela cheia hospedada pelo `PandoraMedia
 
 - Regressão de instrumentação verifica que comparação e zoom não modificam a especificação da edição.
 - Os testes de gestos, recorte, desenho, rotação e exportação existente permanecem no `PandoraImageEditorEngineInstrumentedTest`.
-- A compilação, os testes JVM/JS e a execução no emulador API 29 são accompagnados pelos workflows existentes; testes físicos e telas grandes continuam pendentes até evidência em aparelho.
+- A compilação, os testes JVM/JS e a execução no emulador API 29 são acompanhados pelos workflows existentes; testes físicos e telas grandes continuam pendentes até evidência em aparelho.
