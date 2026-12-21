@@ -606,8 +606,7 @@ internal class PandoraImageEditorDialog(
         options.addView(mutedText("A prévia segue a proporção; a exportação respeita o limite de memória do aparelho.",13f))
     }
 
-    private fun buildRequest():JSONObject{
-        val spec=editor.spec
+    private fun buildRequest(spec:PandoraImageEditSpec):JSONObject{
         val request=JSONObject().put("paths",JSONArray().put(JSONArray(pathJson))).put("mode","composed")
             .put("rotation",spec.rotation).put("flipHorizontal",spec.flipHorizontal).put("flipVertical",spec.flipVertical)
             .put("filter",spec.filter).put("brightness",spec.brightness).put("contrast",spec.contrast).put("saturation",spec.saturation)
@@ -637,8 +636,9 @@ internal class PandoraImageEditorDialog(
         if(saving)return
         if(source.length()!=size||source.lastModified()!=modified){Toast.makeText(context,"A imagem mudou. Abra o editor novamente.",Toast.LENGTH_SHORT).show();return}
         saving=true;setSaving(false);shareButton?.isEnabled=false;shareButton?.alpha=.4f
-        save(buildRequest()){file->
-            saving=false;savedFile=file;savedSpec=if(file!=null)editor.spec else savedSpec;setSaving(true)
+        val requestSpec=editor.spec
+        save(buildRequest(requestSpec)){file->
+            saving=false;savedFile=file;savedSpec=if(file!=null)requestSpec else savedSpec;setSaving(true)
             shareButton?.isEnabled=file!=null;shareButton?.alpha=if(file!=null)1f else .4f
             if(closeAfterSave){closeAfterSave=false;if(file!=null)dialog?.dismiss()}
         }

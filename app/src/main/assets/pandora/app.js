@@ -21,8 +21,8 @@ function folderSelection(){const a=chosenItems();return a.length>0&&a.every(x=>x
 function multipleFileSelection(){const a=chosenItems();return a.length>1&&a.every(x=>x[1]!=='folder')}
 function sharedSelectionOptions(){return chosenItems().length>0}
 function uniformSelection(type,minimum=1){const a=chosenItems();return a.length>=minimum&&a.every(x=>x[1]===type)}
-function selectionActions(){
- const items=chosenItems();if(!items.length)return [];
+function selectionActions(t=current()){
+ const items=chosenItems(t);if(!items.length)return [];
  const singleFile=items.length===1&&items[0][1]!=='folder',options=[];
  if(items.every(([name,type])=>type==='app'&&PandoraFormats.identify(name,type).installable))options.push(['Instalar','install']);
  if(singleFile)options.push(['Abrir como　›','openas']);

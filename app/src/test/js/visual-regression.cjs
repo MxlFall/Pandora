@@ -555,6 +555,20 @@ assert.equal(failingTagTools.setTagsForPaths([['root','a']],['nova']),false);
 assert.deepEqual(failingTagTools.tagsFor(['root','a']),['antiga']);
 console.log('Pandora local file tags persistence and remapping checks OK');
 
+const selectionTab={kind:'folder',path:['root'],selected:new Set(['a'])};
+const selectionActions=new Function('current','chosenItems','uniformSelection','PandoraFormats','allChosenFavorites','isTrash',extract('function selectionActions(','function displayPath(')+';return selectionActions')(
+ ()=>selectionTab,
+ t=>t.selected.has('a')?[['a','image']]:[],
+ ()=>false,
+ {identify:()=>({installable:false})},
+ ()=>false,
+ t=>t.path[0]==='Lixeira'
+);
+assert.ok(selectionActions().some(item=>item[1]==='tags'));
+selectionTab.kind='gallery';assert.ok(!selectionActions().some(item=>item[1]==='tags'));
+selectionTab.kind='folder';selectionTab.path=['Lixeira'];assert.ok(!selectionActions().some(item=>item[1]==='tags'));
+console.log('Pandora selection actions context checks OK');
+
 const renderNavigation=android=>{
  let html='';
  const navigation=new Function('DEMO_STORAGE','uiItemHidden','iconLabel','labelIcon','openMenu','window',extract('function navigationMenu()',"$('menu').addEventListener('click'")+';return navigationMenu')([],()=>false,(glyph,label)=>label,label=>label,value=>{html=value},android?{PandoraAndroid:{}}:{});
@@ -570,3 +584,8 @@ const renderHome=android=>{
 assert.doesNotMatch(renderHome(false),/storage:analysis/);
 assert.match(renderHome(true),/storage:analysis/);
 console.log('Pandora native-only action visibility checks OK');
+
+const editorDialog=fs.readFileSync(path.join(__dirname,'../../main/java/com/mxlfall/pandora/PandoraImageEditorDialog.kt'),'utf8');
+assert.match(editorDialog,/private fun buildRequest\(spec:PandoraImageEditSpec\):JSONObject\{/);
+assert.match(editorDialog,/val requestSpec=editor\.spec;?\s*save\(buildRequest\(requestSpec\)\)\{file->[\s\S]*?savedSpec=if\(file!=null\)requestSpec else savedSpec/);
+console.log('Pandora image editor save snapshot source contract checks OK');

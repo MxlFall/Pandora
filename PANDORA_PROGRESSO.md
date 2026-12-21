@@ -979,3 +979,23 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     aparelho, rotação/recriação, amostras reais e Moto E7 continuam pendentes. Ajuste
     fino de rotação e decodificação avançada PSD/IPV não foram declarados concluídos.
     Nenhum APK intermediário/signed, versão, assinatura ou merge na `main` foi alterado.
+
+## Continuidade 21/12/2026 — snapshot de salvamento do editor
+
+- Corrigida a race condition em `PandoraImageEditorDialog`: `buildRequest` recebe
+  explicitamente o `PandoraImageEditSpec` capturado no início do salvamento e o
+  callback usa esse mesmo spec como referência de cópia salva. Se a prévia mudar
+  durante a operação assíncrona, as alterações novas continuam marcadas como não
+  salvas; uma falha de salvamento não altera a referência anterior.
+- Adicionada verificação de contrato estático no `visual-regression.cjs` para
+  impedir o retorno ao uso do spec atual no callback. Isso não substitui um teste
+  de interação assíncrona no Android.
+- O smoke de seleção do commit `2b69a81` identificou `ReferenceError: t is not defined`
+  em `selectionActions`, causado pela ação de etiquetas. A função agora recebe o
+  contexto atual explicitamente; testes executam a ação em pasta, Galeria e Lixeira.
+- Validação local aprovada: `node --check` nos scripts, `node app/src/test/js/visual-regression.cjs`
+  e `git diff --check`. O ambiente local não possui Java, Gradle ou Android SDK;
+  compilação Kotlin, testes JVM e instrumentação do editor ficam na CI.
+- Os runs do commit `2b69a81` ainda estavam em acompanhamento quando esta correção
+  foi preparada. Nenhum APK signed intermediário, release, merge na `main`,
+  alteração de versão ou assinatura foi feito.
