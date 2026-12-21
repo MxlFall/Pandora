@@ -1240,6 +1240,13 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         require(files.map{it.canonicalPath}.distinct().size==files.size){"Seleção contém arquivos repetidos."}
         return files
     }
+    private fun overlayFile(request:JSONObject):File?{
+        val value=request.optJSONObject("overlay")?:return null
+        val root=activity.cacheDir.canonicalFile
+        val file=File(value.optString("path","")).canonicalFile
+        require(file.parentFile==root&&file.name.startsWith("pandora-editor-overlay-")&&file.isFile&&!java.nio.file.Files.isSymbolicLink(file.toPath())){"Sobreposição fora do cache privado."}
+        return file
+    }
     private fun imageEditSpec(request:JSONObject):PandoraImageEditSpec{
         fun optionalInt(name:String)=if(request.has(name)&&!request.isNull(name))request.getInt(name)else null
         val crop=request.optJSONObject("crop")?.let{value->
@@ -1275,11 +1282,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             path=value.optString("path",""),x=value.optDouble("x",0.5).toFloat(),y=value.optDouble("y",0.5).toFloat(),
             scale=value.optDouble("scale",0.25).toFloat(),opacity=value.optInt("opacity",100)
         )}
-        if(overlay!=null){
-            val root=activity.cacheDir.canonicalFile
-            val file=File(overlay.path).canonicalFile
-            require(file.parentFile==root&&file.name.startsWith("pandora-editor-overlay-")&&file.isFile&&!java.nio.file.Files.isSymbolicLink(file.toPath())){"Sobreposição fora do cache privado."}
-        }
+        overlayFile(request)
         val spec=PandoraImageEditSpec(
             rotation=request.optInt("rotation",0),
             flipHorizontal=request.optBoolean("flipHorizontal",false),
@@ -1351,7 +1354,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 sources+moduleFolder("Músicas Editadas").canonicalPath
             }
             "moduleImageEdit"->conversionInputs(request).map{it.canonicalPath}+
-                listOfNotNull(request.optJSONObject("overlay")?.optString("path")?.let{File(it).canonicalPath})+moduleFolder("Imagens Editadas").canonicalPath
+                listOfNotNull(overlayFile(request)?.canonicalPath)+moduleFolder("Imagens Editadas").canonicalPath
             "moduleConvert"->conversionInputs(request).map{it.canonicalPath}+moduleFolder("Cópia de Conversão").canonicalPath
             "moduleExtract"->{
                 val source=resolve(request.getJSONArray("path"))
