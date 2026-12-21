@@ -547,3 +547,19 @@ assert.match(source,/options\.push\(\['Etiquetas','tags'\]/);
 assert.match(adapter,/remapFileTags\(remap\)/);
 assert.match(adapter,/data-module-tags/);
 console.log('Pandora local file tags persistence and remapping checks OK');
+
+const renderNavigation=android=>{
+ let html='';
+ const navigation=new Function('DEMO_STORAGE','uiItemHidden','iconLabel','labelIcon','openMenu','window',extract('function navigationMenu()',"$('menu').addEventListener('click'")+';return navigationMenu')([],()=>false,(glyph,label)=>label,label=>label,value=>{html=value},android?{PandoraAndroid:{}}:{});
+ navigation();return html;
+};
+assert.doesNotMatch(renderNavigation(false),/manager:windows|classic:explorer/);
+assert.match(renderNavigation(true),/manager:windows/);
+assert.match(renderNavigation(true),/classic:explorer/);
+const renderHome=android=>{
+ const home=new Function('DEMO_STORAGE','storageCard','uiItemHidden','iconLabel','labelIcon','icon','homeSections','window',extract('function homeHTML()',"$('pages').addEventListener('click'")+';return homeHTML')([],()=>'',()=>false,(glyph,label)=>label,label=>label,()=>'',new Set(),android?{PandoraAndroid:{}}:{});
+ return home();
+};
+assert.doesNotMatch(renderHome(false),/storage:analysis/);
+assert.match(renderHome(true),/storage:analysis/);
+console.log('Pandora native-only action visibility checks OK');

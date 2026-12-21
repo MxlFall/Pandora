@@ -1175,8 +1175,7 @@ function navigationMenu(){
  const sections=groups.filter(([,items])=>!Array.isArray(items)||items.some(label=>!uiItemHidden(label))).map(([title,items])=>'<details '+(title==='Armazenamento'||title==='Mídia'?'open':'')+'><summary>'+title+'</summary>'+
    (Array.isArray(items)?items.filter(label=>!uiItemHidden(label)).map(label=>'<button data-nav-item="'+label+'">'+iconLabel(labelIcon(label),label)+'</button>').join(''):items)+'</details>').join('');
  openMenu('<nav class="drawer"><strong>PANDORA</strong>'+sections+
-   (window.PandoraAndroid?'<button data-menu="classic:explorer">'+iconLabel('folder','Explorador clássico')+'</button>':'')+
-   '<button data-menu="manager:windows">'+iconLabel('window','Janelas')+'</button>'+
+   (window.PandoraAndroid?'<button data-menu="classic:explorer">'+iconLabel('folder','Explorador clássico')+'</button><button data-menu="manager:windows">'+iconLabel('window','Janelas')+'</button>':'')+
    '<button data-menu="settings">'+iconLabel('settings','Configurações')+'</button></nav>','nav-menu');
 }
 $('menu').addEventListener('click',e=>{
@@ -1197,7 +1196,7 @@ function homeHTML(){
   if(!visible.length)return '';
   return '<details class="home-section" '+(homeSections.has(title)?'open':'')+'><summary data-section="'+title+'">'+title+icon('chevron')+'</summary><div class="home-items">'+visible.map(([name,glyph])=>'<button data-shortcut="'+name+'">'+iconLabel(glyph||labelIcon(name),name)+'</button>').join('')+'</div></details>';
  }
- return '<div class="dashboard"><div class="home-storage">'+storage+'</div><button class="home-row" data-action="storage:analysis">'+iconLabel('storage','Analisador de espaço')+icon('chevron')+'</button>'+
+ return '<div class="dashboard"><div class="home-storage">'+storage+'</div>'+(window.PandoraAndroid?'<button class="home-row" data-action="storage:analysis">'+iconLabel('storage','Analisador de espaço')+icon('chevron')+'</button>':'')+
  section('Mídia',[['Galeria'],['Imagens','image'],['Vídeos'],['Música'],['Biblioteca'],['Documentos','text']])+
  section('Arquivos',[['Downloads','folder'],['Aplicativos'],['Compactados'],['Conversor'],['Lixeira'],['Utilidades']])+
  '<button class="home-row" data-shortcut="Favoritos">'+iconLabel('star','Favoritos')+icon('chevron')+'</button>'+
