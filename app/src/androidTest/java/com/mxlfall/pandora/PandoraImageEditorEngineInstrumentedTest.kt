@@ -129,6 +129,14 @@ class PandoraImageEditorEngineInstrumentedTest {
         output.recycle();source.recycle()
     }
 
+    @Test fun focusPreservesTransparentPixels(){
+        val source=Bitmap.createBitmap(100,100,Bitmap.Config.ARGB_8888)
+        val output=PandoraImageEditorEngine.render(source,PandoraImageEditSpec(focus=100))
+        assertEquals(0,Color.alpha(output.getPixel(0,0)))
+        assertEquals(0,Color.alpha(output.getPixel(50,50)))
+        output.recycle();source.recycle()
+    }
+
     @Test fun overlayIsDecodedAndExported(){
         val root=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"image-editor-overlay-test")
         root.deleteRecursively();assertTrue(root.mkdirs())

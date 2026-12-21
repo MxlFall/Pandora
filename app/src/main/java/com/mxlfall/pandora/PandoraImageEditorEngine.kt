@@ -10,6 +10,8 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.ImageDecoder
 import android.graphics.RadialGradient
 import android.graphics.Shader
@@ -218,7 +220,9 @@ internal object PandoraImageEditorEngine {
         val alpha=(intensity*1.8f).roundToInt().coerceIn(0,180)
         val shader=RadialGradient(width/2f,height/2f,max(width,height)*0.75f,
             intArrayOf(Color.TRANSPARENT,Color.argb(alpha,0,0,0)),floatArrayOf(0.35f,1f),Shader.TileMode.CLAMP)
-        canvas.drawRect(0f,0f,width.toFloat(),height.toFloat(),Paint().apply{this.shader=shader})
+        canvas.drawRect(0f,0f,width.toFloat(),height.toFloat(),Paint().apply{
+            this.shader=shader;xfermode=PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
+        })
     }
     private fun drawText(canvas:Canvas,width:Int,height:Int,text:PandoraEditText){
         var size=min(width,height)*text.size
