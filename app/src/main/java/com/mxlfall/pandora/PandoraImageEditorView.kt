@@ -50,6 +50,7 @@ internal class PandoraImageEditorView(context:Context):View(context){
     private var dragStartY=0f
     private var cropStart:PandoraEditCrop?=null
     private val borderPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=2f;color=0xffeac16d.toInt()}
+    private val gridPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=1f;color=0x99ffffff}
     private val shadePaint=Paint().apply{color=0x99000000.toInt()}
     private val handlePaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.FILL;color=Color.WHITE}
     private var viewScale=1f
@@ -196,6 +197,12 @@ internal class PandoraImageEditorView(context:Context):View(context){
         canvas.drawRect(imageRect.left,rect.top,rect.left,rect.bottom,shadePaint)
         canvas.drawRect(rect.right,rect.top,imageRect.right,rect.bottom,shadePaint)
         canvas.drawRect(rect,borderPaint)
+        for(index in 1..2){
+            val x=rect.left+rect.width()*index/3f
+            val y=rect.top+rect.height()*index/3f
+            canvas.drawLine(x,rect.top,x,rect.bottom,gridPaint)
+            canvas.drawLine(rect.left,y,rect.right,y,gridPaint)
+        }
         val radius=dp(5).toFloat()
         listOf(floatArrayOf(rect.left,rect.top),floatArrayOf(rect.right,rect.top),floatArrayOf(rect.right,rect.bottom),floatArrayOf(rect.left,rect.bottom)).forEach{point->canvas.drawCircle(point[0],point[1],radius,handlePaint)}
     }

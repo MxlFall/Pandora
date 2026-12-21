@@ -48,12 +48,15 @@ internal class PandoraImageEditorDialog(
     private val overlayPicker:(()->Unit)?=null,
     private val save:(JSONObject,(File?)->Unit)->Unit
 ){
-    private enum class EditorTool{TRANSFORM,CROP,FILTER,DRAW,RESIZE,FOCUS,TEXT,STICKER,OVERLAY,NONE}
+    private enum class EditorTool{TRANSFORM,FILTER,RESIZE,FOCUS,STICKER,TEXT,OVERLAY,DRAW,NONE}
     private val palette=PandoraPalettes.get(context)
     private val editor=PandoraImageEditorView(context)
     private var dialog:Dialog?=null
     private var options=LinearLayout(context)
-    private var outputPanel:LinearLayout?=null
+    private var optionsScroll:ScrollView?=null
+    private var toolScroll:HorizontalScrollView?=null
+    private var bottomTitle:TextView?=null
+    private var bottomAction:Button?=null
     private var tool=EditorTool.NONE
     private var ratioChoice=0
     private var saving=false
@@ -165,40 +168,40 @@ internal class PandoraImageEditorDialog(
     fun show(){
         editor.original=original
         editor.contentDescription="Imagem editável; use pinça para zoom e arraste para mover"
-        editor.setPadding(dp(8),dp(8),dp(8),dp(8))
+        editor.setPadding(dp(8),dp(8),dp(8),dp(64))
         initialSpec=editor.spec;history=mutableListOf(initialSpec);historyIndex=0
         editor.onSpecChanged={if(!restoringHistory)recordHistory();updateHistoryButtons()}
         options=LinearLayout(context).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(4),dp(2),dp(4),dp(2))}
-        outputPanel=buildOutputPanel()
         val root=LinearLayout(context).apply{
             orientation=LinearLayout.VERTICAL;setBackgroundColor(palette.background)
             layoutParams=ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        val header=LinearLayout(context).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
-        header.addView(iconButton(R.drawable.mv_back,"Voltar"){requestClose()},LinearLayout.LayoutParams(dp(48),dp(48)))
-        val titles=LinearLayout(context).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_VERTICAL}
-        titles.addView(text("Editor de imagem",17f).apply{typeface=Typeface.DEFAULT_BOLD;setPadding(dp(6),0,dp(4),0)})
-        titles.addView(mutedText(source.name,11f).apply{isSingleLine=true;ellipsize=android.text.TextUtils.TruncateAt.END;setPadding(dp(6),0,dp(4),0)})
-        header.addView(titles,LinearLayout.LayoutParams(0,dp(52),1f))
-        val undo=iconButton(R.drawable.mv_restore,"Desfazer"){undo()};undoButton=undo;header.addView(undo,LinearLayout.LayoutParams(dp(48),dp(48)))
-        val redo=iconButton(R.drawable.mv_forward,"Refazer"){redo()};redoButton=redo;header.addView(redo,LinearLayout.LayoutParams(dp(48),dp(48)))
-        val topSave=button("Salvar",primary=true){saveCopy()};saveButtons.add(topSave);header.addView(topSave,LinearLayout.LayoutParams(dp(76),dp(48)))
-        root.addView(header,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(58)))
-        val previewActions=LinearLayout(context).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(4),0,dp(4),0)}
-        val compare=button("Ver original"){toggleCompare()};compareButton=compare
-        previewActions.addView(compare,LinearLayout.LayoutParams(0,dp(46),1f))
-        previewActions.addView(button("Ajustar zoom"){editor.resetView()},LinearLayout.LayoutParams(0,dp(46),1f))
-        root.addView(previewActions,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(48)))
-        val stage=android.widget.FrameLayout(context).apply{background=rounded(palette.surface,12)}
+        val stage=android.widget.FrameLayout(context).apply{
+            setBackgroundColor(if(PandoraPalettes.key(context)=="vibe")0xff090909.toInt() else palette.background)
+        }
         stage.addView(editor,android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT))
+        val floating=LinearLayout(context).apply{
+            orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(2),0,dp(2),0)
+            background=rounded(palette.card,24,palette.line)
+        }
+        val compare=button("Original"){toggleCompare()};compareButton=compare
+        floating.addView(compare,LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,dp(48)))
+        floating.addView(iconButton(R.drawable.mv_fullscreen,"Redefinir zoom"){editor.resetView()},LinearLayout.LayoutParams(dp(48),dp(48)))
+        val undo=iconButton(R.drawable.mv_restore,"Desfazer"){undo()};undoButton=undo
+        floating.addView(undo,LinearLayout.LayoutParams(dp(48),dp(48)))
+        val redo=iconButton(R.drawable.mv_forward,"Refazer"){redo()};redoButton=redo
+        floating.addView(redo,LinearLayout.LayoutParams(dp(48),dp(48)))
+        stage.addView(floating,android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT,Gravity.BOTTOM or Gravity.END
+        ).apply{setMargins(dp(8),dp(8),dp(8),dp(8))})
         root.addView(stage,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1.2f))
         val tools=listOf(
-            EditorTool.TRANSFORM to "Modificar",EditorTool.CROP to "Recorte",
-            EditorTool.FILTER to "Filtro",EditorTool.DRAW to "Pincel",
+            EditorTool.TRANSFORM to "Modificar",EditorTool.FILTER to "Filtro",
             EditorTool.RESIZE to "Ajustar",EditorTool.FOCUS to "Foco",
-            EditorTool.TEXT to "Texto",EditorTool.STICKER to "Adesivo",EditorTool.OVERLAY to "Sobreposição"
+            EditorTool.STICKER to "Adesivo",EditorTool.TEXT to "Texto",
+            EditorTool.OVERLAY to "Sobreposição",EditorTool.DRAW to "Pincel"
         )
-        val toolIcons=listOf(R.drawable.mv_rotate,R.drawable.mv_fullscreen,R.drawable.mv_image,R.drawable.mv_edit,R.drawable.mv_fullscreen,R.drawable.mv_image,R.drawable.mv_edit,R.drawable.mv_image,R.drawable.mv_image)
+        val toolIcons=listOf(R.drawable.mv_rotate,R.drawable.mv_image,R.drawable.mv_fullscreen,R.drawable.mv_image,R.drawable.mv_image,R.drawable.mv_edit,R.drawable.mv_image,R.drawable.mv_edit)
         val toolRow=LinearLayout(context).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(4),dp(2),dp(4),dp(2))}
         tools.forEachIndexed{index,tool->
             val(value,name)=tool
@@ -208,21 +211,28 @@ internal class PandoraImageEditorDialog(
             toolRow.addView(item,LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,dp(54)).apply{setMargins(dp(2),0,dp(2),0)})
             toolButtons.add(value to item)
         }
-        val toolScroll=HorizontalScrollView(context).apply{isFillViewport=true;isHorizontalScrollBarEnabled=false;addView(toolRow)}
-        root.addView(toolScroll,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(62)))
-        val optionsScroll=ScrollView(context).apply{isFillViewport=true;isVerticalScrollBarEnabled=true;addView(options)}
-        root.addView(optionsScroll,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,.8f))
-        val saveAction=button("Salvar cópia",primary=true){saveCopy()}
-        val actions=row(
-            button("Cancelar"){requestClose()},
-            button("Compartilhar"){shareSaved()},
-            saveAction
-        )
-        shareButton=actions.getChildAt(1) as Button;saveButtons.add(saveAction)
-        shareButton?.isEnabled=false;shareButton?.alpha=.4f
-        root.addView(actions,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(58)))
+        val toolPanel=HorizontalScrollView(context).apply{isFillViewport=true;isHorizontalScrollBarEnabled=false;addView(toolRow);setBackgroundColor(palette.surface)}
+        toolScroll=toolPanel
+        root.addView(toolPanel,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(62)))
+        val optionsPanel=ScrollView(context).apply{isFillViewport=true;isVerticalScrollBarEnabled=true;addView(options);visibility=View.GONE}
+        optionsScroll=optionsPanel
+        root.addView(optionsPanel,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,.8f))
+        val bottom=LinearLayout(context).apply{
+            orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(4),dp(2),dp(4),dp(2));setBackgroundColor(palette.card)
+        }
+        bottom.addView(iconButton(R.drawable.mv_back,"Voltar"){if(tool!=EditorTool.NONE)closeTool(false)else requestClose()},LinearLayout.LayoutParams(dp(48),dp(48)))
+        val title=text("EDITOR",14f).apply{typeface=Typeface.DEFAULT_BOLD;setTextColor(palette.bright)};bottomTitle=title
+        bottom.addView(title,LinearLayout.LayoutParams(0,dp(52),1f))
+        bottom.addView(iconButton(R.drawable.mv_image,"Exportação"){showExportDialog()},LinearLayout.LayoutParams(dp(48),dp(48)))
+        val share=iconButton(R.drawable.mv_share,"Compartilhar cópia"){shareSaved()};shareButton=share
+        share.isEnabled=false;share.alpha=.4f
+        bottom.addView(share,LinearLayout.LayoutParams(dp(48),dp(48)))
+        val saveAction=button("Salvar",primary=true){if(tool!=EditorTool.NONE)closeTool(true)else saveCopy()}
+        bottomAction=saveAction;saveButtons.add(saveAction)
+        bottom.addView(saveAction,LinearLayout.LayoutParams(dp(88),dp(48)))
+        root.addView(bottom,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(58)))
         dialog=Dialog(context,palette.style).apply{
-            requestWindowFeature(Window.FEATURE_NO_TITLE);setContentView(root)
+            requestWindowFeature(Window.FEATURE_NO_TITLE);setContentView(root);setCanceledOnTouchOutside(false)
             setOnDismissListener{
                 overlayFiles.forEach{it.delete()};overlayFiles.clear()
                 editor.release();original.recycle();dialog=null;onClosed?.invoke()
@@ -236,22 +246,23 @@ internal class PandoraImageEditorDialog(
             view.setPadding(bars.left,bars.top,bars.right,bars.bottom);insets
         }
         ViewCompat.requestApplyInsets(root)
-        selectTool(EditorTool.TRANSFORM)
-        updateHistoryButtons()
+        updateToolButtons();updateHistoryButtons()
     }
 
     private fun buildOutputPanel():LinearLayout{
+        val selectedFormat=formatSpinner?.selectedItemPosition?:0
+        val selectedQuality=(qualityBar?.progress?:94)+1
         val panel=card()
         panel.addView(section("Exportação"))
         val formatRow=row(text("Formato",13f))
-        val format=spinner(listOf("PNG · sem perdas","JPEG · fundo branco"),0){position->qualityPanel?.visibility=if(position==1)View.VISIBLE else View.GONE}
+        val format=spinner(listOf("PNG · sem perdas","JPEG · fundo branco"),selectedFormat){position->qualityPanel?.visibility=if(position==1)View.VISIBLE else View.GONE}
         formatSpinner=format;formatRow.addView(format,LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f))
         panel.addView(formatRow)
-        qualityPanel=LinearLayout(context).apply{orientation=LinearLayout.VERTICAL;visibility=View.GONE}
+        qualityPanel=LinearLayout(context).apply{orientation=LinearLayout.VERTICAL;visibility=if(selectedFormat==1)View.VISIBLE else View.GONE}
         panel.addView(qualityPanel)
-        val quality=SeekBar(context).apply{max=99;progress=94;contentDescription="Qualidade JPEG";minimumHeight=dp(48);progressTintList=ColorStateList.valueOf(palette.accent);thumbTintList=ColorStateList.valueOf(palette.bright)}
+        val quality=SeekBar(context).apply{max=99;progress=selectedQuality-1;contentDescription="Qualidade JPEG";minimumHeight=dp(48);progressTintList=ColorStateList.valueOf(palette.accent);thumbTintList=ColorStateList.valueOf(palette.bright)}
         qualityBar=quality
-        qualityPanel?.addView(text("Qualidade JPEG: 95",13f))
+        qualityPanel?.addView(text("Qualidade JPEG: $selectedQuality",13f))
         qualityPanel?.addView(quality)
         quality.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
             override fun onStartTrackingTouch(seekBar:SeekBar){}
@@ -262,15 +273,30 @@ internal class PandoraImageEditorDialog(
         return panel
     }
 
+    private fun toolLabel(value:EditorTool)=when(value){
+        EditorTool.TRANSFORM->"Modificar"
+        EditorTool.FILTER->"Filtro"
+        EditorTool.RESIZE->"Ajustar"
+        EditorTool.FOCUS->"Foco"
+        EditorTool.STICKER->"Adesivo"
+        EditorTool.TEXT->"Texto"
+        EditorTool.OVERLAY->"Sobreposição"
+        EditorTool.DRAW->"Pincel"
+        EditorTool.NONE->"Editor"
+    }
+
     private fun selectTool(value:EditorTool){
-        if(value==tool)return
+        if(saving||value==tool||value==EditorTool.NONE)return
         if(tool!=EditorTool.NONE)closeTool(true)
         tool=value;toolStartSpec=editor.spec;toolHistorySnapshot=history.toList();toolHistoryIndexSnapshot=historyIndex
-        editor.changeTool(when(value){EditorTool.CROP->PandoraImageEditorView.Tool.CROP;EditorTool.DRAW->PandoraImageEditorView.Tool.DRAW;else->PandoraImageEditorView.Tool.NONE})
+        editor.changeTool(when(value){
+            EditorTool.TRANSFORM->PandoraImageEditorView.Tool.CROP
+            EditorTool.DRAW->PandoraImageEditorView.Tool.DRAW
+            else->PandoraImageEditorView.Tool.NONE
+        })
         options.removeAllViews()
         when(value){
             EditorTool.TRANSFORM->showTransformOptions()
-            EditorTool.CROP->showCropOptions()
             EditorTool.FILTER->showFilterOptions()
             EditorTool.DRAW->showDrawOptions()
             EditorTool.RESIZE->showResizeOptions()
@@ -280,10 +306,8 @@ internal class PandoraImageEditorDialog(
             EditorTool.OVERLAY->showOverlayOptions()
             EditorTool.NONE->Unit
         }
-        if(value!=EditorTool.NONE){
-            addButtonRow(button("Cancelar ferramenta"){closeTool(false)},button("Aplicar",primary=true){closeTool(true)})
-            outputPanel?.let{options.addView(it)}
-        }
+        toolScroll?.visibility=View.GONE;optionsScroll?.visibility=View.VISIBLE
+        bottomTitle?.text=toolLabel(value).uppercase();bottomAction?.text="Confirmar"
         updateToolButtons()
     }
 
@@ -293,7 +317,16 @@ internal class PandoraImageEditorDialog(
             history=toolHistorySnapshot.toMutableList();historyIndex=toolHistoryIndexSnapshot
             restoringHistory=true;editor.spec=toolStartSpec;restoringHistory=false
         }
-        tool=EditorTool.NONE;overlayStatus=null;editor.changeTool(PandoraImageEditorView.Tool.NONE);options.removeAllViews();updateToolButtons();updateHistoryButtons()
+        tool=EditorTool.NONE;overlayStatus=null;editor.changeTool(PandoraImageEditorView.Tool.NONE);options.removeAllViews()
+        optionsScroll?.visibility=View.GONE;toolScroll?.visibility=View.VISIBLE
+        bottomTitle?.text="EDITOR";bottomAction?.text="Salvar"
+        updateToolButtons();updateHistoryButtons()
+    }
+
+    private fun showExportDialog(){
+        if(saving)return
+        AlertDialog.Builder(context,palette.style).setTitle("Exportação").setView(buildOutputPanel())
+            .setPositiveButton("Concluir",null).show()
     }
 
     private fun updateToolButtons(){toolButtons.forEach{(value,button)->styleButton(button,selected=value==tool)}}
@@ -316,7 +349,7 @@ internal class PandoraImageEditorDialog(
     private fun hasUnsavedChanges()=if(savedSpec==null)editor.spec!=initialSpec else editor.spec!=savedSpec
     private fun toggleCompare(){
         editor.showingOriginal=!editor.showingOriginal
-        compareButton?.let{it.text=if(editor.showingOriginal)"Ver editada"else "Ver original";styleButton(it,selected=editor.showingOriginal)}
+        compareButton?.let{it.text=if(editor.showingOriginal)"Editada"else "Original";styleButton(it,selected=editor.showingOriginal)}
     }
     private fun requestClose(){
         if(saving){Toast.makeText(context,"Aguarde a cópia ser salva.",Toast.LENGTH_SHORT).show();return}
@@ -335,28 +368,38 @@ internal class PandoraImageEditorDialog(
         addButtonRow(button("Girar esquerda"){editor.rotate(-90)},button("Girar direita"){editor.rotate(90)},button("Girar 180°"){editor.rotate(180)})
         addButtonRow(button("Espelhar horizontal"){editor.flip(true)},button("Espelhar vertical"){editor.flip(false)})
         options.addView(button("Restaurar transformação"){editor.resetTransform()})
-        options.addView(mutedText("As operações permanecem ativas na prévia e na cópia exportada.",13f))
+        showCropOptions()
+        options.addView(mutedText("As operações ficam ativas na prévia e na cópia exportada.",13f))
     }
 
     private fun showCropOptions(){
         val ratios=listOf("Livre","1:1","4:3","16:9","2:3","3:2","9:16","16:10","Personalizado")
-        options.addView(section("Proporção do recorte"))
-        options.addView(spinner(ratios,ratioChoice){index->
-            ratioChoice=index
-            when(index){
-                0->editor.applyCropRatio(null)
-                1->editor.applyCropRatio(1.0)
-                2->editor.applyCropRatio(4.0/3)
-                3->editor.applyCropRatio(16.0/9)
-                4->editor.applyCropRatio(2.0/3)
-                5->editor.applyCropRatio(3.0/2)
-                6->editor.applyCropRatio(9.0/16)
-                7->editor.applyCropRatio(16.0/10)
-                else->showCustomRatio()
+        options.addView(section("Recorte e proporção"))
+        val presetButtons=mutableListOf<Button>()
+        val presetRow=LinearLayout(context).apply{orientation=LinearLayout.HORIZONTAL;setPadding(dp(2),dp(2),dp(2),dp(2))}
+        ratios.forEachIndexed{index,label->
+            val item=button(label){ratioChoice=index
+                presetButtons.forEachIndexed{buttonIndex,preset->styleButton(preset,selected=buttonIndex==index)}
+                when(index){
+                    0->editor.applyCropRatio(null)
+                    1->editor.applyCropRatio(1.0)
+                    2->editor.applyCropRatio(4.0/3)
+                    3->editor.applyCropRatio(16.0/9)
+                    4->editor.applyCropRatio(2.0/3)
+                    5->editor.applyCropRatio(3.0/2)
+                    6->editor.applyCropRatio(9.0/16)
+                    7->editor.applyCropRatio(16.0/10)
+                    else->showCustomRatio()
+                }
             }
+            styleButton(item,selected=index==ratioChoice);presetButtons.add(item)
+            presetRow.addView(item,LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,dp(48)).apply{setMargins(dp(2),0,dp(2),0)})
+        }
+        options.addView(HorizontalScrollView(context).apply{isHorizontalScrollBarEnabled=false;addView(presetRow)})
+        addButtonRow(button("Centralizar"){editor.centerCrop()},button("Redefinir recorte"){
+            editor.spec=editor.spec.copy(crop=null);changed()
         })
-        options.addView(button("Centralizar recorte"){editor.centerCrop()})
-        options.addView(mutedText("Arraste o retângulo. No modo livre, use os cantos para redimensionar.",13f))
+        options.addView(mutedText("A grade 3×3 acompanha o recorte. Arraste para mover; nos cantos, redimensione.",13f))
     }
 
     private fun showCustomRatio(){
@@ -376,11 +419,8 @@ internal class PandoraImageEditorDialog(
         val selected=filters.indexOf(editor.spec.filter).coerceAtLeast(0)
         options.addView(section("Filtro"))
         options.addView(spinner(labels,selected){index->editor.spec=editor.spec.copy(filter=filters[index]);changed()})
-        val adjustments=card()
-        slider(adjustments,"Brilho",-100,100,editor.spec.brightness){editor.spec=editor.spec.copy(brightness=it)}
-        slider(adjustments,"Contraste",-100,100,editor.spec.contrast){editor.spec=editor.spec.copy(contrast=it)}
-        slider(adjustments,"Saturação",0,200,editor.spec.saturation){editor.spec=editor.spec.copy(saturation=it)}
-        options.addView(adjustments)
+        options.addView(button("Redefinir filtro"){editor.spec=editor.spec.copy(filter="none");changed()})
+        options.addView(mutedText("Os ajustes de brilho, contraste e saturação ficam em Ajustar.",13f))
     }
 
     private fun showDrawOptions(){
@@ -515,6 +555,13 @@ internal class PandoraImageEditorDialog(
         return PandoraImageEditorEngine.outputSize(width,height,spec)
     }
     private fun showResizeOptions(){
+        options.addView(section("Ajustes de cor"))
+        val adjustments=card()
+        slider(adjustments,"Brilho",-100,100,editor.spec.brightness){editor.spec=editor.spec.copy(brightness=it)}
+        slider(adjustments,"Contraste",-100,100,editor.spec.contrast){editor.spec=editor.spec.copy(contrast=it)}
+        slider(adjustments,"Saturação",0,200,editor.spec.saturation){editor.spec=editor.spec.copy(saturation=it)}
+        options.addView(adjustments)
+        options.addView(button("Redefinir ajustes"){editor.spec=editor.spec.copy(brightness=0,contrast=0,saturation=100);changed()})
         val base=baseSize()
         val width=numberEdit(editor.spec.resizeWidth?:base.first)
         val height=numberEdit(editor.spec.resizeHeight?:base.second)
