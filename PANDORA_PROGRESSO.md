@@ -845,3 +845,24 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
   - Permanecem testes em aparelho físico/Moto E7 e validação de amostras reais de
     formatos avançados. PR #4 continua em rascunho; nenhum merge na `main` ou
     publicação de release foi feito.
+- Reforma da interface e dos visualizadores (21/12/2026):
+  - Baseline registrado: branch `vibe/pandora-039-3f2f4d`, commit `b2e972d`,
+    versão 0.40/build 86 e release assinado válido no run 50568761322. O PDF de
+    direção foi lido e comparado com o código atual; não houve rebuild indiscriminado.
+  - Editor: `PandoraImageEditorDialog` virou uma superfície nativa em tela cheia,
+    com histórico limitado, desfazer/refazer, comparar original/editada, zoom visual,
+    ferramentas com ícone/texto, aplicar/cancelar e confirmação de alterações.
+    A sessão e o bridge existentes foram preservados; não foi criada outra rota.
+  - O redimensionamento passa a usar as dimensões reais/EXIF, e o estado salvo não
+    gera mais aviso indevido de alterações não salvas. Testes de instrumentação
+    cobrem comparação e zoom sem modificar a especificação.
+  - Camadas: o painel compartilhado ganhou zoom, fundo quadriculado opcional,
+    nome do arquivo e indicação de validação contra a prévia. IPV não inventa nomes
+    ou modos ausentes. Decodificadores e limites de memória não foram alterados.
+  - CI do editor `3e6111c`: checks 50865341381 e image editor 50865341309 verdes;
+    debug 50865341285 falhou por HTTP 429 do Maven, não por código. CI das camadas
+    `52ab7f3`: checks 50867137732, debug 50867137749, seleção 50867137774 e
+    abertura externa 50867137745 verdes.
+  - A migração visual completa de todos os módulos, medições de desempenho em
+    aparelho e testes físicos/amostras reais continuam pendentes. Nenhum APK,
+    versão, assinatura ou merge na `main` foi alterado neste bloco.

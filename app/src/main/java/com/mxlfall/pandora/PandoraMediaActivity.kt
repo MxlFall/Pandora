@@ -1101,7 +1101,7 @@ class PandoraMediaActivity:ComponentActivity(){
     }
 
     private fun imageEditDialog(source:File,path:String,modified:Long,size:Long,original:Bitmap){
-        PandoraImageEditorDialog(this,source,path,modified,size,original){request,onSaved->saveImageEdit(request,onSaved)}.show()
+        PandoraImageEditorDialog(this,source,path,modified,size,original,originalImageSize(source)){request,onSaved->saveImageEdit(request,onSaved)}.show()
     }
     private fun saveImageEdit(request:org.json.JSONObject,onSaved:(File?)->Unit){
         busy=true;updateNav();setStatus("Editando…")

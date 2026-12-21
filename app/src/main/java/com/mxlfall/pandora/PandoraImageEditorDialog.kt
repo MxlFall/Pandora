@@ -44,6 +44,7 @@ internal class PandoraImageEditorDialog(
     private val modified:Long,
     private val size:Long,
     private val original:android.graphics.Bitmap,
+    private val sourceSize:android.util.Size?=null,
     private val save:(JSONObject,(File?)->Unit)->Unit
 ){
     private enum class EditorTool{TRANSFORM,CROP,FILTER,DRAW,RESIZE,NONE}
@@ -66,6 +67,7 @@ internal class PandoraImageEditorDialog(
     private var compareButton:Button?=null
     private val toolButtons=mutableListOf<Pair<EditorTool,Button>>()
     private var initialSpec=PandoraImageEditSpec()
+    private var savedSpec:PandoraImageEditSpec?=null
     private var toolStartSpec=PandoraImageEditSpec()
     private var history=mutableListOf<PandoraImageEditSpec>()
     private var historyIndex=-1
@@ -294,7 +296,7 @@ internal class PandoraImageEditorDialog(
     }
     private fun undo(){if(historyIndex>0)restoreHistory(historyIndex-1)}
     private fun redo(){if(historyIndex<history.lastIndex)restoreHistory(historyIndex+1)}
-    private fun hasUnsavedChanges()=editor.spec!=initialSpec
+    private fun hasUnsavedChanges()=if(savedSpec==null)editor.spec!=initialSpec else editor.spec!=savedSpec
     private fun toggleCompare(){
         editor.showingOriginal=!editor.showingOriginal
         compareButton?.let{it.text=if(editor.showingOriginal)"Ver editada"else "Ver original";styleButton(it,selected=editor.showingOriginal)}
@@ -384,7 +386,9 @@ internal class PandoraImageEditorDialog(
 
     private fun baseSize():Pair<Int,Int>{
         val spec=editor.spec.copy(resizeWidth=null,resizeHeight=null)
-        return PandoraImageEditorEngine.outputSize(original.width,original.height,spec)
+        val width=sourceSize?.width?:original.width
+        val height=sourceSize?.height?:original.height
+        return PandoraImageEditorEngine.outputSize(width,height,spec)
     }
     private fun showResizeOptions(){
         val base=baseSize()
@@ -457,7 +461,7 @@ internal class PandoraImageEditorDialog(
         if(source.length()!=size||source.lastModified()!=modified){Toast.makeText(context,"A imagem mudou. Abra o editor novamente.",Toast.LENGTH_SHORT).show();return}
         saving=true;setSaving(false);shareButton?.isEnabled=false;shareButton?.alpha=.4f
         save(buildRequest()){file->
-            saving=false;savedFile=file;setSaving(true)
+            saving=false;savedFile=file;savedSpec=if(file!=null)editor.spec else savedSpec;setSaving(true)
             shareButton?.isEnabled=file!=null;shareButton?.alpha=if(file!=null)1f else .4f
             if(closeAfterSave){closeAfterSave=false;if(file!=null)dialog?.dismiss()}
         }

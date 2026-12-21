@@ -13,6 +13,8 @@ A edição usa uma superfície nativa em tela cheia hospedada pelo `PandoraMedia
 - Histórico limitado a 40 especificações; comparar não cria entrada no histórico.
 - Voltar fecha primeiro a ferramenta ativa. Com alterações não salvas, oferece continuar editando, descartar ou salvar cópia.
 - Exportação continua como cópia segura, com PNG/JPEG e qualidade JPEG; não há sobrescrita implícita nem achatamento de PSD/IPV.
+- Depois de uma cópia bem-sucedida, o estado salvo é registrado para não solicitar descarte innecesário ao voltar.
+- Redimensionar usa as dimensões reais da imagem e a orientação EXIF, não as dimensões da prévia de 640 px.
 
 ## Validação
 
