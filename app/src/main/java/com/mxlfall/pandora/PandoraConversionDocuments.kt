@@ -70,6 +70,7 @@ internal object PandoraConversionDocuments {
         while(bounds.outWidth.toLong()*bounds.outHeight/(sample.toLong()*sample)>maxPixels||max(bounds.outWidth,bounds.outHeight)/sample>4096)sample*=2
         val bitmap=BitmapFactory.decodeFile(file.absolutePath,BitmapFactory.Options().apply{inSampleSize=sample})?:error("Imagem não decodificada: "+file.name)
         require(bitmap.width>0&&bitmap.height>0){"Imagem vazia: "+file.name}
+        require(bitmap.width.toLong()*bitmap.height<=maxPixels){"Imagem acima do orçamento de memória."}
         return bitmap
     }
     private fun addPage(document:PdfDocument,bitmap:Bitmap,number:Int,maxPixels:Long){
@@ -103,7 +104,8 @@ internal object PandoraConversionDocuments {
     private fun imagesPdf(inputs:List<File>,folder:File,maxPixels:Long):File{
         require(inputs.size<=100){"Selecione até 100 imagens."}
         val stamps=sources(inputs,imageExtensions,MAX_IMAGE_BYTES,MAX_TOTAL)
-        val target=target(folder,inputs,".pdf"),temp=temporary(folder,".pdf")
+        val target=target(folder,inputs,".pdf")
+        val temp=temporary(folder,".pdf")
         try{
             PdfDocument().use{document->
                 inputs.forEachIndexed{index,source->
@@ -119,10 +121,11 @@ internal object PandoraConversionDocuments {
             Files.move(temp.toPath(),target.toPath());return target
         }finally{temp.delete()}
     }
-    private fun imagesCbz(inputs:List<File>,folder:File):File{
+    private fun imagesCbz(inputs:List<File>,folder:File,maxPixels:Long):File{
         require(inputs.size<=100){"Selecione até 100 imagens."}
         val stamps=sources(inputs,imageExtensions,MAX_IMAGE_BYTES,MAX_TOTAL)
-        val target=target(folder,inputs,".cbz"),temp=temporary(folder,".cbz")
+        val target=target(folder,inputs,".cbz")
+        val temp=temporary(folder,".cbz")
         try{
             ZipOutputStream(FileOutputStream(temp).buffered(),Charsets.UTF_8).use{out->
                 out.setLevel(6)
@@ -132,21 +135,25 @@ internal object PandoraConversionDocuments {
                     BitmapFactory.decodeFile(source.absolutePath,bounds)
                     require(bounds.outWidth>0&&bounds.outHeight>0){"Imagem inválida: "+source.name}
                     val extension=source.extension.lowercase()
-                    val entry=ZipEntry("pagina_"+(index+1).toString().padStart(3,'0')+"."+extension).apply{time=source.lastModified()}
+                    val gif=extension=="gif"
+                    val entry=ZipEntry("pagina_"+(index+1).toString().padStart(3,'0')+"."+(if(gif)"png" else extension)).apply{time=source.lastModified()}
                     out.putNextEntry(entry)
-                    source.inputStream().buffered().use{copy(it,out,stamps[index].size)}
+                    if(gif){
+                        val bitmap=decodeImage(source,maxPixels)
+                        try{require(bitmap.compress(Bitmap.CompressFormat.PNG,100,out)){"Falha ao converter GIF."}}finally{bitmap.recycle()}
+                    }else source.inputStream().buffered().use{copy(it,out,stamps[index].size)}
                     out.closeEntry();unchanged(source,stamps[index])
                 }
             }
-            val report=PandoraArchiveFormats.verify(temp)
-            require(report.files==inputs.size&&report.bytes==stamps.sumOf{it.size}){"CBZ de saída inválido."}
+            require(PandoraArchiveFormats.verify(temp).files==inputs.size){"CBZ de saída inválido."}
             PandoraOperation.check();require(!target.exists()){"Já existe um CBZ com esse nome."}
             Files.move(temp.toPath(),target.toPath());return target
         }finally{temp.delete()}
     }
     private fun pdfCbz(input:File,folder:File,maxPixels:Long):File{
         val stamps=sources(listOf(input),setOf("pdf"),MAX_DOCUMENT_BYTES,MAX_DOCUMENT_BYTES)
-        val target=target(folder,listOf(input),".cbz"),temp=temporary(folder,".cbz")
+        val target=target(folder,listOf(input),".cbz")
+        val temp=temporary(folder,".cbz")
         try{
             val fd=ParcelFileDescriptor.open(input,ParcelFileDescriptor.MODE_READ_ONLY)
             val renderer=try{PdfRenderer(fd)}catch(e:Exception){fd.close();throw e}
@@ -211,7 +218,9 @@ internal object PandoraConversionDocuments {
     }
     private fun comicPdf(input:File,folder:File,maxPixels:Long):File{
         val stamps=sources(listOf(input),setOf("cbz","cbr"),MAX_DOCUMENT_BYTES,MAX_DOCUMENT_BYTES)
-        val pages=comicPages(input),target=target(folder,listOf(input),".pdf"),temp=temporary(folder,".pdf")
+        val pages=comicPages(input)
+        val target=target(folder,listOf(input),".pdf")
+        val temp=temporary(folder,".pdf")
         try{
             PdfDocument().use{document->
                 pages.forEachIndexed{index,path->
@@ -235,7 +244,7 @@ internal object PandoraConversionDocuments {
         require(maxPixels>0){"Orçamento de imagem inválido."}
         return when(kind){
             "images-pdf"->imagesPdf(inputs,folder,maxPixels)
-            "images-cbz"->imagesCbz(inputs,folder)
+            "images-cbz"->imagesCbz(inputs,folder,maxPixels)
             "pdf-cbz"->{require(inputs.size==1){"Converta um PDF por vez."};pdfCbz(inputs[0],folder,maxPixels)}
             "comic-pdf"->{require(inputs.size==1){"Converta um quadrinho por vez."};comicPdf(inputs[0],folder,maxPixels)}
             else->error("Conversão indisponível.")

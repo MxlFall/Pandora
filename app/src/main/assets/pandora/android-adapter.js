@@ -2083,8 +2083,8 @@
     {id:'gif-png',from:'GIF',to:'PNG',ext:['gif'],note:'Somente primeiro quadro'},
     {id:'pdf-png',from:'PDF',to:'PNG',ext:['pdf'],note:'Todas as páginas · pasta própria · até 500 páginas'},
     {id:'pdf-jpg',from:'PDF',to:'JPG',ext:['pdf'],note:'Todas as páginas · pasta própria · até 500 páginas'},
-    {id:'images-pdf',from:'Imagens',to:'PDF',ext:['jpg','jpeg','png','webp','bmp','gif'],note:'Uma imagem por página · lote de até 100 arquivos'},
-    {id:'images-cbz',from:'Imagens',to:'CBZ',ext:['jpg','jpeg','png','webp','bmp','gif'],note:'Páginas numeradas · ZIP sem perda · lote de até 100 arquivos'},
+    {id:'images-pdf',from:'Imagens',to:'PDF',ext:['jpg','jpeg','png','webp','bmp','gif'],note:'Uma imagem por página · GIF usa o primeiro quadro · lote de até 100 arquivos'},
+    {id:'images-cbz',from:'Imagens',to:'CBZ',ext:['jpg','jpeg','png','webp','bmp','gif'],note:'Páginas numeradas · GIF vira PNG · lote de até 100 arquivos'},
     {id:'pdf-cbz',from:'PDF',to:'CBZ',ext:['pdf'],note:'Todas as páginas em PNG · até 500 páginas'},
     {id:'comic-pdf',from:'CBZ / CBR',to:'PDF',ext:['cbz','cbr'],note:'Páginas em ordem natural · até 5000 páginas'}
   ];

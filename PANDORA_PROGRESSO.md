@@ -896,9 +896,13 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
   - Adicionado `PandoraConversionDocuments` para imagens→PDF, imagens→CBZ,
     PDF→CBZ e CBZ/CBR→PDF, com lote de até 100 imagens, limites de memória,
     cancelamento cooperativo, nomes sem sobrescrita e validação antes da publicação.
+    O primeiro quadro de GIF é convertido para PNG no CBZ para permanecer legível pelo leitor.
   - O catálogo foi atualizado no adaptador e no bridge; PDF→CBZ e quadrinho→PDF
     aceitam um arquivo por operação. RAR de escrita e conversões de áudio/vídeo não
     foram anunciadas sem codec ou biblioteca real.
   - Testes de catálogo JS e asserções de extensão foram adicionados. Compilação
     Kotlin, testes JVM e validação com imagens/PDF/CBZ/CBR reais ficam pendentes
     no CI e em aparelho; nenhum APK foi gerado.
+  - O run 50877150806 falhou na compilação por declarações `val` múltiplas não
+    aceitas pelo Kotlin; foram separadas e o run será repetido pelo push. O ajuste
+    também converte o primeiro quadro de GIF para PNG no CBZ.
