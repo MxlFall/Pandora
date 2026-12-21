@@ -886,3 +886,9 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
   - `node --check`, `visual-regression.cjs` e `git diff --check` passaram localmente,
     incluindo a consistência das cores entre JS, CSS, paletas Kotlin e estilo nativo.
   - Nenhum APK, versão, assinatura, secret ou merge na `main` foi alterado nesta etapa.
+- Compactados — rota CBZ (21/12/2026):
+  - Corrigido `PandoraArchiveFormats`: `.cbz` agora é aceito pelo backend genérico e
+    mapeado para o leitor ZIP, em vez de cair em um formato indisponível.
+  - Adicionado `PandoraArchiveFormatsTest.cbzUsesTheZipBackend` para listagem, leitura
+    e verificação de entradas. O teste JVM está pendente no CI porque o ambiente local
+    não possui Java/Android SDK; nenhum resultado de aparelho foi inventado.

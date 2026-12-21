@@ -60,4 +60,15 @@ class PandoraArchiveFormatsTest {
         assertEquals("hello",String(PandoraArchiveFormats.bytes(gz,"hello.txt",128)))
         assertEquals(5L,PandoraArchiveFormats.verify(gz).bytes)
     }
+    @Test fun cbzUsesTheZipBackend(){
+        val archive=temp.newFile("issue.cbz")
+        java.util.zip.ZipOutputStream(archive.outputStream()).use{out->
+            for((name,data) in listOf("pages/page2.jpg" to byteArrayOf(1,2),"pages/page10.jpg" to byteArrayOf(3,4))){
+                out.putNextEntry(java.util.zip.ZipEntry(name));out.write(data);out.closeEntry()
+            }
+        }
+        assertEquals(setOf("pages/page2.jpg","pages/page10.jpg"),PandoraArchiveBrowser.allItems(archive).filterNot{it.folder}.map{it.path}.toSet())
+        assertArrayEquals(byteArrayOf(1,2),PandoraArchiveFormats.bytes(archive,"pages/page2.jpg",32))
+        assertEquals(2,PandoraArchiveFormats.verify(archive).files)
+    }
 }
