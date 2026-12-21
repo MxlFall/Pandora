@@ -1012,3 +1012,14 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
   terminaram com sucesso.
 - Nenhum APK signed intermediário, release, merge na `main`, alteração de versão ou
   assinatura foi feito.
+
+## Continuidade — planejamento em PDF
+
+- Criados `docs/PLANEJAMENTO_ATUALIZACOES_FUTURAS.pdf` (4 páginas) e o Markdown-fonte
+  `docs/PLANEJAMENTO_ATUALIZACOES_FUTURAS.md` para facilitar futuras revisões.
+- O documento organiza correções rápidas, validação dos módulos locais, aparência e
+  desempenho, além dos projetos de nuvem, rede, vídeo e formatos avançados que devem
+  permanecer separados.
+- Validação local aprovada: estrutura PDF e quatro páginas confirmadas por `file`,
+  leitura OCR do texto em português e `git diff --check`. Nenhum APK intermediário ou
+  signed, release, merge na `main`, alteração de versão ou assinatura foi feito.

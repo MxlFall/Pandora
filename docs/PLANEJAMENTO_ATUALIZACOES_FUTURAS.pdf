@@ -1,0 +1,203 @@
+%PDF-1.4
+%âãÏÓ
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R 10 0 R 12 0 R] /Count 4 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Length 2773 >>
+stream
+BT /F2 26 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 760 Tm (Pandora) Tj ET
+BT /F2 17 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 721 Tm (Planejamento de atualizações futuras) Tj ET
+BT /F1 10 Tf 0.34 0.36 0.39 rg 1 0 0 1 48 683 Tm (Documento de orientação para as próximas releases do gerenciador de arquivos Android.) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 661 Tm (Status: planejamento de trabalho, não release. Implementado no código não significa validado em) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 647 Tm (aparelho. Este documento não altera versão, assinatura, segredos ou publicação de APK.) Tj ET
+0.63 0.43 0.16 rg 48 623 22 3 re f
+BT /F2 14 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 607 Tm (1. Critério de prioridade) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 581 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 581 Tm (Corrigir primeiro falhas confirmadas e remover controles que não executam nenhuma função.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 564 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 564 Tm (Consolidar os módulos locais com arquivos reais e testes automatizados.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 547 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 547 Tm (Tratar nuvem, rede, codecs avançados e refatorações grandes como projetos separados.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 530 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 530 Tm (Alterar versão e gerar release assinada somente no portão final de validação.) Tj ET
+0.63 0.43 0.16 rg 48 507 22 3 re f
+BT /F2 14 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 491 Tm (2. O que pode avançar primeiro) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 465 Tm (Prioridade maior e esforço relativamente menor:) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 443 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 443 Tm (Limpeza de menus, home, compartilhamento e ações de "Abrir como".) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 426 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 426 Tm (Correções pontuais de seleção, botão Voltar e salvamento assíncrono.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 409 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 409 Tm (Padronização visual e testes de interface.) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 388 Tm (Esses itens reutilizam código existente e não exigem reescrita do aplicativo.) Tj ET
+0.63 0.43 0.16 rg 48 811 34 4 re f
+BT /F2 8 Tf 0.34 0.36 0.39 rg 1 0 0 1 91 808 Tm (PANDORA  /  PLANEJAMENTO) Tj ET
+0.84 0.81 0.73 RG 0.6 w 48 797 m 547 797 l S
+0.84 0.81 0.73 RG 0.6 w 48 43 m 547 43 l S
+BT /F1 8 Tf 0.34 0.36 0.39 rg 1 0 0 1 48 28 Tm (Pandora  |  Planejamento de atualizacoes futuras) Tj ET
+BT /F1 8 Tf 0.34 0.36 0.39 rg 1 0 0 1 492 28 Tm (pagina 1 de 4) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 5 0 R >>
+endobj
+7 0 obj
+<< /Length 3466 >>
+stream
+0.63 0.43 0.16 rg 48 758 22 3 re f
+BT /F2 14 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 742 Tm (3. Pacote 1 - Limpeza e estabilidade) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 716 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 716 Tm (Revisar menus e ocultar opções sem bridge ou funcionalidade, preservando rotas e) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 702 Tm (configurações.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 685 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 685 Tm (Manter as correções de contexto de seleção e do instantâneo de estado do editor, com testes de) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 671 Tm (regressão.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 654 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 654 Tm (Unificar o comportamento do Voltar: fechar somente a camada mais recente e preservar o) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 640 Tm (contexto de origem.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 623 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 623 Tm (Eliminar botões decorativos ou mensagens que simulem sucesso sem executar a ação.) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 602 Tm (Saída do pacote: testes JS/JVM e smokes das APIs 29/35 verdes.) Tj ET
+0.63 0.43 0.16 rg 48 578 22 3 re f
+BT /F2 14 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 562 Tm (4. Pacote 2 - Módulos locais com arquivos reais) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 536 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 536 Tm (Conversor: validar RPGMVP/MZ, imagens e PDF, lote, qualidade, erros e cancelamento. RAR de) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 522 Tm (escrita e conversões de áudio/vídeo permanecem fora do escopo até haver codec e biblioteca.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 505 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 505 Tm (Compactados: validar edição transacional de ZIP, senha, extração e leitura de CBZ/CBR/CB7/CBT) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 491 Tm (com amostras reais.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 474 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 474 Tm (Leitores: completar coleções, capas, histórico, continuação e experiência de quadrinhos;) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 460 Tm (preservar os motores de EPUB, DOCX e FB2.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 443 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 443 Tm (Música: revisar player, notificação, tags, backup, integridade e atualização das listas;) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 429 Tm (outros contêineres continuam pendentes.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 412 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 412 Tm (Aplicativos: validar APK/XAPK, ícones, backup, compartilhamento, permissões e) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 398 Tm (incompatibilidades.) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 377 Tm (Saída do pacote: testes direcionados com arquivos reais nas APIs 29/35 e limitações explícitas.) Tj ET
+0.63 0.43 0.16 rg 48 811 34 4 re f
+BT /F2 8 Tf 0.34 0.36 0.39 rg 1 0 0 1 91 808 Tm (PANDORA  /  PLANEJAMENTO) Tj ET
+0.84 0.81 0.73 RG 0.6 w 48 797 m 547 797 l S
+0.84 0.81 0.73 RG 0.6 w 48 43 m 547 43 l S
+BT /F1 8 Tf 0.34 0.36 0.39 rg 1 0 0 1 48 28 Tm (Pandora  |  Planejamento de atualizacoes futuras) Tj ET
+BT /F1 8 Tf 0.34 0.36 0.39 rg 1 0 0 1 492 28 Tm (pagina 2 de 4) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 7 0 R >>
+endobj
+9 0 obj
+<< /Length 2943 >>
+stream
+0.63 0.43 0.16 rg 48 758 22 3 re f
+BT /F2 14 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 742 Tm (5. Pacote 3 - Aparência, galeria e desempenho) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 716 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 716 Tm (Consolidar SIT e tema Vibe sem apagar os temas existentes.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 699 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 699 Tm (Validar galeria e editor em aparelho: rotação, recriação, interação assíncrona e telas) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 685 Tm (pequenas.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 668 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 668 Tm (Medir memória e desempenho no Moto E7, incluindo arquivos grandes e cache limitado.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 651 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 651 Tm (Validar SAF, cartão SD e cancelamento em aparelho físico.) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 630 Tm (Saída do pacote: validação visual e de desempenho registrada, sem prometer compatibilidade sem) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 616 Tm (amostras.) Tj ET
+0.63 0.43 0.16 rg 48 592 22 3 re f
+BT /F2 14 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 576 Tm (6. Projetos separados) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 550 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 550 Tm (Nuvem: Drive, MEGA e demais provedores exigem APIs/OAuth, tokens protegidos, contas e) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 536 Tm (operações remotas reais.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 519 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 519 Tm (Compartilhamento e Acesso remoto: descoberta, pareamento, QR, criptografia, sessões,) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 505 Tm (permissões e revogação.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 488 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 488 Tm (Vídeo e decodificadores avançados: editor de vídeo, codecs, legendas, faixas de áudio e) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 474 Tm (formatos específicos.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 457 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 457 Tm (Formatos e engine: RAR de escrita, conversões de áudio/vídeo e refatoração do Pandora Engine.) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 436 Tm (Esses projetos não devem ser misturados a correções pequenas sem escopo, segurança e testes) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 422 Tm (próprios.) Tj ET
+0.63 0.43 0.16 rg 48 811 34 4 re f
+BT /F2 8 Tf 0.34 0.36 0.39 rg 1 0 0 1 91 808 Tm (PANDORA  /  PLANEJAMENTO) Tj ET
+0.84 0.81 0.73 RG 0.6 w 48 797 m 547 797 l S
+0.84 0.81 0.73 RG 0.6 w 48 43 m 547 43 l S
+BT /F1 8 Tf 0.34 0.36 0.39 rg 1 0 0 1 48 28 Tm (Pandora  |  Planejamento de atualizacoes futuras) Tj ET
+BT /F1 8 Tf 0.34 0.36 0.39 rg 1 0 0 1 492 28 Tm (pagina 3 de 4) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 9 0 R >>
+endobj
+11 0 obj
+<< /Length 2746 >>
+stream
+0.63 0.43 0.16 rg 48 758 22 3 re f
+BT /F2 14 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 742 Tm (7. Ordem recomendada) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 716 Tm (1.) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 716 Tm (Concluir o Pacote 1 com testes de regressão.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 699 Tm (2.) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 699 Tm (Executar o Pacote 2 com arquivos reais e APIs 29/35.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 682 Tm (3.) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 682 Tm (Executar o Pacote 3 com validação visual e desempenho no Moto E7.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 665 Tm (4.) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 665 Tm (Somente depois, alterar versão, gerar o APK signed, conferir certificado e testar upgrade.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 648 Tm (5.) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 648 Tm (Iniciar nuvem, rede e formatos avançados como projetos independentes.) Tj ET
+0.63 0.43 0.16 rg 48 625 22 3 re f
+BT /F2 14 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 609 Tm (8. Portão da release) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 583 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 583 Tm (Não gerar APK intermediário.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 566 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 566 Tm (Não fazer merge na main sem autorização.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 549 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 549 Tm (Preservar applicationId e a assinatura original.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 532 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 532 Tm (Testar upgrade a partir da versão distribuída nas APIs 29/35.) Tj ET
+BT /F2 10 Tf 0.63 0.43 0.16 rg 1 0 0 1 48 515 Tm (-) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 65 515 Tm (Registrar link do artefato, SHA do commit, testes e limitações.) Tj ET
+0.63 0.43 0.16 rg 48 492 22 3 re f
+BT /F2 14 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 476 Tm (9. Definição de pronto) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 450 Tm (Um item só é concluído com implementação, teste executado e evidência. Testes em aparelho físico) Tj ET
+BT /F1 10 Tf 0.12 0.14 0.18 rg 1 0 0 1 48 436 Tm (e dependências externas permanecem explicitamente pendentes até serem validados.) Tj ET
+0.63 0.43 0.16 rg 48 811 34 4 re f
+BT /F2 8 Tf 0.34 0.36 0.39 rg 1 0 0 1 91 808 Tm (PANDORA  /  PLANEJAMENTO) Tj ET
+0.84 0.81 0.73 RG 0.6 w 48 797 m 547 797 l S
+0.84 0.81 0.73 RG 0.6 w 48 43 m 547 43 l S
+BT /F1 8 Tf 0.34 0.36 0.39 rg 1 0 0 1 48 28 Tm (Pandora  |  Planejamento de atualizacoes futuras) Tj ET
+BT /F1 8 Tf 0.34 0.36 0.39 rg 1 0 0 1 492 28 Tm (pagina 4 de 4) Tj ET
+endstream
+endobj
+12 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 11 0 R >>
+endobj
+xref
+0 13
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000141 00000 n 
+0000000238 00000 n 
+0000000340 00000 n 
+0000003164 00000 n 
+0000003300 00000 n 
+0000006817 00000 n 
+0000006953 00000 n 
+0000009947 00000 n 
+0000010084 00000 n 
+0000012882 00000 n 
+trailer
+<< /Size 13 /Root 1 0 R >>
+startxref
+13020
+%%EOF
