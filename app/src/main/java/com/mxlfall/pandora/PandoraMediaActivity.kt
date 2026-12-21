@@ -443,7 +443,7 @@ class PandoraMediaActivity:ComponentActivity(){
             background=GradientDrawable().apply{setColor(0xd9000000.toInt());cornerRadius=dp(12).toFloat()}}
         stage.addView(feedback,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
         header=row(true).apply{background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xb0000000.toInt(),0x65000000,0x00000000));setPadding(dp(4),0,dp(4),0)}
-        header.addView(iconButton(R.drawable.mv_back,"Voltar"){if(!busy)finish()},LinearLayout.LayoutParams(dp(44),dp(48)))
+        header.addView(iconButton(R.drawable.mv_back,"Voltar"){handleBack()},LinearLayout.LayoutParams(dp(44),dp(48)))
         val titles=row(false)
         titleText=label("",14f).apply{maxLines=1;isSingleLine=true;ellipsize=android.text.TextUtils.TruncateAt.END;setShadowLayer(3f,0f,1f,Color.BLACK)}
         count=label("",11f).apply{setTextColor(ink);setShadowLayer(3f,0f,1f,Color.BLACK)}
@@ -541,9 +541,13 @@ class PandoraMediaActivity:ComponentActivity(){
         stage.requestApplyInsets()
         ui.post(tick)
         onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true){
-            override fun handleOnBackPressed(){if(!busy){if(locked)setLocked(false)else if(!chrome)setChrome(true)else finish()}}
+            override fun handleOnBackPressed(){handleBack()}
         })
         load()
+    }
+    private fun handleBack(){
+        if(busy)return
+        if(locked)setLocked(false)else if(!chrome)setChrome(true)else finish()
     }
     private fun setStatus(s:String,canRetry:Boolean=false){
         status.visibility=if(s.isEmpty())View.GONE else View.VISIBLE

@@ -50,7 +50,7 @@ internal class PandoraImageEditorView(context:Context):View(context){
     private var dragStartY=0f
     private var cropStart:PandoraEditCrop?=null
     private val borderPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=2f;color=0xffeac16d.toInt()}
-    private val gridPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=1f;color=0x99ffffff}
+    private val gridPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=1f;color=0x99ffffff.toInt()}
     private val shadePaint=Paint().apply{color=0x99000000.toInt()}
     private val handlePaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.FILL;color=Color.WHITE}
     private var viewScale=1f
