@@ -209,6 +209,8 @@ const prefIcons={'Modificação':'date',grade:'grid',compactar:'compact',lista:'
 function labelIcon(key){return shortcutIcons[String(key).toLocaleLowerCase('pt-BR')]||'folder'}
 const deferredUiLabels=new Set(['nuvem','nuvens','editor de vídeo','editor de texto','armazenamento em nuvem']);
 function uiItemHidden(label){return deferredUiLabels.has(String(label).toLocaleLowerCase('pt-BR'))}
+function nativeOperationsAvailable(){return typeof window.PandoraNativeResult==='function'}
+function nativeOperationUnavailable(message){if(nativeOperationsAvailable())return false;toast(message);return true}
 function iconLabel(name,label){return icon(name)+'<span>'+label+'</span>'}
 const searchIcon=icon('search');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -254,9 +256,19 @@ function thumbnailFormatBadge(type,name){
 function iconFor(type){const name={folder:'folder',doc:'text',image:'image',video:'film',audio:'music',archive:'archive',app:'app'}[type]||'file';return '<span class="file-icon file-'+esc(type)+'">'+icon(name)+'</span>'}
 const viewOnlyStorageKey='pandora.view-only.v1';
 let viewOnlyRules={},viewOnlyLocation=null;
-try{localStorage.removeItem(viewOnlyStorageKey)}catch(_){}
-function saveViewOnly(){} // compatibility: temporary filter
-function syncViewOnlyLocation(){const t=current(),location=(t == null ? void 0 : t.kind)==='folder'&&!isTrash(t)?t.id+':'+pathKey(t.path):null;if(location!==viewOnlyLocation){viewOnlyRules={};viewOnlyContext=null;viewOnlyLocation=location}}
+try{
+ const saved=JSON.parse(localStorage.getItem(viewOnlyStorageKey)||'{}');
+ if(saved&&typeof saved==='object'&&!Array.isArray(saved))for(const [path,rule] of Object.entries(saved).slice(0,300)){
+  try{
+   const parts=JSON.parse(path);
+   if(!Array.isArray(parts)||!parts.every(part=>typeof part==='string')||!rule||typeof rule!=='object'||!Array.isArray(rule.extensions))continue;
+   const extensions=[...new Set(rule.extensions.filter(extension=>typeof extension==='string'))];
+   if(extensions.length)viewOnlyRules[path]={extensions,folders:rule.folders!==false};
+  }catch(_){}
+ }
+}catch(_){}
+function saveViewOnly(){try{localStorage.setItem(viewOnlyStorageKey,JSON.stringify(viewOnlyRules))}catch(_){}}
+function syncViewOnlyLocation(){const t=current(),location=(t == null ? void 0 : t.kind)==='folder'&&!isTrash(t)?t.id+':'+pathKey(t.path):null;if(location!==viewOnlyLocation){viewOnlyContext=null;viewOnlyLocation=location}}
 let viewOnlyContext=null;
 function extensionPicker(t,viewOnly){
  const path=pathKey(t.path),rule=viewOnly?viewOnlyRules[path]:null,groups=groupExtensions(itemList(t,viewOnly));
@@ -264,7 +276,7 @@ function extensionPicker(t,viewOnly){
  if(viewOnly)viewOnlyContext={tab:t.id,path};
  const chosen=new Set((rule == null ? void 0 : rule.extensions)||[]);
  const options=groups.map((g,i)=>'<label class="extension-choice"><input type="checkbox" data-extension-index="'+i+'" '+(chosen.has(g.ext)?'checked':'')+'><span>'+esc(g.ext?'.'+g.ext:'Sem extensão')+'</span><small>'+g.names.length+' '+(g.names.length===1?'arquivo':'arquivos')+'</small></label>').join('');
- modal(viewOnly?'Visualizar Apenas':'Selecionar por extensão','<div class="extension-form">'+(viewOnly?'<p class="note">Filtro temporário desta pasta. Pastas continuam visíveis.</p>':'')+(groups.length?'<label class="extension-choice extension-all"><input type="checkbox" id="extensionAll"><span>Marcar todas</span></label>':'')+'<div class="extension-options">'+(options||'<p class="empty-message">Nenhum arquivo nesta pasta.</p>')+'</div><div class="extension-summary" id="extensionSummary"></div><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-confirm-extension disabled>OK</button></div>'+(rule?'<button class="action secondary extension-reset" data-view-only-reset>'+iconLabel('list','Mostrar todos')+'</button>':'')+'</div>');
+ modal(viewOnly?'Visualizar Apenas':'Selecionar por extensão','<div class="extension-form">'+(viewOnly?'<p class="note">Filtro salvo nesta pasta. Pastas continuam visíveis.</p>':'')+(groups.length?'<label class="extension-choice extension-all"><input type="checkbox" id="extensionAll"><span>Marcar todas</span></label>':'')+'<div class="extension-options">'+(options||'<p class="empty-message">Nenhum arquivo nesta pasta.</p>')+'</div><div class="extension-summary" id="extensionSummary"></div><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-confirm-extension disabled>OK</button></div>'+(rule?'<button class="action secondary extension-reset" data-view-only-reset>'+iconLabel('list','Mostrar todos')+'</button>':'')+'</div>');
  updateExtensionCount();
 }
 function viewOnlyDialog(){const t=current();if(t.kind==='folder'&&!isTrash(t))extensionPicker(t,true)}
@@ -1375,20 +1387,22 @@ function detail(){
  modal('Propriedades',body)
 }
 function archiveDialog(){
+ if(nativeOperationUnavailable('A compactação está disponível no aplicativo Android.'))return;
  const items=chosenItems();if(!items.length)return;
  const name=items.length===1?items[0][0]:current().title;
  modal('Compactar','<div class="archive-form"><label for="archiveName">'+iconLabel('edit','Nome')+'</label><input id="archiveName" value="'+esc(name)+'" autocomplete="off"><label>'+iconLabel('archive','Tipo')+'</label><div class="archive-types">'+['ZIP','7Z','TAR','TAR.GZ'].map((x,i)=>'<label><input type="radio" name="archiveType" value="'+x+'" '+(!i?'checked':'')+'><span>'+x+'</span></label>').join('')+'</div><label for="archiveLevelToggle">'+iconLabel('sort','Nível de compressão')+'</label><div class="archive-level-field"><input type="hidden" id="archiveLevel" value="Standard"><button type="button" id="archiveLevelToggle" class="archive-level-toggle" aria-expanded="false" aria-controls="archiveLevelOptions"><span>Standard</span><span class="level-chevron">'+icon('chevron')+'</span></button><div id="archiveLevelOptions" class="archive-level-options hidden" role="group" aria-label="Nível de compressão">'+['Guardar','Rápido','Standard','Melhor'].map(x=>'<button type="button" data-archive-level="'+x+'" aria-pressed="'+(x==='Standard')+'"><span>'+x+'</span>'+icon(x==='Standard'?'check':'unchecked')+'</button>').join('')+'</div></div><label for="archivePassword">'+iconLabel('lock','Senha (opcional)')+'</label><input id="archivePassword" type="password" placeholder="Senha" autocomplete="new-password"><label class="archive-check"><input type="checkbox" id="showArchivePassword">Mostrar senha</label><p id="archiveFormatNote" class="note hidden"></p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-confirm-archive>OK</button></div></div>');
 }
 function shareDialog(){
- modal('Compartilhar','<div class="share-preview">'+[['convert','Transferência de arquivos'],['cloud','Armazenamento em nuvem'],['app','Outros aplicativos compatíveis']].filter(([,n])=>!uiItemHidden(n)).map(([i,n])=>'<div class="share-target">'+iconLabel(i,n)+'</div>').join('')+'</div><button class="action" data-modal-action="close">Fechar</button>');
+ if(nativeOperationUnavailable('O compartilhamento direto está disponível no aplicativo Android.'))return;
+ modal('Compartilhar','<p class="empty-message">Use “Abrir com” para enviar o arquivo a outro aplicativo instalado no dispositivo.</p><button class="action" data-modal-action="close">Fechar</button>');
 }
 const fileIconName=type=>({folder:'folder',doc:'text',image:'image',video:'video',audio:'music',archive:'archive',app:'app'}[type]||'file');
-const archiveExamples={'Arquivo.zip':[['Leia-me.txt','doc'],['Imagem.jpg','image']],'Documentos.7z':[['Relatório.pdf','doc'],['Notas.txt','doc']],'Backup.zip':[['Backup.txt','doc']]};
 let specialContext=null;
 function specialSelectionAction(action){
  const t=current(),items=itemList(t).filter(x=>t.selected.has(x.name)).map(x=>({name:x.name,type:x.type}));
  specialContext={id:t.id,path:[...t.path],items,action,index:0};
  const first=items[0];if(!first)return;
+ if(['extract','openarchive','install'].includes(action)&&nativeOperationUnavailable('Esta operação de compactado ou aplicativo está disponível no aplicativo Android.'))return;
  if(action==='playsequence'){const queue=items.filter(x=>x.type==='video').map(x=>({name:x.name,path:[...t.path]}));hideMenu();exitSelection();openVideoQueue(queue);return}
  const list=items.map(x=>'<div class="special-file">'+iconLabel(fileIconName(x.type),esc(x.name))+'</div>').join('');
  const actions=(label,attr)=>'<div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" '+attr+'>'+label+'</button></div>';
@@ -1402,8 +1416,7 @@ function specialSelectionAction(action){
  queueDialog()
 }
 function archiveContents(file){
- const entries=archiveExamples[file.name]||[];
- modal('Abrir','<div class="special-file">'+iconLabel('archive',esc(file.name))+'</div><div class="special-list">'+(entries.length?entries.map(([name,type])=>'<div class="special-file">'+iconLabel(fileIconName(type),esc(name))+'</div>').join(''):'<p class="empty-message">Nenhum item disponível.</p>')+'</div>');
+ modal('Abrir','<div class="special-file">'+iconLabel('archive',esc(file.name))+'</div><p class="empty-message">A leitura interna de compactados está disponível no aplicativo Android.</p>');
 }
 function queueDialog(){
  if(!specialContext)return;
@@ -1411,21 +1424,15 @@ function queueDialog(){
  modal(title,'<div class="media-queue-display">'+icon(fileIconName(entry.type))+'<strong>'+esc(entry.name)+'</strong><span>'+(c.index+1)+' / '+c.items.length+'</span></div><div class="queue-controls"><button data-queue-step="-1" aria-label="Anterior" '+(c.index===0?'disabled':'')+'>'+icon('previous')+'</button><button data-queue-step="1" aria-label="Próximo" '+(c.index===c.items.length-1?'disabled':'')+'>'+icon('next')+'</button></div><div class="special-list">'+c.items.map((x,i)=>'<button class="queue-item '+(i===c.index?'current':'')+'" data-queue-index="'+i+'">'+iconLabel(fileIconName(x.type),esc(x.name))+'</button>').join('')+'</div>');
 }
 function applyExtract(){
- const c=specialContext;if(!c||current().id!==c.id||c.action!=='extract')return;
- const separate=$('extractFolders').checked,dst=mutableFolder({path:c.path});let count=0;
- for(const file of c.items){const entries=archiveExamples[file.name];if(!entries)continue;
-  if(separate){const stem=file.name.replace(/\.tar\.gz$/i,'').replace(/\.[^.]+$/,'');const name=uniqueTrashName(stem||'Extraído','folder',dst);dst.push([name,'folder']);folderOverrides.set(pathKey([...c.path,name]),entries.map(x=>[...x]));}
-  else for(const [name,type] of entries)dst.push([uniqueTrashName(name,type,dst),type]);
-  count++;
- }
- closeModal();exitSelection();if(count)toast(count+' arquivo(s) extraído(s)');else toast('Não foi possível extrair os arquivos.')
+ toast('A extração de compactados está disponível no aplicativo Android.');
 }
 const OPEN_AS_CATEGORIES=[['Texto','text','text/plain'],['Áudio','audio','audio/*'],['Vídeo','video','video/*'],['Imagem','image','image/*'],['Outro','other','*/*']];
 const OPEN_AS_TARGETS={text:[['text','Leitor de texto'],['edit','Editor de texto']],audio:[['music','Reprodutor de músicas']],video:[['video','Reprodutor de vídeos']],image:[['image','Visualizador de imagens'],['edit','Editor de imagens']],other:[['file','Visualizador de arquivos'],['app','Outros aplicativos']]};
 function singleFileSelected(){const items=chosenItems();return items.length===1&&items[0][1]!=='folder'}
-function openAsMenu(){if(!singleFileSelected())return;showMenu(OPEN_AS_CATEGORIES.map(([label,key])=>[label,'openas:'+key]),'Abrir como')}
+function openAsMenu(){if(!singleFileSelected())return;if(nativeOperationUnavailable('Abrir como está disponível no aplicativo Android.'))return;showMenu(OPEN_AS_CATEGORIES.map(([label,key])=>[label,'openas:'+key]),'Abrir como')}
 function openAsTargets(key){
  if(!singleFileSelected())return;
+ if(nativeOperationUnavailable('Abrir como está disponível no aplicativo Android.'))return;
  const category=OPEN_AS_CATEGORIES.find(x=>x[1]===key);if(!category)return;
  const t=current(),[name,type]=chosenItems()[0],first={name,type};
  specialContext={id:t.id,path:[...t.path],items:[first],action:'openas',category:key,mime:category[2],index:0};
@@ -1498,7 +1505,7 @@ function command(action){const t=current();
  if(action==='selectinvert'){hideMenu();invertVisibleSelection(t);return;}
  if(action==='selectclear'){hideMenu();clearVisibleSelection(t);return;}
  if(action==='clear'){exitSelection(false);return}
- if(action.startsWith('create:')){const type=action.split(':')[1];modal(type==='folder'?'Nova pasta':type==='text'?'Novo arquivo de texto':'Novo arquivo','<input id="newName" placeholder="Nome" autocomplete="off">'+(type==='text'?'<textarea id="newContent" placeholder="Conteúdo" class="new-content"></textarea>':'')+'<button class="action" data-confirm-create="'+type+'">Criar</button>');return}
+ if(action.startsWith('create:')){if(nativeOperationUnavailable('A criação de arquivos está disponível no aplicativo Android.'))return;const type=action.split(':')[1];modal(type==='folder'?'Nova pasta':type==='text'?'Novo arquivo de texto':'Novo arquivo','<input id="newName" placeholder="Nome" autocomplete="off">'+(type==='text'?'<textarea id="newContent" placeholder="Conteúdo" class="new-content"></textarea>':'')+'<button class="action" data-confirm-create="'+type+'">Criar</button>');return}
  if(action==='settings'){makeTab('Configurações',['Configurações'],'tool');return}
  if(action==='compress'){makeTab('Compactar / Descompactar',['Compactar / Descompactar'],'tool');return}
 }
@@ -1657,7 +1664,7 @@ function applyDelete(){
 function emptyTrashDialog(){
  const items=itemsAt(['Lixeira']);if(!items.length){hideMenu();toast('A Lixeira está vazia');return}
  const a=aggregate(items,true,['Lixeira']);deleteContext={tabId:current().id,path:['Lixeira'],names:items.map(x=>x[0])};
- modal('Limpar tudo','<div class="delete-form"><p class="delete-question">Tem a certeza de que deseja apagar todos os itens da Lixeira?</p><div class="delete-stats"><div class="delete-stat"><span>Arquivos:</span><strong>'+a.files+'</strong></div><div class="delete-stat"><span>Pastas:</span><strong>'+a.folders+'</strong></div><div class="delete-stat"><span>Tamanho:</span><strong>'+(a.unknown?'Indisponível':(a.partial?'≥ ':'')+compactBytes(a.bytes))+'</strong></div></div><p class="delete-note">Todos os itens serão apagados definitivamente. Esta ação não pode ser desfeita.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-confirm-delete>'+(insideTrash?'Excluir definitivamente':'Mover para a lixeira')+'</button></div></div>');
+ modal('Limpar tudo','<div class="delete-form"><p class="delete-question">Tem a certeza de que deseja apagar todos os itens da Lixeira?</p><div class="delete-stats"><div class="delete-stat"><span>Arquivos:</span><strong>'+a.files+'</strong></div><div class="delete-stat"><span>Pastas:</span><strong>'+a.folders+'</strong></div><div class="delete-stat"><span>Tamanho:</span><strong>'+(a.unknown?'Indisponível':(a.partial?'≥ ':'')+compactBytes(a.bytes))+'</strong></div></div><p class="delete-note">Todos os itens serão apagados definitivamente. Esta ação não pode ser desfeita.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-confirm-delete>Excluir definitivamente</button></div></div>');
 }
 function restoreDestination(path,name){
  const root=trashOrigins.get(path.length===1?name:path[1]);if(!root)return null;
@@ -1992,14 +1999,14 @@ $('modalClose').addEventListener('click',closeModal);$('modal').addEventListener
  if(levelToggle){const options=$('archiveLevelOptions'),open=options.classList.contains('hidden');options.classList.toggle('hidden',!open);levelToggle.setAttribute('aria-expanded',String(open));return}
  if(levelChoice){const value=levelChoice.dataset.archiveLevel;$('archiveLevel').value=value;$('archiveLevelToggle').querySelector('span').textContent=value;$('archiveLevelOptions').querySelectorAll('[data-archive-level]').forEach(b=>{const selected=b.dataset.archiveLevel===value;b.setAttribute('aria-pressed',String(selected));b.innerHTML='<span>'+esc(b.dataset.archiveLevel)+'</span>'+icon(selected?'check':'unchecked')});$('archiveLevelOptions').classList.add('hidden');$('archiveLevelToggle').setAttribute('aria-expanded','false');$('archiveLevelToggle').focus();return}
  if($('archiveLevelOptions')&&!e.target.closest('.archive-level-field')){$('archiveLevelOptions').classList.add('hidden');$('archiveLevelToggle').setAttribute('aria-expanded','false')}
- const t=current(),create=e.target.closest('[data-confirm-create]');
+ const create=e.target.closest('[data-confirm-create]');
  const target=e.target.closest('[data-open-target]'),step=e.target.closest('[data-queue-step]'),queueItem=e.target.closest('[data-queue-index]');
- if(target&&(specialContext == null ? void 0 : specialContext.action)==='openas'){const first=specialContext.items[0],name=target.dataset.openTarget,category=specialContext.category;if(uiItemHidden(name)||!((()=>{var _OPEN_AS_TARGETS$cate; return (_OPEN_AS_TARGETS$cate = OPEN_AS_TARGETS[category]) == null ? void 0 : _OPEN_AS_TARGETS$cate.some(x => x[1] === name)})()))return;modal(name,'<div class="media-queue-display">'+icon(target.dataset.targetIcon)+'<strong>'+esc(first.name)+'</strong></div>');return}
+ if(target&&(specialContext == null ? void 0 : specialContext.action)==='openas'){toast('Use “Abrir com” no aplicativo Android para escolher um aplicativo instalado.');return}
  if((step||queueItem)&&specialContext){const c=specialContext;c.index=queueItem?Number(queueItem.dataset.queueIndex):Math.max(0,Math.min(c.items.length-1,c.index+Number(step.dataset.queueStep)));queueDialog();return}
  if(e.target.closest('[data-confirm-extract]')){applyExtract();return}
- if(e.target.closest('[data-confirm-install]')){closeModal();exitSelection();return}
- if(e.target.closest('[data-confirm-archive]')){const n=$('archiveName').value.trim(),type=((()=>{var _$$querySelector; return (_$$querySelector = $('modalBody').querySelector('input[name="archiveType"]:checked')) == null ? void 0 : _$$querySelector.value})());if(!n||/[\\/]/.test(n)){toast('Informe um nome válido');return}closeModal();return}
- if(create){let name=$('newName').value.trim(),type=create.dataset.confirmCreate;if(!name||name.includes('/')){toast('Informe um nome válido');return}if(type==='text'&&!name.endsWith('.txt'))name+='.txt';const f=mutableFolder(t);if(f.some(x=>x[0]===name)){toast('Já existe um item com esse nome');return}f.push([name,classifiedType(name,type==='folder'?'folder':type==='text'?'doc':'file')]);if(type==='folder')folderOverrides.set(pathKey([...t.path,name]),[]);closeModal();render();return}
+ if(e.target.closest('[data-confirm-install]')){toast('A instalação de aplicativos está disponível no aplicativo Android.');return}
+ if(e.target.closest('[data-confirm-archive]')){toast('A compactação está disponível no aplicativo Android.');return}
+ if(create){toast('A criação de arquivos está disponível no aplicativo Android.');return}
  if(e.target.closest('[data-confirm-delete]')){applyDelete();return}
  if(e.target.closest('[data-confirm-restore]')){applyRestore();return}
  if(e.target.closest('[data-confirm-rename]')){applyRename();return}
@@ -2029,7 +2036,7 @@ function formatCatalog(){
 }
 function openInternalFile(name,type,path){
  const f=PandoraFormats.identify(name,type);if(f.type==='image'){openImageViewer(name,path);return}if(f.type==='video'){openVideoViewer(name,path);return}const local=galleryLocalFiles.get(pathKey([...path,name]));if(local){renderLocalFile(local,'auto');return}
- if(f.viewer==='archive'&&archiveExamples[name]){archiveContents({name,type});return}
+ if(f.viewer==='archive'){archiveContents({name,type});return}
  const row=(label,value)=>'<div class="property-row"><span>'+label+':</span><span>'+esc(value)+'</span></div>';
  modal(name,'<div class="property-name">'+iconFor(f.type)+'<strong>'+esc(name)+'</strong></div>'+row('Tipo',f.description)+row('Categoria',f.categories.join(' / ')||'Outros arquivos')+row('Caminho',displayPath(path))+row('Tamanho',formatBytes(meta(name,type).size)))
 }
