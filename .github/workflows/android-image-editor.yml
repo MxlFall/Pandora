@@ -1,0 +1,55 @@
+name: Pandora Image Editor Runtime
+
+on:
+  push:
+    branches: [vibe/pandora-039-3f2f4d]
+    paths:
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraImageEditor*.kt'
+      - 'app/src/androidTest/java/com/mxlfall/pandora/PandoraImageEditor*.kt'
+      - 'app/build.gradle.kts'
+      - '.github/workflows/android-image-editor.yml'
+      - '.github/scripts/test-image-editor.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pandora-image-editor-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image-editor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build debug and instrumentation APKs
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+      - name: Run editor tests on API 29 emulator
+        env:
+          PANDORA_APK: app/build/outputs/apk/debug/app-debug.apk
+          PANDORA_TEST_APK: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+        run: bash .github/scripts/test-image-editor.sh
+      - name: Retain editor diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pandora-image-editor-diagnostics
+          path: |
+            ${{ runner.temp }}/image-editor-diagnostics/
+            ${{ runner.temp }}/image-editor-emulator.log
+          if-no-files-found: ignore
+          retention-days: 5

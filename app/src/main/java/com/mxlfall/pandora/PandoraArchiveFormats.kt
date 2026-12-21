@@ -40,7 +40,7 @@ internal object PandoraArchiveFormats {
     fun special(file:File)=!file.extension.equals("zip",true)||encrypted(file)
     fun revision(file:File)=PandoraArchiveEncoding.revision(file)+if(encrypted(file))":"+unlocked(file) else ""
     private fun supported(file:File){
-        require(file.isFile&&file.canRead()&&file.extension.lowercase() in setOf("cb7","cbt","cbr","zip","rar","tar","gz","tgz","7z","bz2","tbz2","xz","txz","apk","xapk","apks")){"Compactado indisponível."}
+        require(file.isFile&&file.canRead()&&file.extension.lowercase() in setOf("cb7","cbt","cbr","cbz","zip","rar","tar","gz","tgz","7z","bz2","tbz2","xz","txz","apk","xapk","apks")){"Compactado indisponível."}
     }
     @Synchronized private fun password(file:File)=passwords[key(file)]?.chars?.copyOf()
     @Synchronized fun unlocked(file:File)=passwords.containsKey(key(file))
@@ -106,7 +106,7 @@ internal object PandoraArchiveFormats {
             require(declared<=MAX_TOTAL){"Compactado ultrapassa limite de expansão."}
             visitor(entry,writer)
         }
-        val lower=when(file.extension.lowercase()){ "cbr" -> "comic.rar"; "cb7" -> "comic.7z"; "cbt" -> "comic.tar"; else -> file.name.lowercase() }
+        val lower=when(file.extension.lowercase()){ "cbr" -> "comic.rar"; "cb7" -> "comic.7z"; "cbt" -> "comic.tar"; "cbz" -> "comic.zip"; else -> file.name.lowercase() }
         when{
             file.extension.lowercase() in setOf("apk","xapk","apks")->{
                 // Android packages are read-only ZIP containers. CRC is

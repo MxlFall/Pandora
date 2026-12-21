@@ -34,6 +34,7 @@ import com.caverock.androidsvg.SVG
 import pl.droidsonroids.gif.GifDrawable
 import org.json.JSONArray
 import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -442,7 +443,7 @@ class PandoraMediaActivity:ComponentActivity(){
             background=GradientDrawable().apply{setColor(0xd9000000.toInt());cornerRadius=dp(12).toFloat()}}
         stage.addView(feedback,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
         header=row(true).apply{background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xb0000000.toInt(),0x65000000,0x00000000));setPadding(dp(4),0,dp(4),0)}
-        header.addView(iconButton(R.drawable.mv_back,"Voltar"){if(!busy)finish()},LinearLayout.LayoutParams(dp(44),dp(48)))
+        header.addView(iconButton(R.drawable.mv_back,"Voltar"){handleBack()},LinearLayout.LayoutParams(dp(44),dp(48)))
         val titles=row(false)
         titleText=label("",14f).apply{maxLines=1;isSingleLine=true;ellipsize=android.text.TextUtils.TruncateAt.END;setShadowLayer(3f,0f,1f,Color.BLACK)}
         count=label("",11f).apply{setTextColor(ink);setShadowLayer(3f,0f,1f,Color.BLACK)}
@@ -540,9 +541,13 @@ class PandoraMediaActivity:ComponentActivity(){
         stage.requestApplyInsets()
         ui.post(tick)
         onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true){
-            override fun handleOnBackPressed(){if(!busy){if(locked)setLocked(false)else if(!chrome)setChrome(true)else finish()}}
+            override fun handleOnBackPressed(){handleBack()}
         })
         load()
+    }
+    private fun handleBack(){
+        if(busy)return
+        if(locked)setLocked(false)else if(!chrome)setChrome(true)else finish()
     }
     private fun setStatus(s:String,canRetry:Boolean=false){
         status.visibility=if(s.isEmpty())View.GONE else View.VISIBLE
@@ -745,6 +750,7 @@ class PandoraMediaActivity:ComponentActivity(){
         val thumbnail:(Int)->PanelThumbnail,
         val renderBands:(Set<Int>,Int,Int,(Int,Int,IntArray)->Unit)->Unit,
         val backgroundLabel:String="",
+        val validationLabel:String="",
         val release:()->Unit={}
     )
     private fun psdPanel(doc:PandoraPsdLayers.Document,forward:Boolean):PanelDocument{
@@ -756,10 +762,11 @@ class PandoraMediaActivity:ComponentActivity(){
             {ids->PandoraPsdLayers.effective(doc,ids,forward).size},
             {ids,w,h->PandoraPsdLayers.render(doc,ids,forward,w,h)},
             {i->val t=PandoraPsdLayers.thumbnail(doc,i);PanelThumbnail(t.pixels,t.width,t.height)},
-            {ids,w,h,emit->PandoraPsdLayers.renderBands(doc,ids,forward,w,h,consume=emit)})
+            {ids,w,h,emit->PandoraPsdLayers.renderBands(doc,ids,forward,w,h,consume=emit)},
+            validationLabel=" · Camadas reconstruídas e comparadas com a prévia incorporada")
     }
     private fun ipvPanel(doc:PandoraIpvLayers.Document):PanelDocument{
-        val layers=doc.layers.mapIndexed{i,l->l.meta.id to PanelLayer("Camada "+(i+1),l.meta.visible,l.meta.opacity,"Normal",0)}.toMap()
+        val layers=doc.layers.map{l->l.meta.id to PanelLayer("ID "+l.meta.id,l.meta.visible,l.meta.opacity,"Não informado",0)}.toMap()
         return PanelDocument(doc.file,doc.length,doc.modified,doc.width,doc.height,
             layers,doc.layers.asReversed().map{PanelNode(it.meta.id,emptyList(),0)},
             {pixels,side->PandoraIpvLayers.dimensions(doc,pixels,side)},
@@ -768,7 +775,8 @@ class PandoraMediaActivity:ComponentActivity(){
             {i->val t=PandoraIpvLayers.thumbnail(doc,i);PanelThumbnail(t.pixels,t.width,t.height)},
             {ids,w,h,emit->PandoraIpvLayers.renderBands(doc,ids,w,h,emit)},
             if(doc.whiteBackground)" · Fundo branco"else " · Fundo transparente",
-            {doc.close()})
+            validationLabel=" · Camadas reconstruídas e validadas com a prévia incorporada",
+            release={doc.close()})
     }
     private fun showIpvLayers(source:File){
         val token=generation
@@ -832,12 +840,28 @@ class PandoraMediaActivity:ComponentActivity(){
         val collapsed=mutableSetOf<Int>()
         fun effectiveCount(selection:Set<Int>)=doc.effectiveCount(selection)
         val (w,h)=doc.dimensions(350_000L,720)
-        val panel=row(false).apply{setPadding(dp(10),dp(4),dp(10),dp(4))}
-        val preview=ImageView(this).apply{
-            scaleType=ImageView.ScaleType.FIT_CENTER
-            background=CheckerBackground(dp(12));contentDescription="Composição das camadas visíveis"
+        val panel=row(false).apply{
+            setPadding(dp(10),dp(8),dp(10),dp(8))
+            background=GradientDrawable().apply{setColor(palette.background);cornerRadius=dp(12).toFloat();setStroke(dp(1),palette.line)}
         }
-        panel.addView(preview,LinearLayout.LayoutParams(-1,dp(200)))
+        panel.addView(label(doc.file.name,12f).apply{setTextColor(palette.muted);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END})
+        val preview=MediaZoomView(this).apply{
+            background=CheckerBackground(dp(12));contentDescription="Composição das camadas visíveis; use pinça para zoom"
+        }
+        preview.setOnTouchListener{_,event->
+            when(event.actionMasked){
+                MotionEvent.ACTION_DOWN->preview.parent?.requestDisallowInterceptTouchEvent(true)
+                MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->preview.parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            false
+        }
+        panel.addView(preview,LinearLayout.LayoutParams(-1,dp(220)))
+        val previewTools=row(true)
+        previewTools.addView(button("Ajustar zoom"){preview.resetZoom()},LinearLayout.LayoutParams(0,dp(48),1f))
+        val checker=CheckBox(this).apply{text="Quadriculado";isChecked=true;setTextColor(palette.ink);minimumHeight=dp(48)}
+        checker.setOnCheckedChangeListener{_,checked->preview.background=if(checked)CheckerBackground(dp(12))else android.graphics.drawable.ColorDrawable(palette.surface)}
+        previewTools.addView(checker,LinearLayout.LayoutParams(0,dp(48),1f))
+        panel.addView(previewTools)
         val status=label("",12f).apply{setTextColor(palette.ink)}
         panel.addView(status)
         val tools=row(true)
@@ -851,7 +875,7 @@ class PandoraMediaActivity:ComponentActivity(){
         val pageSize=12
         val scroller=ScrollView(this).apply{addView(list)}
         var updating=false;var closed=false;var revision=0
-        var shown:Bitmap?=null;var rendered=false;var handedOff=false
+        var shown:Bitmap?=null;var rendered=false;var handedOff=false;var previewReady=false
         lateinit var dialog:AlertDialog
         fun refresh(){
             if(closed)return
@@ -865,8 +889,10 @@ class PandoraMediaActivity:ComponentActivity(){
                 runOnUiThread{
                     if(dead||closed||token!=revision){bitmap?.recycle();return@runOnUiThread}
                     if(bitmap==null){status.text="Não foi possível compor a seleção.";return@runOnUiThread}
-                    preview.setImageBitmap(bitmap);shown?.recycle();shown=bitmap
-                    status.text="${effectiveCount(selection)} / $rasterCount visíveis · ${doc.width} × ${doc.height}"+doc.backgroundLabel
+                    preview.setImageBitmap(bitmap)
+                    if(!previewReady){preview.resetZoom();previewReady=true}
+                    shown?.recycle();shown=bitmap
+                    status.text="${effectiveCount(selection)} / $rasterCount visíveis · ${doc.width} × ${doc.height}"+doc.backgroundLabel+doc.validationLabel
                     rendered=true;dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled=true
                 }
             }
@@ -958,9 +984,9 @@ class PandoraMediaActivity:ComponentActivity(){
         back.setOnClickListener{start=(start-pageSize).coerceAtLeast(0);showGroup()}
         next.setOnClickListener{if(start+pageSize<ordered.size){start+=pageSize;showGroup()}}
         dialog=AlertDialog.Builder(this).setTitle("Camadas · "+rasterCount).setView(ScrollView(this).apply{addView(panel)})
-            .setNegativeButton("Voltar",null).setPositiveButton("Exportar PNG",null).create()
+            .setNegativeButton("Voltar",null).setPositiveButton("Salvar imagem PNG",null).create()
         dialog.setOnDismissListener{
-            closed=true;++revision;layerJob?.cancel(true);layerJob=null;preview.setImageDrawable(null);shown?.recycle()
+            closed=true;++revision;layerJob?.cancel(true);layerJob=null;preview.setImageDrawable(null);preview.closeRegions();shown?.recycle()
             clearThumbs();thumbWorker.shutdownNow()
             if(!handedOff)doc.release()
             if(layerDialog===dialog)layerDialog=null
@@ -1004,7 +1030,7 @@ class PandoraMediaActivity:ComponentActivity(){
         }
         executor.execute{
             val result=try{
-                val folder=session.bridge.conversionFolder()
+                val folder=session.bridge.exportFolder()
                 val name=PandoraConflictNames.fit(doc.file.nameWithoutExtension,"_camadas.png")
                 var target=File(folder,name)
                 for(i in 1..10000){if(!target.exists())break;target=File(folder,PandoraConflictNames.candidate(name,false,i))}
@@ -1048,7 +1074,7 @@ class PandoraMediaActivity:ComponentActivity(){
                 if(layerExportDialog===dialog){layerExportDialog=null;layerExportCancel=null;dialog.dismiss()}
                 if(dead)return@runOnUiThread
                 busy=false;updateNav();setStatus("")
-                Toast.makeText(this,result.fold({"Salvo em Cópia de Conversão: "+it},{it.message?:"Falha ao exportar."}),Toast.LENGTH_LONG).show()
+                Toast.makeText(this,result.fold({"Salvo em Exportações: "+it},{it.message?:"Falha ao exportar."}),Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -1079,89 +1105,53 @@ class PandoraMediaActivity:ComponentActivity(){
         }
     }
 
-    private fun imageEditDialog(source:File,path:String,modified:Long,size:Long,original:Bitmap){
-        val panel=row(false).apply{setPadding(dp(12),dp(4),dp(12),dp(8))}
-        val preview=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_CENTER;setBackgroundColor(palette.surface);contentDescription="Prévia da edição"}
-        panel.addView(preview,LinearLayout.LayoutParams(-1,dp(180)))
-        fun spinner(caption:String,options:List<String>):android.widget.Spinner{
-            panel.addView(label(caption,13f).apply{setTextColor(palette.ink)})
-            val view=android.widget.Spinner(this)
-            view.adapter=android.widget.ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,options)
-            panel.addView(view,LinearLayout.LayoutParams(-1,dp(44)))
-            return view
-        }
-        val modes=listOf("rotateRight","rotateLeft","rotate180","mirrorX","mirrorY","square","wide","portrait","photo","gray","resize","color")
-        val modePicker=spinner("Ferramenta",listOf("Girar à direita","Girar à esquerda","Girar 180°","Espelhar horizontalmente","Espelhar verticalmente","Recorte central 1:1","Recorte central 16:9","Recorte central 9:16","Recorte central 4:3","Tons de cinza","Redimensionar","Ajustes de cor")).apply{setSelection(modes.lastIndex)}
-        val sizes=listOf(480,720,1080,1920,2560,4096)
-        val limitPicker=spinner("Maior lado (sem ampliar)",sizes.map{"$it px"}).apply{setSelection(3)}
-        val colorPanel=row(false)
-        panel.addView(colorPanel)
-        var refresh:(()->Unit)?=null
-        fun slider(parent:LinearLayout,name:String,lower:Int,upper:Int,value:Int):SeekBar{
-            val caption=label(name+": "+value,13f).apply{setTextColor(palette.ink)}
-            parent.addView(caption)
-            val bar=SeekBar(this).apply{max=upper-lower;progress=value-lower;contentDescription=name}
-            parent.addView(bar)
-            bar.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
-                override fun onStartTrackingTouch(b:SeekBar){}
-                override fun onProgressChanged(b:SeekBar,p:Int,fromUser:Boolean){caption.text=name+": "+(p+lower)}
-                override fun onStopTrackingTouch(b:SeekBar){refresh?.invoke()}
-            })
-            return bar
-        }
-        val brightness=slider(colorPanel,"Brilho",-100,100,0)
-        val contrast=slider(colorPanel,"Contraste",-100,100,0)
-        val saturation=slider(colorPanel,"Saturação",0,200,100)
-        val format=spinner("Formato de saída",listOf("PNG · sem perdas","JPEG · fundo branco"))
-        val qualityPanel=row(false);panel.addView(qualityPanel)
-        val quality=slider(qualityPanel,"Qualidade JPEG",1,100,95)
-        panel.addView(label("Prévia reduzida. O original permanece intacto; a cópia não mantém os metadados.",12f).apply{setTextColor(palette.ink)})
-        val scroll=ScrollView(this).apply{addView(panel)}
-        var shown:Bitmap?=null
-        var closed=false
-        fun update(){
-            if(closed)return
-            val mode=modes[modePicker.selectedItemPosition.coerceIn(modes.indices)]
-            colorPanel.visibility=if(mode=="color")View.VISIBLE else View.GONE
-            // Keep the resize label and spinner together by hiding its preceding label.
-            val at=panel.indexOfChild(limitPicker)
-            if(at>0)panel.getChildAt(at-1).visibility=if(mode=="resize")View.VISIBLE else View.GONE
-            limitPicker.visibility=if(mode=="resize")View.VISIBLE else View.GONE
-            qualityPanel.visibility=if(format.selectedItemPosition==1)View.VISIBLE else View.GONE
-            val next=try{PandoraImageEdit.transform(original,mode,sizes[limitPicker.selectedItemPosition.coerceIn(sizes.indices)],
-                if(mode=="color")brightness.progress-100 else 0,if(mode=="color")contrast.progress-100 else 0,
-                if(mode=="color")saturation.progress else 100)}catch(_:Exception){original}catch(_:OutOfMemoryError){original}
-            preview.setImageBitmap(next)
-            shown?.takeIf{it!==original&&it!==next}?.recycle();shown=next
-        }
-        refresh={update()}
-        val listener=object:android.widget.AdapterView.OnItemSelectedListener{
-            override fun onNothingSelected(parent:android.widget.AdapterView<*>?){}
-            override fun onItemSelected(parent:android.widget.AdapterView<*>?,view:View?,position:Int,id:Long){update()}
-        }
-        modePicker.onItemSelectedListener=listener;limitPicker.onItemSelectedListener=listener;format.onItemSelectedListener=listener
-        val dialog=AlertDialog.Builder(this).setTitle("Editar imagem").setView(scroll)
-            .setNegativeButton("Cancelar",null).setPositiveButton("Salvar cópia"){_,_->
-                if(busy||dead)return@setPositiveButton
-                if(source.length()!=size||source.lastModified()!=modified){
-                    Toast.makeText(this,"A imagem mudou. Abra novamente.",Toast.LENGTH_LONG).show();return@setPositiveButton
-                }
-                val mode=modes[modePicker.selectedItemPosition.coerceIn(modes.indices)]
-                val request=org.json.JSONObject().put("paths",JSONArray().put(JSONArray(path)))
-                    .put("mode",mode).put("limit",sizes[limitPicker.selectedItemPosition.coerceIn(sizes.indices)])
-                    .put("ext",if(format.selectedItemPosition==1)"jpg"else "png").put("quality",quality.progress+1)
-                    .put("brightness",if(mode=="color")brightness.progress-100 else 0)
-                    .put("contrast",if(mode=="color")contrast.progress-100 else 0)
-                    .put("saturation",if(mode=="color")saturation.progress else 100)
-                saveImageEdit(request)
-            }.create()
-        dialog.setOnDismissListener{
-            closed=true;refresh=null;preview.setImageDrawable(null)
-            shown?.takeIf{it!==original}?.recycle();original.recycle()
-        }
-        dialog.show();update()
+    private var imageEditorDialog:PandoraImageEditorDialog?=null
+    private var imageOverlayTarget:PandoraImageEditorDialog?=null
+    private val imageOverlayPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        val target=imageOverlayTarget;imageOverlayTarget=null
+        if(uri!=null)prepareImageOverlay(uri,target)
     }
-    private fun saveImageEdit(request:org.json.JSONObject){
+    private fun pickImageOverlay(){
+        val target=imageEditorDialog?:return
+        imageOverlayTarget=target
+        try{imageOverlayPicker.launch(arrayOf("image/*"))}catch(_:Exception){
+            imageOverlayTarget=null;Toast.makeText(this,"Não foi possível abrir o seletor de arquivos.",Toast.LENGTH_SHORT).show()
+        }
+    }
+    private fun prepareImageOverlay(uri:android.net.Uri,target:PandoraImageEditorDialog?){
+        if(target==null)return
+        val token=generation
+        executor.execute{
+            var temporary:File?=null
+            try{
+                val file=File(cacheDir,"pandora-editor-overlay-"+UUID.randomUUID()+".img");temporary=file
+                val input=contentResolver.openInputStream(uri)?:error("Imagem de sobreposição inacessível.")
+                input.use{source->FileOutputStream(file).use{raw->
+                    val out=raw.buffered();val buffer=ByteArray(65536);var total=0L
+                    while(true){
+                        if(Thread.currentThread().isInterrupted)throw java.io.IOException("Leitura interrompida.")
+                        val count=source.read(buffer);if(count<0)break
+                        total+=count;require(total<=16L*1024*1024){"Imagem de sobreposição grande demais."}
+                        out.write(buffer,0,count)
+                    }
+                    require(total>0){"Imagem de sobreposição vazia."};out.flush();raw.fd.sync()
+                }}
+                runOnUiThread{
+                    if(dead||token!=generation||imageEditorDialog!==target||!target.isShowing()){file.delete();return@runOnUiThread}
+                    if(!target.setOverlay(file))file.delete()
+                }
+            }catch(e:Exception){
+                temporary?.delete()
+                runOnUiThread{if(!dead)Toast.makeText(this,"Não foi possível preparar a sobreposição: "+e.message,Toast.LENGTH_LONG).show()}
+            }
+        }
+    }
+    private fun imageEditDialog(source:File,path:String,modified:Long,size:Long,original:Bitmap){
+        val dialog=PandoraImageEditorDialog(this,source,path,modified,size,original,originalImageSize(source),overlayPicker={pickImageOverlay()}){request,onSaved->saveImageEdit(request,onSaved)}
+        dialog.onClosed={if(imageEditorDialog===dialog)imageEditorDialog=null;if(imageOverlayTarget===dialog)imageOverlayTarget=null}
+        imageEditorDialog=dialog;dialog.show()
+    }
+    private fun saveImageEdit(request:org.json.JSONObject,onSaved:(File?)->Unit){
         busy=true;updateNav();setStatus("Editando…")
         val token=generation
         executor.execute{
@@ -1171,6 +1161,9 @@ class PandoraMediaActivity:ComponentActivity(){
             runOnUiThread{
                 if(dead||token!=generation)return@runOnUiThread
                 busy=false;updateNav();setStatus("")
+                val outputPaths=answer.optJSONArray("outputPaths")
+                val saved=if(answer.optBoolean("ok")&&outputPaths!=null&&outputPaths.length()>0)outputPaths.getString(0)else null
+                onSaved(saved?.let{File(it)})
                 Toast.makeText(this,answer.optString("message","Edição concluída."),Toast.LENGTH_LONG).show()
             }
         }
@@ -1269,7 +1262,7 @@ class PandoraMediaActivity:ComponentActivity(){
             val result=runCatching{
                 val source=session.bridge.viewerFile(request.path)
                 val ext=source.extension.lowercase()
-                val folder=session.bridge.conversionFolder()
+                val folder=session.bridge.exportFolder()
                 val stem=source.nameWithoutExtension+if(request.privateCopy)" - sem EXIF" else ""
                 var target=File(folder,stem+"."+request.ext)
                 var suffix=1
@@ -1317,7 +1310,7 @@ class PandoraMediaActivity:ComponentActivity(){
             runOnUiThread{
                 if(dead)return@runOnUiThread
                 busy=false;updateNav();setStatus("")
-                Toast.makeText(this,if(result.isSuccess)"Salvo em Documents/Pandora/Cópia de Conversão: "+result.getOrNull() else result.exceptionOrNull()?.message?:"Falha na conversão.",Toast.LENGTH_LONG).show()
+                Toast.makeText(this,if(result.isSuccess)"Salvo em Documents/Pandora/Exportações: "+result.getOrNull() else result.exceptionOrNull()?.message?:"Falha na conversão.",Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -1750,7 +1743,7 @@ class PandoraMediaActivity:ComponentActivity(){
         pauseGif();busy=true;updateNav();setStatus("Exportando quadros…")
         executor.execute{
             val result=runCatching{
-                val folder=session.bridge.conversionFolder()
+                val folder=session.bridge.exportFolder()
                 val extension=if(all)"zip" else "png"
                 val stem=source.nameWithoutExtension+if(all)"_quadros"else "_quadro_"+(frame+1)
                 var target=File(folder,"$stem.$extension");var suffix=1
@@ -1781,7 +1774,7 @@ class PandoraMediaActivity:ComponentActivity(){
             runOnUiThread{
                 if(dead)return@runOnUiThread
                 busy=false;updateNav();setStatus("")
-                Toast.makeText(this,if(result.isSuccess)"Salvo em Cópia de Conversão: "+result.getOrNull() else result.exceptionOrNull()?.message?:"Falha na exportação.",Toast.LENGTH_LONG).show()
+                Toast.makeText(this,if(result.isSuccess)"Salvo em Exportações: "+result.getOrNull() else result.exceptionOrNull()?.message?:"Falha na exportação.",Toast.LENGTH_LONG).show()
             }
         }
     }

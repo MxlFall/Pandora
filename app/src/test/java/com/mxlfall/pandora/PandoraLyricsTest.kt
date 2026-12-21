@@ -104,4 +104,39 @@ class PandoraLyricsTest {
         assertEquals("Letra",PandoraLyrics.load(target,directory)!!.text)
         assertEquals("Outra",PandoraLyrics.load(other,directory)!!.text)
     }
+
+    @Test fun importedLyricsFollowBatchRenameAndMove(){
+        val directory=temp.newFolder("private")
+        val first=temp.newFile("um.mp3")
+        val second=temp.newFile("dois.mp3")
+        PandoraLyrics.import(directory,first,"[00:01]Um".byteInputStream())
+        PandoraLyrics.import(directory,second,"[00:02]Dois".byteInputStream())
+        val oldFirst=first.canonicalPath
+        val oldSecond=second.canonicalPath
+        val renamed=File(temp.root,"um-renomeado.mp3")
+        assertTrue(first.renameTo(renamed))
+        PandoraLyrics.relocateImported(directory,oldFirst,renamed)
+        val destination=temp.newFolder("destino")
+        val moved=File(destination,"dois.mp3")
+        assertTrue(second.renameTo(moved))
+        PandoraLyrics.relocateImported(directory,oldSecond,moved)
+        assertFalse(PandoraLyrics.hasImported(directory,first))
+        assertFalse(PandoraLyrics.hasImported(directory,second))
+        assertEquals("Um",PandoraLyrics.load(renamed,directory)!!.text)
+        assertEquals("Dois",PandoraLyrics.load(moved,directory)!!.text)
+    }
+
+    @Test fun batchRelocationKeepsOriginalWhenDestinationAlreadyHasImportedLyric(){
+        val directory=temp.newFolder("private")
+        val source=temp.newFile("origem.mp3")
+        val target=temp.newFile("destino.mp3")
+        PandoraLyrics.import(directory,source,"Original".byteInputStream())
+        PandoraLyrics.import(directory,target,"Existente".byteInputStream())
+        assertThrows(IllegalArgumentException::class.java){
+            PandoraLyrics.relocateImported(directory,source.canonicalPath,target)
+        }
+        assertTrue(PandoraLyrics.hasImported(directory,source))
+        assertEquals("Original",PandoraLyrics.load(source,directory)!!.text)
+        assertEquals("Existente",PandoraLyrics.load(target,directory)!!.text)
+    }
 }

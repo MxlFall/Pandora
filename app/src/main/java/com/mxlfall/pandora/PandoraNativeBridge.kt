@@ -46,10 +46,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         return file.parentFile?.canonicalPath ?: file.canonicalPath
     }
     private fun thumbnailKey(file: File, modified: Long, size: Long): String =
-        UUID.nameUUIDFromBytes(
-            (file.absolutePath + ":" + modified + ":" + size + if(file.extension.equals("xapk",true))":xapk-icon-v2" else "")
-                .toByteArray(Charsets.UTF_8)
-        ).toString()
+        pandoraThumbnailKey(file, modified, size)
     private fun registerThumbnail(file: File): String {
         val info=PandoraDirectoryInfo.read(file)
         return registerThumbnail(file,info.modified,info.size)
@@ -63,14 +60,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val info=PandoraDirectoryInfo.read(file)
         return info.regularFile && key==thumbnailKey(file,info.modified,info.size)
     }
-    private val diskThumbnails by lazy { File(activity.cacheDir,"pandora-thumbs-v3").apply{mkdirs()} }
+    private val diskThumbnails by lazy { pandoraThumbnailDir(activity).apply{mkdirs()} }
     private val diskLock=Any()
     private val thumbPrefs = activity.getSharedPreferences("pandora.thumbnail.cache",0)
     @Volatile private var diskLimitMb = PandoraMediaBudget.thumbnailLimitMb(thumbPrefs.getInt("limitMb",64))
     private var diskBytes = -1L
     private var diskCount = 0
     private var diskWrites = 0
-    private val thumbFilename = Regex("[a-f0-9-]{36}")
+    private val thumbFilename = Regex("[a-f0-9-]{36}(\\.px\\d+)?")
     // Called under diskLock. Only generated thumbnails are eligible for deletion.
     private fun trimDiskLocked() {
         val limit = PandoraMediaBudget.thumbnailDiskBytes(diskLimitMb)
@@ -379,11 +376,12 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         }else null,relative)
     }
     private fun readFile(parts:JSONArray):File=if(parts.optString(0)=="Lixeira")trashFile(parts)else resolve(parts)
-    internal fun conversionFolder():File{
+    /** Destino das exportações do visualizador (imagens, camadas e quadros GIF). */
+    internal fun exportFolder():File{
         val root=rootFiles["Armazenamento interno"]?:error("Armazenamento interno indisponível.")
-        val folder=File(root,"Documents/Pandora/Cópia de Conversão")
+        val folder=File(root,"Documents/Pandora/Exportações")
         require(PandoraPathPolicy.isChild(root.canonicalPath,folder.canonicalPath)){"Destino inválido."}
-        require(folder.isDirectory||folder.mkdirs()){"Não foi possível criar a pasta de conversão."}
+        require(folder.isDirectory||folder.mkdirs()){"Não foi possível criar a pasta de exportações."}
         return folder
     }
     private data class NestedZip(val file:File,val depth:Int)
@@ -1242,6 +1240,67 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         require(files.map{it.canonicalPath}.distinct().size==files.size){"Seleção contém arquivos repetidos."}
         return files
     }
+    private fun overlayFile(request:JSONObject):File?{
+        val value=request.optJSONObject("overlay")?:return null
+        val root=activity.cacheDir.canonicalFile
+        val file=File(value.optString("path","")).canonicalFile
+        require(file.parentFile==root&&file.name.startsWith("pandora-editor-overlay-")&&file.isFile&&!java.nio.file.Files.isSymbolicLink(file.toPath())){"Sobreposição fora do cache privado."}
+        return file
+    }
+    private fun imageEditSpec(request:JSONObject):PandoraImageEditSpec{
+        fun optionalInt(name:String)=if(request.has(name)&&!request.isNull(name))request.getInt(name)else null
+        val crop=request.optJSONObject("crop")?.let{value->
+            PandoraEditCrop(value.getDouble("left").toFloat(),value.getDouble("top").toFloat(),value.getDouble("right").toFloat(),value.getDouble("bottom").toFloat())
+        }
+        val strokeArray=request.optJSONArray("strokes")
+        val strokes=if(strokeArray==null)emptyList()else{
+            require(strokeArray.length()<=200){"Quantidade de traços excessiva."}
+            var pointCount=0
+            (0 until strokeArray.length()).map{index->
+                val stroke=strokeArray.getJSONObject(index)
+                val pointArray=stroke.getJSONArray("points")
+                require(pointArray.length() in 1..5000){"Traçado de desenho inválido."}
+                pointCount+=pointArray.length()
+                require(pointCount<=20000){"Quantidade de pontos de desenho excessiva."}
+                val points=(0 until pointArray.length()).map{pointIndex->
+                    val point=pointArray.getJSONArray(pointIndex)
+                    PandoraEditPoint(point.getDouble(0).toFloat(),point.getDouble(1).toFloat())
+                }
+                PandoraEditStroke(stroke.optInt("color",0xff000000.toInt()),stroke.getDouble("width").toFloat(),points)
+            }
+        }
+        val focus=request.optInt("focus",0)
+        val text=request.optJSONObject("text")?.let{value->PandoraEditText(
+            value=value.optString("value",""),color=value.optInt("color",0xffffffff.toInt()),
+            size=value.optDouble("size",0.08).toFloat(),x=value.optDouble("x",0.5).toFloat(),y=value.optDouble("y",0.5).toFloat()
+        )}
+        val sticker=request.optJSONObject("sticker")?.let{value->PandoraEditSticker(
+            kind=value.optString("kind","circle"),color=value.optInt("color",0xffc6a45e.toInt()),
+            x=value.optDouble("x",0.5).toFloat(),y=value.optDouble("y",0.5).toFloat(),scale=value.optDouble("scale",0.2).toFloat()
+        )}
+        val overlay=request.optJSONObject("overlay")?.let{value->PandoraEditOverlay(
+            path=value.optString("path",""),x=value.optDouble("x",0.5).toFloat(),y=value.optDouble("y",0.5).toFloat(),
+            scale=value.optDouble("scale",0.25).toFloat(),opacity=value.optInt("opacity",100)
+        )}
+        overlayFile(request)
+        val spec=PandoraImageEditSpec(
+            rotation=request.optInt("rotation",0),
+            flipHorizontal=request.optBoolean("flipHorizontal",false),
+            flipVertical=request.optBoolean("flipVertical",false),
+            crop=crop,
+            filter=request.optString("filter","none"),
+            brightness=request.optInt("brightness",0),
+            contrast=request.optInt("contrast",0),
+            saturation=request.optInt("saturation",100),
+            strokes=strokes,
+            resizeWidth=optionalInt("resizeWidth"),
+            resizeHeight=optionalInt("resizeHeight"),
+            keepAspectRatio=request.optBoolean("keepAspectRatio",true),
+            focus=focus,text=text,sticker=sticker,overlay=overlay
+        )
+        PandoraImageEditorEngine.validate(spec)
+        return spec
+    }
     private fun mutationPaths(command:String,request:JSONObject):List<String>{
         fun folder(key:String)=resolve(request.getJSONArray(key))
         fun names()=selected(request).map{it.canonicalPath}
@@ -1294,7 +1353,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 }
                 sources+moduleFolder("Músicas Editadas").canonicalPath
             }
-            "moduleImageEdit"->conversionInputs(request).map{it.canonicalPath}+moduleFolder("Imagens Editadas").canonicalPath
+            "moduleImageEdit"->conversionInputs(request).map{it.canonicalPath}+
+                listOfNotNull(overlayFile(request)?.canonicalPath)+moduleFolder("Imagens Editadas").canonicalPath
             "moduleConvert"->conversionInputs(request).map{it.canonicalPath}+moduleFolder("Cópia de Conversão").canonicalPath
             "moduleExtract"->{
                 val source=resolve(request.getJSONArray("path"))
@@ -1467,29 +1527,45 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             "moduleImageEdit"->{
                 val inputs=conversionInputs(request)
-                val mode=request.getString("mode");val limit=request.optInt("limit",1920)
+                val composed=request.optString("mode")=="composed"
+                val spec=if(composed)imageEditSpec(request)else null
                 val ext=request.optString("ext","png");val quality=request.optInt("quality",90)
-                val brightness=request.optInt("brightness",0);val contrast=request.optInt("contrast",0);val saturation=request.optInt("saturation",100)
-                PandoraImageEdit.checkColor(brightness,contrast,saturation)
-                require(mode in PandoraImageEdit.modes&&ext in setOf("png","jpg")&&limit in 128..4096&&quality in 1..100){"Configuração inválida."}
-                require(mode=="resize"||inputs.size==1){"Edição individual necessária."}
                 val folder=prepareModuleFolder("Imagens Editadas")
                 val cap=PandoraMediaBudget.imagePixels(memoryInfo.memoryClass,memoryInfo.isLowRamDevice).toLong()/2
-                val outputs=mutableListOf<String>();val errors=mutableListOf<String>()
+                val outputs=mutableListOf<String>();val outputPaths=mutableListOf<String>();val errors=mutableListOf<String>()
                 PandoraOperation.total(inputs.size)
-                for(source in inputs){
-                    if(PandoraOperation.current.get()?.cancelled==true||Thread.currentThread().isInterrupted)break
+                if(composed){
+                    require(inputs.size==1){"Edição individual necessária."}
+                    val source=inputs.single()
                     try{
-                        outputs.add(PandoraImageEdit.apply(source,folder,mode,limit,ext,quality,cap,brightness,contrast,saturation).name)
-                    }catch(e:OperationCancelled){break}
+                        val target=PandoraImageEditorEngine.applyComposed(source,folder,spec!!,ext,quality,cap)
+                        outputs.add(target.name);outputPaths.add(target.canonicalPath)
+                        runCatching{android.media.MediaScannerConnection.scanFile(activity,arrayOf(target.path),null,null)}
+                    }catch(e:OperationCancelled){errors.add("Cancelado.")}
                     catch(e:Exception){errors.add(source.name+": "+PandoraStorageErrors.describe(e))}
-                    catch(_:OutOfMemoryError){errors.add(source.name+": Memória insuficiente.");break}
+                    catch(_:OutOfMemoryError){errors.add(source.name+": Memória insuficiente.")}
                     finally{PandoraOperation.next()}
+                }else{
+                    val mode=request.getString("mode");val limit=request.optInt("limit",1920)
+                    val brightness=request.optInt("brightness",0);val contrast=request.optInt("contrast",0);val saturation=request.optInt("saturation",100)
+                    PandoraImageEdit.checkColor(brightness,contrast,saturation)
+                    require(mode in PandoraImageEdit.modes&&ext in setOf("png","jpg")&&limit in 128..4096&&quality in 1..100){"Configuração inválida."}
+                    require(mode=="resize"||inputs.size==1){"Edição individual necessária."}
+                    for(source in inputs){
+                        if(PandoraOperation.current.get()?.cancelled==true||Thread.currentThread().isInterrupted)break
+                        try{
+                            val target=PandoraImageEdit.apply(source,folder,mode,limit,ext,quality,cap,brightness,contrast,saturation)
+                            outputs.add(target.name);outputPaths.add(target.canonicalPath)
+                        }catch(e:OperationCancelled){break}
+                        catch(e:Exception){errors.add(source.name+": "+PandoraStorageErrors.describe(e))}
+                        catch(_:OutOfMemoryError){errors.add(source.name+": Memória insuficiente.");break}
+                        finally{PandoraOperation.next()}
+                    }
                 }
                 if(outputs.size<inputs.size&&errors.isEmpty())errors.add("Operação incompleta; cópias concluídas mantidas.")
                 if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; cópias concluídas mantidas.")
                 JSONObject().put("ok",errors.isEmpty()&&outputs.size==inputs.size).put("completed",outputs.size)
-                    .put("outputs",JSONArray(outputs)).put("errors",JSONArray(errors))
+                    .put("outputs",JSONArray(outputs)).put("outputPaths",JSONArray(outputPaths)).put("errors",JSONArray(errors))
                     .put("message",outputs.size.toString()+"/"+inputs.size+" salvo(s) · Documents/Pandora/Imagens Editadas"+if(errors.isEmpty())""else " · "+errors.size+" falha(s)").toString()
             }
             "moduleConvert"->{
@@ -1498,9 +1574,18 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 require(kind in PandoraModuleConversion.conversions){"Conversão indisponível."}
                 val output=prepareModuleFolder("Cópia de Conversão")
                 val cap=PandoraMediaBudget.imagePixels(memoryInfo.memoryClass,memoryInfo.isLowRamDevice).toLong()
+                val documentary=kind in PandoraConversionDocuments.kinds
+                val expected=if(documentary)1 else inputs.size
                 val errors=mutableListOf<String>();val outputs=mutableListOf<String>()
-                PandoraOperation.total(inputs.size)
-                for(file in inputs){
+                PandoraOperation.total(expected)
+                if(documentary){
+                    try{
+                        val target=PandoraConversionDocuments.convert(inputs,output,kind,cap)
+                        outputs.add(target.name)
+                    }catch(e:Exception){errors.add("Documento: "+PandoraStorageErrors.describe(e))}
+                    catch(_:OutOfMemoryError){errors.add("Documento: Memória insuficiente para converter.")}
+                    finally{PandoraOperation.next()}
+                }else for(file in inputs){
                     if(PandoraOperation.current.get()?.cancelled==true)break
                     try{
                         val target=PandoraModuleConversion.convert(file,output,kind,cap,request.optInt("jpegQuality",95).coerceIn(1,100)){viewerRpg(it)}
@@ -1510,9 +1595,9 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     finally{PandoraOperation.next()}
                 }
                 if(PandoraOperation.current.get()?.cancelled==true)errors.add("Cancelado; resultados já concluídos foram mantidos.")
-                if(outputs.size<inputs.size&&errors.isEmpty())errors.add("Conversão incompleta.")
-                JSONObject().put("ok",errors.isEmpty()).put("completed",outputs.size).put("outputs",JSONArray(outputs))
-                    .put("errors",JSONArray(errors)).put("message",outputs.size.toString()+"/"+inputs.size+" convertido(s) · Documents/Pandora/Cópia de Conversão"+if(errors.isEmpty())""else " · "+errors.size+" falha(s)").toString()
+                if(outputs.size<expected&&errors.isEmpty())errors.add("Conversão incompleta.")
+                JSONObject().put("ok",errors.isEmpty()&&outputs.size==expected).put("completed",outputs.size).put("outputs",JSONArray(outputs))
+                    .put("errors",JSONArray(errors)).put("message",outputs.size.toString()+"/"+expected+" convertido(s) · Documents/Pandora/Cópia de Conversão"+if(errors.isEmpty())""else " · "+errors.size+" falha(s)").toString()
             }
             "moduleExtract"->{
                 val source=resolve(request.getJSONArray("path"))
@@ -1544,11 +1629,13 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             "moduleApps"->{
                 val pm=activity.packageManager
                 val apps=JSONArray()
-                appIconPackages.clear();synchronized(appIcons){appIcons.evictAll()}
-                val visible=pm.getInstalledApplications(0).sortedBy{pm.getApplicationLabel(it).toString().lowercase()}
-                for(app in visible.take(3000)){
+                val visible=pm.getInstalledPackages(0).mapNotNull { info ->
+                    val app=info.applicationInfo?:return@mapNotNull null
+                    info to app
+                }.sortedBy { (_,app)->pm.getApplicationLabel(app).toString().lowercase() }.take(3000)
+                for((info,app) in visible){
                     val label=pm.getApplicationLabel(app).toString()
-                    val version=runCatching{pm.getPackageInfo(app.packageName,0).versionName}.getOrNull().orEmpty()
+                    val version=info.versionName.orEmpty()
                     apps.put(JSONObject().put("package",app.packageName).put("name",label).put("version",version)
                         .put("system",(app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM)!=0)
                         .put("launchable",pm.getLaunchIntentForPackage(app.packageName)!=null).put("icon",registerAppIcon(app.packageName)))
@@ -1603,26 +1690,33 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     RenamePlan(original, target)
                 }
                 val prior=plan.filter{it.source.isFile}.associate{it.source.name to PandoraReading.key(it.source)}
-                val single=plan.singleOrNull()?.takeIf{it.source.isFile&&it.source!=it.target}
                 val lyricDirectory=File(activity.filesDir,"music-lyrics")
-                val oldLyricPath=single?.source?.canonicalPath
+                val lyricMoves=plan.filter{it.source.isFile&&it.source!=it.target}.map{it.source.canonicalPath to it.target}
                 val message=if(saf.useSaf(folder))saf.rename(folder,plan)else BatchRename.apply(plan)
                 PandoraReading.relocate(activity,prior,plan.associate{it.source.name to it.target.name},folder)
-                val lyricWarning=if(single!=null&&oldLyricPath!=null){
-                    runCatching{PandoraLyrics.relocateImported(lyricDirectory,oldLyricPath,single.target)}.exceptionOrNull()
-                }else null
-                success(message+if(lyricWarning!=null)" A letra importada foi mantida no vínculo anterior."else "")
+                val lyricWarnings=lyricMoves.count{(oldCanonical,target)->
+                    if(File(oldCanonical).exists()||!target.isFile)return@count false
+                    runCatching{PandoraLyrics.relocateImported(lyricDirectory,oldCanonical,target)}.exceptionOrNull()!=null
+                }
+                success(message+if(lyricWarnings>0)" $lyricWarnings letra(s) importada(s) permanece(ram) no vínculo anterior."else "")
             }
             "transfer" -> {
                 val sources = try{selected(request)}catch(e:Exception){return transferPreflightFailure(e,request)}
                 val destination = try{resolve(request.getJSONArray("destination"))}catch(e:Exception){return transferPreflightFailure(e,request)}
                 val move = request.optBoolean("move", false)
                 val prior=if(move)sources.filter{it.isFile}.associate{it.name to PandoraReading.key(it)}else emptyMap()
+                val lyricDirectory=File(activity.filesDir,"music-lyrics")
+                val lyricSources=if(move)sources.filter{it.isFile}.map{it.name to it.canonicalPath}else emptyList()
                 val report = try{saf.transfer(sources,destination,move)}catch(e:Exception){return transferPreflightFailure(e,request)}
                 if(move)PandoraReading.relocate(activity,prior,report.destinations,destination)
+                val lyricWarnings=if(move)lyricSources.count{(name,oldCanonical)->
+                    val destName=report.destinations[name]?:return@count false
+                    runCatching{PandoraLyrics.relocateImported(lyricDirectory,oldCanonical,File(destination,destName))}.exceptionOrNull()!=null
+                }else 0
                 JSONObject().put("ok", report.errors.isEmpty())
                     .put("completed", report.completed)
-                    .put("message", report.summary()).put("errors",JSONArray(report.errors)).put("retryNames",JSONArray(report.retryNames)).put("destinations",JSONObject(report.destinations)).toString()
+                    .put("message", report.summary()+if(lyricWarnings>0)" $lyricWarnings letra(s) importada(s) permanece(ram) no vínculo anterior."else "")
+                    .put("errors",JSONArray(report.errors)).put("retryNames",JSONArray(report.retryNames)).put("destinations",JSONObject(report.destinations)).toString()
             }
             "documentViewer" -> {
                 val requested = request.getJSONArray("path")
@@ -1641,6 +1735,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     }
                     if(file !in paths)paths.add(0,file)
                     paths.distinct()
+                }else if(kind in setOf("cbz","pdf","epub","docx","fb2") && requested.optString(0)!="Lixeira"){
+                    PandoraDocumentFormats.documentQueue(file.parentFile,file,kind)
                 }else listOf(file)
                 val token=PandoraDocumentSessions.put(PandoraDocumentSession(queue,queue.indexOf(file).coerceAtLeast(0),kind,shuffle=if(request.has("shuffle"))request.getBoolean("shuffle") else null))
                 activity.runOnUiThread{
@@ -2112,7 +2208,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             "classic" -> {
                 val file = resolve(request.getJSONArray("path"))
-                val root = rootFiles[request.getJSONArray("path").getString(0)]!!
+                val root = rootFiles[request.getJSONArray("path").getString(0)] ?: error("Armazenamento indisponível.")
                 activity.runOnUiThread {
                     activity.startActivity(
                         Intent(activity, LocalExplorerActivity::class.java)

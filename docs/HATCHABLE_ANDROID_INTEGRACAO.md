@@ -1,5 +1,10 @@
 # Pandora: Hatchable como bancada visual e GitHub como Android oficial
 
+> **Documento histórico.** O diretório `web-preview/hatchable` foi removido do
+> repositório. Este texto preserva o registro da proposta original e não
+> descreve a arquitetura atual. Consulte `README.md` e `PANDORA_PROGRESSO.md`
+> para a interface Android atual e seus assets locais.
+
 ## Decisão arquitetural
 
 O layout do Hatchable está escrito em HTML/CSS/JavaScript puro. O Pandora Android existente usa Kotlin + Jetpack Compose. A correspondência visual perfeita por reescrita manual em Compose não é garantida.

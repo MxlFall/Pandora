@@ -16,8 +16,11 @@ internal object PandoraModuleConversion {
     val conversions=mapOf("rpgmvp-png" to setOf("rpgmvp"),"mz-png" to setOf("png_"),
         "jpg-png" to setOf("jpg","jpeg"),"png-jpg" to setOf("png"),"webp-png" to setOf("webp"),
         "webp-jpg" to setOf("webp"),"bmp-png" to setOf("bmp"),"gif-png" to setOf("gif"),
-        "pdf-png" to setOf("pdf"),"pdf-jpg" to setOf("pdf"))
-    fun extension(kind:String)=if(kind.endsWith("-jpg"))"jpg"else "png"
+        "pdf-png" to setOf("pdf"),"pdf-jpg" to setOf("pdf"),
+        "images-pdf" to setOf("jpg","jpeg","png","webp","bmp","gif"),
+        "images-cbz" to setOf("jpg","jpeg","png","webp","bmp","gif"),
+        "pdf-cbz" to setOf("pdf"),"comic-pdf" to setOf("cbz","cbr"))
+    fun extension(kind:String)=when(kind){"images-pdf","comic-pdf"->"pdf";"images-cbz","pdf-cbz"->"cbz";else->if(kind.endsWith("-jpg"))"jpg"else "png"}
     fun pdfSize(width:Int,height:Int,maxPixels:Long):Pair<Int,Int>{
         require(width>0&&height>0&&maxPixels>0){"Dimensões de página inválidas."}
         val scale=minOf(150.0/72,4096.0/maxOf(width,height),sqrt(maxPixels/(width.toDouble()*height)))
@@ -42,6 +45,7 @@ internal object PandoraModuleConversion {
         require(target.length()>0&&bounds.outWidth==bitmap.width&&bounds.outHeight==bitmap.height){"Imagem de saída inválida."}
     }
     fun convert(source:File,folder:File,kind:String,maxPixels:Long=6_000_000L,quality:Int=95,rpg:(File)->ByteArray):File{
+        require(kind !in PandoraConversionDocuments.kinds){"Use a conversão documental em lote."}
         require(source.isFile&&source.canRead()&&!Files.isSymbolicLink(source.toPath())&&source.extension.lowercase() in (conversions[kind]?:emptySet())){"Formato de origem incompatível."}
         require(folder.isDirectory&&folder.canWrite()){"Pasta de conversão indisponível."}
         val modified=source.lastModified();val length=source.length()

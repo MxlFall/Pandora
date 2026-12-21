@@ -4,13 +4,35 @@ const path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../../main/assets/pandora/app.js'),'utf8');
 const extract=(a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i+1);assert.ok(i>=0&&j>i,a);return source.slice(i,j)};
 const code=extract('function mediaGlyph(','function iconFor(')+extract('function listDate(','function explorerGridHTML(')+extract('function menuChoiceGroup(','function showMenu(')+extract('function syncViewOnlyLocation(','let viewOnlyContext=null;');
-new Function('assert',code+"\nlet showFormatBadge=false;const fileExtension=n=>n.includes('.')?n.split('.').pop().toLowerCase():'';\nconst esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');\nconst icon=n=>'<i>'+n+'</i>';const iconLabel=(n,l)=>icon(n)+l;const compactBytes=n=>n+' B';const window={};\nassert.equal(thumbnailFormatBadge('image','photo.jpg'),'');\nshowFormatBadge=true;assert.match(thumbnailFormatBadge('image','art.PSD'),/PSD/);assert.match(thumbnailFormatBadge('image','art.PSD'),/layers/);\nassert.equal(thumbnailFormatBadge('folder','folder.psd'),'');assert.match(thumbnailFormatBadge('file','README'),/SEM EXT/);\nassert.equal(listCountText({folders:1,files:1}),'1 pasta · 1 arquivo');assert.match(listCountText({folders:10000,files:1,partial:true}),/≥/);assert.equal(listCountText({folders:-1,files:2}),'Indisponível');\nconst f={name:'a.jpg',type:'image',size:15,modified:1700000000000};\nassert.equal(listDetailHTML(f,{}, {view:'lista',size:'small'}),'');\nassert.match(listDetailHTML(f,{}, {view:'lista',size:'medium'}),/15 B/);\nassert.doesNotMatch(listDetailHTML(f,{}, {view:'lista',size:'medium'}),/file-list-date/);\nassert.match(listDetailHTML(f,{}, {view:'lista',size:'large'}),/file-list-date/);\nassert.match(listDetailHTML({...f,size:null},{},{view:'lista',size:'medium'}),/—/);\nassert.match(menuChoiceGroup('Direção','sort','ascending',[['true','Crescente','asc'],['false','Decrescente','desc']],true,v=>'data-value=\"'+v+'\"'),/class=\"chosen\" aria-pressed=\"true\" data-value=\"true\"/);\nlet tab={id:1,kind:'folder',path:['a']};const current=()=>tab,isTrash=t=>t.path[0]==='Lixeira',pathKey=JSON.stringify;\nlet viewOnlyRules={},viewOnlyLocation=null,viewOnlyContext=null;\nsyncViewOnlyLocation();viewOnlyRules['x']={};syncViewOnlyLocation();assert.ok(viewOnlyRules.x);tab={...tab,path:['b']};syncViewOnlyLocation();assert.deepEqual(viewOnlyRules,{});\n")(assert);
+new Function('assert',code+"\nlet showFormatBadge=false;const fileExtension=n=>n.includes('.')?n.split('.').pop().toLowerCase():'';\nconst esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');\nconst icon=n=>'<i>'+n+'</i>';const iconLabel=(n,l)=>icon(n)+l;const compactBytes=n=>n+' B';const window={};\nassert.equal(thumbnailFormatBadge('image','photo.jpg'),'');\nshowFormatBadge=true;assert.match(thumbnailFormatBadge('image','art.PSD'),/PSD/);assert.match(thumbnailFormatBadge('image','art.PSD'),/layers/);\nassert.equal(thumbnailFormatBadge('folder','folder.psd'),'');assert.match(thumbnailFormatBadge('file','README'),/SEM EXT/);\nassert.equal(listCountText({folders:1,files:1}),'1 pasta · 1 arquivo');assert.match(listCountText({folders:10000,files:1,partial:true}),/≥/);assert.equal(listCountText({folders:-1,files:2}),'Indisponível');\nconst f={name:'a.jpg',type:'image',size:15,modified:1700000000000};\nassert.equal(listDetailHTML(f,{}, {view:'lista',size:'small'}),'');\nassert.match(listDetailHTML(f,{}, {view:'lista',size:'medium'}),/15 B/);\nassert.doesNotMatch(listDetailHTML(f,{}, {view:'lista',size:'medium'}),/file-list-date/);\nassert.match(listDetailHTML(f,{}, {view:'lista',size:'large'}),/file-list-date/);\nassert.match(listDetailHTML({...f,size:null},{},{view:'lista',size:'medium'}),/—/);\nassert.match(menuChoiceGroup('Direção','sort','ascending',[['true','Crescente','asc'],['false','Decrescente','desc']],true,v=>'data-value=\"'+v+'\"'),/class=\"chosen\" aria-pressed=\"true\" data-value=\"true\"/);\nlet tab={id:1,kind:'folder',path:['a']};const current=()=>tab,isTrash=t=>t.path[0]==='Lixeira',pathKey=JSON.stringify;\nlet viewOnlyRules={},viewOnlyLocation=null,viewOnlyContext=null;\nsyncViewOnlyLocation();viewOnlyRules['x']={};syncViewOnlyLocation();assert.ok(viewOnlyRules.x);tab={...tab,path:['b']};syncViewOnlyLocation();assert.ok(viewOnlyRules.x);tab={...tab,path:['a']};syncViewOnlyLocation();assert.ok(viewOnlyRules.x);\n")(assert);
 const galleryAppend= new Function(extract('function galleryCanAppend(','function render(){')+';return galleryCanAppend')();
 assert.equal(galleryAppend({prefix:'a',cards:['one']},{prefix:'a',cards:['one','two']}),true);
 assert.equal(galleryAppend({prefix:'a',cards:['one']},{prefix:'a',cards:['changed','two']}),false);
 assert.equal(galleryAppend({prefix:'a',cards:['one']},{prefix:'b',cards:['one','two']}),false);
 assert.equal(galleryAppend(null,{prefix:'a',cards:['one']}),false);
 console.log('Pandora visual regression smoke checks OK');
+
+const uiVisibility=new Function(extract('const deferredUiLabels','function iconLabel')+';return uiItemHidden')();
+assert.equal(uiVisibility('Nuvem'),true);
+assert.equal(uiVisibility('Editor de vídeo'),true);
+assert.equal(uiVisibility('Editor de texto'),true);
+assert.equal(uiVisibility('Editor de imagens'),false);
+assert.equal(uiVisibility('Galeria'),false);
+console.log('Pandora deferred UI visibility checks OK');
+
+const themes=new Function(extract('const pandoraThemes=','let pandoraTheme=')+';return pandoraThemes')();
+const vibeTheme=themes.find(theme=>theme.id==='vibe');
+assert.deepEqual(vibeTheme.colors,['#121212','#24221D','#E8E0D0','#C6A45E']);
+assert.ok(themes.some(theme=>theme.id==='dark'));
+const css=fs.readFileSync(path.join(__dirname,'../../main/assets/pandora/style.css'),'utf8');
+assert.match(css,/:root\[data-theme="vibe"\]/);
+for(const color of vibeTheme.colors)assert.ok(css.toLowerCase().includes(color.toLowerCase()),color);
+const palettes=fs.readFileSync(path.join(__dirname,'../../main/java/com/mxlfall/pandora/PandoraPalettes.kt'),'utf8');
+assert.match(palettes,/"vibe" to palette\("121212","24221D","1A1916","E8E0D0","B7AD9A","494233","C6A45E"/);
+const viewerTheme=fs.readFileSync(path.join(__dirname,'../../main/res/values/pandora_viewer_theme.xml'),'utf8');
+assert.match(viewerTheme,/PandoraViewerVibeTheme/);
+assert.match(viewerTheme,/android:windowBackground">#121212/);
+console.log('Pandora Vibe theme consistency checks OK');
 
 assert.match(source,/modal\('Renomear em lote',/);
 
@@ -53,12 +75,31 @@ assert.deepEqual(propertyStats({ok:true,files:2,folders:3,selectedFolders:1,byte
 assert.deepEqual(propertyStats({ok:false},true),{files:'Indisponível',folders:'Indisponível',bytes:'Indisponível'});
 assert.match(source,/Renomear em lote','Apagar/);
 
+let favoriteSaves=0;
+const favoriteTools=new Function('pathKey','saveFavorites','let favorites=[["root","A"],["root","B"],["else","A"]];'+extract('function allFavoritePaths(','function favoriteType(')+';return {allFavoritePaths,toggleFavoritePaths,get favorites(){return favorites}}')(JSON.stringify,()=>favoriteSaves++);
 const favoriteCode=extract('function galleryAllFavorites(','function gallerySelectionAction(');
-const allFav=new Function('favorites','pathKey','galleryFileKey',favoriteCode+';return galleryAllFavorites')([['root','a.jpg']],JSON.stringify,f=>JSON.stringify([...f.path,f.name]));
-assert.equal(allFav([{path:['root'],name:'a.jpg'}]),true);
-assert.equal(allFav([{path:['root'],name:'b.jpg'}]),false);
+const allFav=new Function('allFavoritePaths',favoriteCode+';return galleryAllFavorites')(favoriteTools.allFavoritePaths);
+assert.equal(allFav([{path:['root'],name:'A'}]),true);
+assert.equal(allFav([{path:['root'],name:'missing'}]),false);
 assert.equal(allFav([]),false);
-assert.equal(allFav([{path:['root'],name:'a.jpg'},{path:['root'],name:'b.jpg'}]),false);
+assert.equal(allFav([{path:['root'],name:'A'},{path:['root'],name:'B'}]),true);
+assert.equal(favoriteTools.toggleFavoritePaths([['root','A'],['root','B']]),true);
+assert.deepEqual(favoriteTools.favorites,[['else','A']]);
+assert.equal(favoriteSaves,1);
+assert.equal(favoriteTools.toggleFavoritePaths([['root','A'],['root','B']]),false);
+assert.deepEqual(favoriteTools.favorites,[['else','A'],['root','A'],['root','B']]);
+assert.equal(favoriteSaves,2);
+assert.equal(favoriteTools.toggleFavoritePaths([['root','A'],['new','C']]),false);
+assert.deepEqual(favoriteTools.favorites,[['else','A'],['root','A'],['root','B'],['new','C']]);
+assert.equal(favoriteTools.toggleFavoritePaths([['root','A']],true),true);
+assert.deepEqual(favoriteTools.favorites,[['else','A'],['root','B'],['new','C']]);
+assert.equal(favoriteTools.toggleFavoritePaths([]),false);
+assert.equal(favoriteSaves,4);
+const moduleFavoriteLabel=new Function('allFavoritePaths',adapter.slice(adapter.indexOf('  function moduleFavoriteLabel('),adapter.indexOf('  function moduleOptionsDialog('))+';return moduleFavoriteLabel')(favoriteTools.allFavoritePaths);
+assert.equal(moduleFavoriteLabel([{path:['root','B']}]),'Remover dos favoritos');
+assert.equal(moduleFavoriteLabel([{path:['root','A']}]),'Adicionar aos favoritos');
+assert.equal(moduleFavoriteLabel([{path:['root','B']},{path:['root','A']}]),'Adicionar aos favoritos');
+assert.match(adapter,/toggleFavoritePaths\(\[r\.path\]\)/);
 
 const albumStart=adapter.indexOf('  function buildGalleryAlbums('),albumEnd=adapter.indexOf('  galleryMedia=function(tab)',albumStart);
 assert.ok(albumStart>=0&&albumEnd>albumStart);
@@ -206,7 +247,7 @@ console.log('Pandora hold/move/release and inclusive range controller checks OK'
 
 // Physical album folder selection and saved shortcuts are path-keyed and never delete files.
 const pathActions=extract('function pathSelectedRows(','const pathSelectionBar=');
-new Function('assert',pathActions+`
+new Function('assert',pathActions+extract('function allFavoritePaths(','function favoriteType(')+`
 let favorites=[['root','A'],['root','B'],['else','A']];const pathKey=JSON.stringify,selected=new Set([pathKey(['root','A']),pathKey(['root','B'])]),t={kind:'favorites',selected};
 const rows=favorites.map(path=>({path})),model={byKey:new Map(rows.map(r=>[pathKey(r.path),r])),order:new Map(rows.map((r,i)=>[pathKey(r.path),i]))};
 const selectionModel=()=>model;let saved=0,exited=0;const saveFavorites=()=>saved++,exitSelection=()=>exited++,toast=()=>{};
@@ -375,3 +416,193 @@ new Function('window',resumeScript)({});
 new Function('window',resumeScript)({PandoraResumeReading:()=>readingResumes++});
 assert.equal(readingResumes,1);
 console.log('Pandora WebView resume callback compatibility checks OK');
+
+const moduleExtractStart=adapter.indexOf('  function moduleExtractDialog('),moduleExtractEnd=adapter.indexOf('  function moduleOpen(',moduleExtractStart);
+assert.ok(moduleExtractStart>=0&&moduleExtractEnd>moduleExtractStart);
+let extractDialogBody='';
+const moduleExtractDialog=new Function('modal','esc',adapter.slice(moduleExtractStart,moduleExtractEnd)+';return moduleExtractDialog')((title,body)=>{extractDialogBody=body},String);
+moduleExtractDialog({id:42,name:'Arquivo.zip'});
+assert.match(extractDialogBody,/data-module-confirm-extract="42"/);
+assert.match(extractDialogBody,/moduleTrashOriginal/);
+const moduleOptionsStart=adapter.indexOf('  function moduleOptionsDialog('),moduleOptionsEnd=adapter.indexOf('  function conversionBatch(',moduleOptionsStart);
+assert.ok(moduleOptionsStart>=0&&moduleOptionsEnd>moduleOptionsStart);
+let moduleOptionsBody='';
+const moduleOptionsDialog=new Function('modal','esc','iconLabel','icon','moduleFavoriteLabel','moduleMode','current',adapter.slice(moduleOptionsStart,moduleOptionsEnd)+';return moduleOptionsDialog')(
+ (title,body)=>{moduleOptionsBody=body},String,(name,label)=>name+label,()=>'',()=> 'Adicionar',()=> 'Todos',()=>({})
+);
+moduleOptionsDialog({id:42,name:'Arquivo.zip',kind:'archive',ext:'zip',path:['root','Arquivo.zip']});
+assert.match(moduleOptionsBody,/data-module-confirm-extract="42" data-module-extract-dialog/);
+assert.match(adapter,/d\.moduleExtractDialog!==undefined\)\{moduleExtractDialog\(r\);return\}/);
+console.log('Pandora archive module extraction action checks OK');
+
+const moduleOpenStart=adapter.indexOf('  function moduleOpen('),moduleOpenEnd=adapter.indexOf('  function moduleFavoriteLabel(',moduleOpenStart);
+assert.ok(moduleOpenStart>=0&&moduleOpenEnd>moduleOpenStart);
+const archiveOpens=[];
+const moduleOpen=new Function('moduleDialogRow','openZipTab','modal',adapter.slice(moduleOpenStart,moduleOpenEnd)+';return moduleOpen')(
+ null,(path,name)=>archiveOpens.push([path,name]),()=>{throw Error('formato suportado foi recusado')}
+);
+for(const ext of ['cbz','cbr','cb7','cbt']){
+ const name='historia.'+ext,path=['root',name];
+ moduleOpen({id:1,name,ext,path},{title:'Compactados'});
+}
+assert.deepEqual(archiveOpens,[
+ [['root','historia.cbz'],'historia.cbz'],
+ [['root','historia.cbr'],'historia.cbr'],
+ [['root','historia.cb7'],'historia.cb7'],
+ [['root','historia.cbt'],'historia.cbt']
+]);
+const internalOpenStart=adapter.indexOf('  openInternalFile = function'),internalOpenEnd=adapter.indexOf('  /* The original action handlers',internalOpenStart);
+assert.ok(internalOpenStart>=0&&internalOpenEnd>internalOpenStart);
+const internalArchiveOpens=[];
+const internalOpen=new Function('isPackageContainer','isNativeFolder','nativeArchiveList','PandoraFormats','openDocument','perform','toast','filePath','trashNativePath','itemList',adapter.slice(internalOpenStart,internalOpenEnd)+';return openInternalFile')(
+ ()=>false,()=>true,(path,name)=>internalArchiveOpens.push([path,name]),{},()=>false,()=>{},()=>{},()=>{},()=>{},()=>[]
+);
+for(const ext of ['cbz','cbr','cb7','cbt'])internalOpen('historia.'+ext,'archive',['root']);
+assert.deepEqual(internalArchiveOpens,[
+ [['root'],'historia.cbz'],
+ [['root'],'historia.cbr'],
+ [['root'],'historia.cb7'],
+ [['root'],'historia.cbt']
+]);
+console.log('Pandora comic archive routing checks OK');
+
+// View-only rules are persisted per folder and survive navigation/reloads.
+const viewOnlyStart=source.indexOf('const viewOnlyStorageKey='),viewOnlyEnd=source.indexOf('function extensionPicker(',viewOnlyStart);
+assert.ok(viewOnlyStart>=0&&viewOnlyEnd>viewOnlyStart);
+const viewOnlyCode=source.slice(viewOnlyStart,viewOnlyEnd),viewOnlyKey='pandora.view-only.v1';
+const viewOnlyA=JSON.stringify(['root','A']),viewOnlyB=JSON.stringify(['root','B']);
+const savedViewOnly={};savedViewOnly[viewOnlyA]={extensions:['jpg','jpg',7],folders:true};savedViewOnly['invalid-path']={extensions:['txt']};savedViewOnly[viewOnlyB]={extensions:'txt'};
+const viewOnlyStorage=new Map([[viewOnlyKey,JSON.stringify(savedViewOnly)]]);
+const localStorageMock={getItem:key=>viewOnlyStorage.has(key)?viewOnlyStorage.get(key):null,setItem:(key,value)=>viewOnlyStorage.set(key,value),removeItem:key=>viewOnlyStorage.delete(key)};
+let viewOnlyTab={id:1,kind:'folder',path:['root','A']};
+const makeViewOnly=()=>new Function('localStorage','current','isTrash','pathKey',viewOnlyCode+';return {saveViewOnly,syncViewOnlyLocation,get rules(){return viewOnlyRules},get context(){return viewOnlyContext},set context(value){viewOnlyContext=value}}')(localStorageMock,()=>viewOnlyTab,t=>t.path[0]==='Lixeira',JSON.stringify);
+const viewOnly=makeViewOnly();
+assert.deepEqual(viewOnly.rules[viewOnlyA],{extensions:['jpg'],folders:true});
+assert.equal(Object.keys(viewOnly.rules).length,1);
+viewOnly.rules[viewOnlyB]={extensions:['png'],folders:false};viewOnly.saveViewOnly();
+assert.deepEqual(JSON.parse(viewOnlyStorage.get(viewOnlyKey))[viewOnlyB],{extensions:['png'],folders:false});
+viewOnly.context={tab:1,path:viewOnlyA};viewOnlyTab={...viewOnlyTab,path:['root','B']};viewOnly.syncViewOnlyLocation();
+assert.equal(viewOnly.context,null);assert.ok(viewOnly.rules[viewOnlyA]);assert.ok(viewOnly.rules[viewOnlyB]);
+const reloadedViewOnly=makeViewOnly();assert.deepEqual(reloadedViewOnly.rules,viewOnly.rules);
+console.log('Pandora view-only persistence and navigation checks OK');
+
+// Emptying the trash must always offer permanent deletion, without an undefined state variable.
+const emptyTrashCode=extract('function emptyTrashDialog(','function restoreDestination(');
+let emptyTrashModal=null;
+const emptyTrashDialog=new Function('itemsAt','aggregate','compactBytes','modal','hideMenu','toast','current','deleteContext',emptyTrashCode+';return emptyTrashDialog')(
+ ()=>[['a.txt','file']],()=>({files:1,folders:0,bytes:10,unknown:false}),String,(title,body)=>{emptyTrashModal={title,body}},()=>{},()=>{},()=>({id:7}),null
+);
+emptyTrashDialog();assert.equal(emptyTrashModal.title,'Limpar tudo');assert.match(emptyTrashModal.body,/Excluir definitivamente/);assert.doesNotMatch(emptyTrashModal.body,/Mover para a lixeira/);
+console.log('Pandora empty-trash confirmation checks OK');
+
+// Browser fallbacks must report unavailable native operations, never simulate success.
+const capabilityCode=extract('function nativeOperationsAvailable(','function iconLabel');
+let capabilityMessages=[];
+const unavailable=new Function('window','toast',capabilityCode+';return nativeOperationUnavailable')({},message=>capabilityMessages.push(message));
+assert.equal(unavailable('indisponível'),true);assert.deepEqual(capabilityMessages,['indisponível']);
+const available=new Function('window','toast',capabilityCode+';return nativeOperationUnavailable')({PandoraNativeResult(){}},message=>capabilityMessages.push(message));
+assert.equal(available('indisponível'),false);assert.equal(capabilityMessages.length,1);
+let extractFallbackMessage='';const extractFallback=new Function('toast',extract('function applyExtract(','const OPEN_AS_CATEGORIES=')+';return applyExtract')(message=>{extractFallbackMessage=message});
+extractFallback();assert.match(extractFallbackMessage,/extração de compactados/);assert.doesNotMatch(source,/archiveExamples/);
+console.log('Pandora native capability and non-simulated fallback checks OK');
+
+const conversionCatalogStart=adapter.indexOf('  const conversions=['),conversionCatalogEnd=adapter.indexOf('  let videoHistory=',conversionCatalogStart);
+assert.ok(conversionCatalogStart>=0&&conversionCatalogEnd>conversionCatalogStart);
+const conversionCatalog=new Function(adapter.slice(conversionCatalogStart,conversionCatalogEnd)+';return conversions')();
+const conversionIds=conversionCatalog.map(item=>item.id);
+for(const id of ['images-pdf','images-cbz','pdf-cbz','comic-pdf'])assert.ok(conversionIds.includes(id),id);
+assert.equal(conversionCatalog.find(item=>item.id==='images-pdf').to,'PDF');
+assert.equal(conversionCatalog.find(item=>item.id==='images-cbz').to,'CBZ');
+assert.equal(conversionCatalog.find(item=>item.id==='pdf-cbz').to,'CBZ');
+assert.equal(conversionCatalog.find(item=>item.id==='comic-pdf').to,'PDF');
+assert.ok(!conversionIds.some(id=>id.endsWith('-cbr')||id==='images-cbr'||id==='pdf-cbr'));
+console.log('Pandora document conversion catalogue checks OK');
+
+const tagStorage=new Map();
+const tagLocalStorage={getItem:key=>tagStorage.has(key)?tagStorage.get(key):null,setItem:(key,value)=>tagStorage.set(key,value)};
+let tagToast='';
+const makeTagTools=()=>new Function('pathKey','localStorage','toast',extract('const fileTagsStorageKey','function fileTagBadge')+';return {parseFileTags,setTagsForPaths,tagsFor,commonTagsFor,tagSummary,remapFileTags,get fileTags(){return fileTags}}')(JSON.stringify,tagLocalStorage,message=>{tagToast=message});
+const tagTools=makeTagTools();
+assert.deepEqual(tagTools.parseFileTags(' Viagem,  importante ,viagem ').tags,['Viagem','importante']);
+assert.match(tagTools.parseFileTags('x'.repeat(41)).error,/40/);
+assert.match(tagTools.parseFileTags(Array.from({length:21},(_,i)=>'tag'+i).join(',')).error,/20/);
+assert.equal(tagTools.setTagsForPaths([['root','a'],['root','b']],['Viagem','importante']),true);
+assert.deepEqual(tagTools.tagsFor(['root','a']),['Viagem','importante']);
+assert.deepEqual(tagTools.commonTagsFor([['root','a'],['root','b']]),['Viagem','importante']);
+assert.equal(tagTools.tagSummary([['root','a'],['root','b']]),'Viagem, importante');
+tagTools.remapFileTags(path=>path[0]==='root'&&path[1]==='a'?['root','renamed']:path);
+assert.deepEqual(tagTools.tagsFor(['root','renamed']),['Viagem','importante']);
+assert.deepEqual(tagTools.tagsFor(['root','a']),[]);
+assert.equal(tagTools.setTagsForPaths([['root','renamed']],['persistente']),true);
+assert.deepEqual(makeTagTools().tagsFor(['root','renamed']),['persistente']);
+assert.equal(tagTools.setTagsForPaths([['root','renamed']],[]),true);
+assert.deepEqual(tagTools.tagsFor(['root','renamed']),[]);
+assert.equal(tagTools.setTagsForPaths([['Lixeira','x']],['x']),false);
+assert.match(tagToast,/fora da Lixeira/);
+tagTools.setTagsForPaths([['root','a']],['um']);
+tagTools.setTagsForPaths([['root','b']],['dois']);
+tagTools.remapFileTags(()=>['root','mesmo']);
+assert.deepEqual(tagTools.tagsFor(['root','mesmo']).sort(),['dois','um']);
+assert.match(source,/options\.push\(\['Etiquetas','tags'\]/);
+assert.match(adapter,/remapFileTags\(remap\)/);
+assert.match(adapter,/data-module-tags/);
+const failingTagTools=new Function('pathKey','localStorage','toast',extract('const fileTagsStorageKey','function fileTagBadge')+';return {setTagsForPaths,tagsFor}')(
+ JSON.stringify,
+ {getItem:()=>JSON.stringify({[JSON.stringify(['root','a'])]:['antiga']}),setItem:()=>{throw Error('quota')}},
+ ()=>{}
+);
+assert.equal(failingTagTools.setTagsForPaths([['root','a']],['nova']),false);
+assert.deepEqual(failingTagTools.tagsFor(['root','a']),['antiga']);
+console.log('Pandora local file tags persistence and remapping checks OK');
+
+const selectionTab={kind:'folder',path:['root'],selected:new Set(['a'])};
+const selectionActions=new Function('current','chosenItems','uniformSelection','PandoraFormats','allChosenFavorites','isTrash',extract('function selectionActions(','function displayPath(')+';return selectionActions')(
+ ()=>selectionTab,
+ t=>t.selected.has('a')?[['a','image']]:[],
+ ()=>false,
+ {identify:()=>({installable:false})},
+ ()=>false,
+ t=>t.path[0]==='Lixeira'
+);
+assert.ok(selectionActions().some(item=>item[1]==='tags'));
+selectionTab.kind='gallery';assert.ok(!selectionActions().some(item=>item[1]==='tags'));
+selectionTab.kind='folder';selectionTab.path=['Lixeira'];assert.ok(!selectionActions().some(item=>item[1]==='tags'));
+console.log('Pandora selection actions context checks OK');
+
+const renderNavigation=android=>{
+ let html='';
+ const navigation=new Function('DEMO_STORAGE','uiItemHidden','iconLabel','labelIcon','openMenu','window',extract('function navigationMenu()',"$('menu').addEventListener('click'")+';return navigationMenu')([],()=>false,(glyph,label)=>label,label=>label,value=>{html=value},android?{PandoraAndroid:{}}:{});
+ navigation();return html;
+};
+assert.doesNotMatch(renderNavigation(false),/manager:windows|classic:explorer/);
+assert.match(renderNavigation(true),/manager:windows/);
+assert.match(renderNavigation(true),/classic:explorer/);
+const renderHome=android=>{
+ const home=new Function('DEMO_STORAGE','storageCard','uiItemHidden','iconLabel','labelIcon','icon','homeSections','window',extract('function homeHTML()',"$('pages').addEventListener('click'")+';return homeHTML')([],()=>'',()=>false,(glyph,label)=>label,label=>label,()=>'',new Set(),android?{PandoraAndroid:{}}:{});
+ return home();
+};
+assert.doesNotMatch(renderHome(false),/storage:analysis/);
+assert.match(renderHome(true),/storage:analysis/);
+console.log('Pandora native-only action visibility checks OK');
+
+const imageMenuStart=adapter.indexOf('  const browserImageMenu=ivMenu;'),imageMenuEnd=adapter.indexOf('  const originalImageAction=ivHandleAction;',imageMenuStart);
+assert.ok(imageMenuStart>=0&&imageMenuEnd>imageMenuStart);
+const imageMenuButtons={},imageMenu={querySelector:selector=>imageMenuButtons[selector.includes('print')?'print':selector.includes('define')?'define':null]};
+let imageMenuFile={path:['root']};
+const wrappedImageMenu=new Function('ivMenu','ivCurrent','isNativeFolder','$',adapter.slice(imageMenuStart,imageMenuEnd)+';return ivMenu')(
+ ()=>{},()=>imageMenuFile,path=>path.length>0,()=>imageMenu
+);
+for(const action of ['print','define','rename'])imageMenuButtons[action]={removed:false,remove(){this.removed=true}};
+wrappedImageMenu('more');
+assert.equal(imageMenuButtons.print.removed,true);assert.equal(imageMenuButtons.define.removed,true);assert.equal(imageMenuButtons.rename.removed,false);
+for(const button of Object.values(imageMenuButtons))button.removed=false;
+imageMenuFile={path:[]};wrappedImageMenu('more');
+assert.equal(imageMenuButtons.print.removed,false);assert.equal(imageMenuButtons.define.removed,false);
+imageMenuFile={path:['root']};wrappedImageMenu('rotate');
+assert.equal(imageMenuButtons.print.removed,false);assert.equal(imageMenuButtons.define.removed,false);
+console.log('Pandora native image menu capability checks OK');
+
+const editorDialog=fs.readFileSync(path.join(__dirname,'../../main/java/com/mxlfall/pandora/PandoraImageEditorDialog.kt'),'utf8');
+assert.match(editorDialog,/private fun buildRequest\(spec:PandoraImageEditSpec\):JSONObject\{/);
+assert.match(editorDialog,/val requestSpec=editor\.spec;?\s*save\(buildRequest\(requestSpec\)\)\{file->[\s\S]*?savedSpec=if\(file!=null\)requestSpec else savedSpec/);
+console.log('Pandora image editor save snapshot source contract checks OK');
