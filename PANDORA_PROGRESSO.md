@@ -184,6 +184,30 @@ antes do APK Signed; os itens 🟢 significam implementação no código, não v
 - Nenhum item foi considerado concluído só por compilar: itens 🟢 de código ainda
   dependem da validação em aparelho para fechar o grupo.
 
+## Continuidade 21/12/2026 — etiquetas locais do gerenciador
+
+- Implementadas no código etiquetas pessoais persistidas em `localStorage`
+  (`pandora.file-tags.v1`), sem alterar nomes, bytes ou metadados dos arquivos.
+  A edição está disponível na seleção do explorador, na pasta atual, na Galeria,
+  nos favoritos e nos módulos; as propriedades exibem as etiquetas comuns e as
+  linhas têm um indicador compacto. Limites: 20 etiquetas por item, 40 caracteres
+  por etiqueta e 5.000 itens etiquetados. A Lixeira e entradas internas de compactados não
+  recebem a ação.
+- As etiquetas acompanham os fluxos nativos de renomeação e movimento que já
+  retornam novos caminhos; favoritos, listas, regras e visualizador também foram
+  mantidos alinhados nesse remapeamento. Renomeações externas ao Pandora e a
+  exclusão definitiva ainda podem deixar metadados órfãos; isso fica explícito
+  como limitação, não como sucesso simulado.
+- Arquivos alterados: `app/src/main/assets/pandora/app.js`,
+  `android-adapter.js`, `style.css` e `app/src/test/js/visual-regression.cjs`.
+- Validação local executada em 21/12/2026: `node --check` nos scripts alterados,
+  `node app/src/test/js/visual-regression.cjs` e `git diff --check`, todos
+  aprovados, incluindo persistência, limites, remoção, união de etiquetas em
+  colisão de caminhos e remapeamento.
+- A compilação Android, os testes JVM, os smokes nas APIs 29/35 e a validação no
+  Moto E7 continuam pendentes na CI/dispositivo. Nenhum APK signed intermediário,
+  release, merge na `main`, alteração de versão ou assinatura foi feito.
+
 ## Sessão Vibe — branch `vibe/pandora-039-3f2f4d` (19/12/2026)
 
 Base: topo de `reconstrucao/pandora-0.39` (autorizado pelo mantenedor). Branches

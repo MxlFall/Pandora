@@ -991,3 +991,4 @@ body,button,input,select,textarea{font-family:Roboto,system-ui,sans-serif}
 #pathSelectionBottom button>span{font:inherit;min-width:0;overflow:hidden;text-overflow:ellipsis}
 #pathSelectionBottom button>.p-icon{width:15px;height:15px;flex:0 0 15px}
 .file-original{display:block;width:100%;font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}.list-view .file-original,.compact-view .file-original{display:none}
+.file-tag-badge{display:inline-flex;align-items:center;gap:3px;max-width:100%;margin-top:2px;color:var(--bright);font:10px/1.2 Arial,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.file-tag-badge .p-icon{width:12px;height:12px;flex:0 0 auto}.file-tags-form{display:grid;gap:8px}.file-tags-form textarea{width:100%;box-sizing:border-box;resize:vertical}.file-tags-form .dialog-actions{margin-top:4px}
