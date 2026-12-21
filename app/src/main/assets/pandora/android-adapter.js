@@ -991,7 +991,7 @@
       return;
     }
     if(isPackageContainer(name)){packageOpenDialog(name,filePath(path,name));return}
-    if(/\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz)$/i.test(name)) { nativeArchiveList(path,name);return; }
+    if(/\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz|cbz|cbr|cb7|cbt)$/i.test(name)) { nativeArchiveList(path,name);return; }
     const mediaType=PandoraFormats.identify(name,type).type;
     if(mediaType==='image'||mediaType==='video'){nativeFolderMedia(name,path,mediaType);return}
     if(openDocument(name,mediaType,path))return;
@@ -2601,7 +2601,7 @@
     }
     if(t.title==='Compactados'){
       moduleDialogRow=r;
-      if(['zip','rar','7z','tar','gz','tgz','bz2','tbz2','xz','txz','tar.gz','tar.bz2','tar.xz'].includes(r.ext)){openZipTab(r.path,r.name);return}
+      if(['zip','rar','7z','tar','gz','tgz','bz2','tbz2','xz','txz','tar.gz','tar.bz2','tar.xz','cbz','cbr','cb7','cbt'].includes(r.ext)){openZipTab(r.path,r.name);return}
       modal('Compactado','<p>'+esc(r.name)+'</p><p>Formato indisponível no leitor interno.</p><button class="action" data-module-external="'+r.id+'">Abrir com outro aplicativo</button>');return;
     }
     if(r.kind==='audio'){

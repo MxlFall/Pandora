@@ -435,6 +435,37 @@ assert.match(moduleOptionsBody,/data-module-confirm-extract="42" data-module-ext
 assert.match(adapter,/d\.moduleExtractDialog!==undefined\)\{moduleExtractDialog\(r\);return\}/);
 console.log('Pandora archive module extraction action checks OK');
 
+const moduleOpenStart=adapter.indexOf('  function moduleOpen('),moduleOpenEnd=adapter.indexOf('  function moduleFavoriteLabel(',moduleOpenStart);
+assert.ok(moduleOpenStart>=0&&moduleOpenEnd>moduleOpenStart);
+const archiveOpens=[];
+const moduleOpen=new Function('moduleDialogRow','openZipTab','modal',adapter.slice(moduleOpenStart,moduleOpenEnd)+';return moduleOpen')(
+ null,(path,name)=>archiveOpens.push([path,name]),()=>{throw Error('formato suportado foi recusado')}
+);
+for(const ext of ['cbz','cbr','cb7','cbt']){
+ const name='historia.'+ext,path=['root',name];
+ moduleOpen({id:1,name,ext,path},{title:'Compactados'});
+}
+assert.deepEqual(archiveOpens,[
+ [['root','historia.cbz'],'historia.cbz'],
+ [['root','historia.cbr'],'historia.cbr'],
+ [['root','historia.cb7'],'historia.cb7'],
+ [['root','historia.cbt'],'historia.cbt']
+]);
+const internalOpenStart=adapter.indexOf('  openInternalFile = function'),internalOpenEnd=adapter.indexOf('  /* The original action handlers',internalOpenStart);
+assert.ok(internalOpenStart>=0&&internalOpenEnd>internalOpenStart);
+const internalArchiveOpens=[];
+const internalOpen=new Function('isPackageContainer','isNativeFolder','nativeArchiveList','PandoraFormats','openDocument','perform','toast','filePath','trashNativePath','itemList',adapter.slice(internalOpenStart,internalOpenEnd)+';return openInternalFile')(
+ ()=>false,()=>true,(path,name)=>internalArchiveOpens.push([path,name]),{},()=>false,()=>{},()=>{},()=>{},()=>{},()=>[]
+);
+for(const ext of ['cbz','cbr','cb7','cbt'])internalOpen('historia.'+ext,'archive',['root']);
+assert.deepEqual(internalArchiveOpens,[
+ [['root'],'historia.cbz'],
+ [['root'],'historia.cbr'],
+ [['root'],'historia.cb7'],
+ [['root'],'historia.cbt']
+]);
+console.log('Pandora comic archive routing checks OK');
+
 // View-only rules are persisted per folder and survive navigation/reloads.
 const viewOnlyStart=source.indexOf('const viewOnlyStorageKey='),viewOnlyEnd=source.indexOf('function extensionPicker(',viewOnlyStart);
 assert.ok(viewOnlyStart>=0&&viewOnlyEnd>viewOnlyStart);

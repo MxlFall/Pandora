@@ -15,8 +15,9 @@ internal object PandoraModuleIndex {
     private const val MAX_ITEMS=60000
     private const val MAX_PER_KIND=25000
     private val bookExtensions=setOf("pdf","docx","epub","fb2","txt")
-    private val archiveExtensions=setOf("zip","rar","7z","tar","gz","bz2","xz","zst","tgz","tbz2","txz","cbz","cbr")
+    private val archiveExtensions=setOf("zip","rar","7z","tar","gz","bz2","xz","zst","tgz","tbz2","txz","cbz","cbr","cb7","cbt")
     private val conversionExtensions by lazy { PandoraModuleConversion.conversions.values.flatten().toSet() }
+    private val documentConversionExtensions=setOf("pdf","cbz","cbr")
     private val audioThumbExtensions=setOf("mp3","m4a","flac","ogg","opus")
     private val bookThumbExtensions=setOf("pdf","cbz","cbr","cb7","cbt","epub","docx")
     private val appThumbExtensions=setOf("apk","xapk")
@@ -168,7 +169,7 @@ internal object PandoraModuleIndex {
                 if(total>=MAX_ITEMS){truncated=true;break}
                 val count=counts[kind]?:0
                 if(count>=MAX_PER_KIND){truncated=true;continue}
-                val type=when(kind){"book"->"doc";"convert"->if(actualExt=="pdf")"doc"else "image";else->kind}
+                val type=when(kind){"book"->"doc";"convert"->if(actualExt in documentConversionExtensions)"doc"else "image";else->kind}
                 val row=JSONObject().put("path",full).put("kind",kind).put("type",type)
                     .put("name",file.name).put("ext",if(kind=="convert"||kind=="archive"&&actualExt=="zip")actualExt else ext)
                     .put("size",size).put("modified",modified)
