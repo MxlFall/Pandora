@@ -1006,5 +1006,9 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
   menu quando não há operação Android correspondente. Renomear, compartilhar, abrir
   com outro aplicativo, inspecionar, girar e alterar orientação foram preservados;
   o navegador mantém seu comportamento original. Um teste executa a filtragem do menu.
+- CI do commit `f3510b0`: [checks/JVM 50892086040](https://github.com/MxlFall/Pandora/actions/runs/50892086040),
+  [debug 50892086082](https://github.com/MxlFall/Pandora/actions/runs/50892086082) e
+  [seleção APIs 29/35 50892086225](https://github.com/MxlFall/Pandora/actions/runs/50892086225)
+  terminaram com sucesso.
 - Nenhum APK signed intermediário, release, merge na `main`, alteração de versão ou
   assinatura foi feito.
