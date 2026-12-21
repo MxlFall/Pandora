@@ -923,3 +923,22 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
     também passou nas APIs 29 e 35. Resultado de aparelho físico e amostras reais
     continuam pendentes. Nenhum APK intermediário/signed, versão, assinatura ou merge
     foi alterado.
+- Editor — reorganização visual segundo os PDFs (21/12/2026, commit `7c43834`):
+  - Removido o cabeçalho superior e a faixa de prévia duplicada. A imagem agora ocupa
+    a área central; Original, zoom, desfazer e refazer ficam em controles flutuantes.
+  - Barra inferior no modelo `X / EDITOR / Salvar`; ao abrir uma ferramenta, o título
+    muda para o nome da ferramenta e a ação para `Confirmar`. `X` cancela somente a
+    ferramenta ativa. A exportação PNG/JPEG e qualidade passou a um diálogo próprio.
+  - `Modificar` reúne rotação, espelhamento, presets de recorte em rolagem horizontal,
+    centralizar/redefinir recorte e grade 3×3. `Ajustar` reúne brilho, contraste,
+    saturação, dimensões e redefinição; `Filtro` permanece separado.
+  - Validação local: `node --check`, `visual-regression.cjs` e `git diff --check`
+    aprovados. O runtime anterior [50883806017](https://github.com/MxlFall/Pandora/actions/runs/50883806017)
+    passou no commit `314c62c`; os runs do commit `7c43834` estão
+    [checks 50885079686](https://github.com/MxlFall/Pandora/actions/runs/50885079686),
+    [debug 50885079692](https://github.com/MxlFall/Pandora/actions/runs/50885079692) e
+    [editor 50885079782](https://github.com/MxlFall/Pandora/actions/runs/50885079782).
+  - O smoke externo 50883272005 teve API 35 aprovada; API 29 falhou apenas na resolução
+    de dependências com HTTP 429 do Maven Central. Não há evidência de regressão nesse
+    smoke. Validação visual, rotação/recriação, amostras reais e Moto E7 continuam pendentes.
+    Nenhum APK intermediário/signed, versão, assinatura ou merge na `main` foi alterado.
