@@ -546,6 +546,13 @@ assert.deepEqual(tagTools.tagsFor(['root','mesmo']).sort(),['dois','um']);
 assert.match(source,/options\.push\(\['Etiquetas','tags'\]/);
 assert.match(adapter,/remapFileTags\(remap\)/);
 assert.match(adapter,/data-module-tags/);
+const failingTagTools=new Function('pathKey','localStorage','toast',extract('const fileTagsStorageKey','function fileTagBadge')+';return {setTagsForPaths,tagsFor}')(
+ JSON.stringify,
+ {getItem:()=>JSON.stringify({[JSON.stringify(['root','a'])]:['antiga']}),setItem:()=>{throw Error('quota')}},
+ ()=>{}
+);
+assert.equal(failingTagTools.setTagsForPaths([['root','a']],['nova']),false);
+assert.deepEqual(failingTagTools.tagsFor(['root','a']),['antiga']);
 console.log('Pandora local file tags persistence and remapping checks OK');
 
 const renderNavigation=android=>{

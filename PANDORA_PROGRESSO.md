@@ -204,10 +204,12 @@ antes do APK Signed; os itens 🟢 significam implementação no código, não v
   `node app/src/test/js/visual-regression.cjs` e `git diff --check`, todos
   aprovados, incluindo persistência, limites, remoção, união de etiquetas em
   colisão de caminhos e remapeamento.
-- A varredura de fallbacks também ocultados "Analisador de espaço" e "Janelas"
+- Na varredura de fallbacks, "Analisador de espaço" e "Janelas" foram ocultados
   quando não existe bridge Android, eliminando botões sem ação no preview; os
   recursos nativos continuam visíveis e ativos. Testes de renderização com e sem
-  `PandoraAndroid` foram acrescentados à regressão JS.
+  `PandoraAndroid` foram acrescentados à regressão JS. A persistência de etiquetas
+  também passou a ser atômica: falha de `localStorage` não altera o estado em
+  memória, com teste de quota adicionado.
 - A compilação Android, os testes JVM, os smokes nas APIs 29/35 e a validação no
   Moto E7 continuam pendentes na CI/dispositivo. Nenhum APK signed intermediário,
   release, merge na `main`, alteração de versão ou assinatura foi feito.

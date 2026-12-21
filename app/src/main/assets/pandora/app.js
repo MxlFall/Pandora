@@ -85,7 +85,7 @@ function parseFileTags(value){
  }
  return {tags};
 }
-function saveFileTags(){try{localStorage.setItem(fileTagsStorageKey,JSON.stringify(fileTags));return true}catch(_){toast('Não foi possível salvar as etiquetas locais.');return false}}
+function writeFileTags(next){try{localStorage.setItem(fileTagsStorageKey,JSON.stringify(next));fileTags=next;return true}catch(_){toast('Não foi possível salvar as etiquetas locais.');return false}}
 function tagsFor(path){return Array.isArray(path)&&path.length?normalizeFileTags(fileTags[pathKey(path)]||[]):[]}
 function commonTagsFor(paths){
  if(!Array.isArray(paths)||!paths.length)return [];
@@ -99,7 +99,7 @@ function setTagsForPaths(paths,tags){
  const normalized=normalizeFileTags(tags),next={...fileTags};
  for(const path of valid){const key=pathKey(path);if(normalized.length)next[key]=[...normalized];else delete next[key]}
  if(Object.keys(next).length>fileTagsLimits.paths){toast('Limite de itens com etiquetas atingido.');return false}
- fileTags=next;return saveFileTags();
+ return writeFileTags(next);
 }
 function remapFileTags(remap){
  const next={};
@@ -107,7 +107,7 @@ function remapFileTags(remap){
   let path;try{path=JSON.parse(key)}catch(_){next[key]=normalizeFileTags((next[key]||[]).concat(tags));continue}
   const target=pathKey(remap(path));next[target]=normalizeFileTags((next[target]||[]).concat(tags));
  }
- fileTags=next;return saveFileTags();
+ return writeFileTags(next);
 }
 function fileTagBadge(path){
  const tags=tagsFor(path);if(!tags.length)return '';
