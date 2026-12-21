@@ -46,7 +46,7 @@ internal class PandoraImageEditorDialog(
     private val original:android.graphics.Bitmap,
     private val save:(JSONObject,(File?)->Unit)->Unit
 ){
-    private enum class EditorTool{TRANSFORM,CROP,FILTER,DRAW,RESIZE}
+    private enum class EditorTool{TRANSFORM,CROP,FILTER,DRAW,RESIZE,NONE}
     private val palette=PandoraPalettes.get(context)
     private val editor=PandoraImageEditorView(context)
     private var dialog:Dialog?=null
@@ -90,13 +90,13 @@ internal class PandoraImageEditorDialog(
         val ripple=if(PandoraPalettes.key(context)=="light")0x33000000 else 0x33ffffff
         view.background=RippleDrawable(ColorStateList.valueOf(ripple),rounded(if(filled)palette.accent else palette.card,10,if(filled)null else palette.line),null)
     }
-    private fun button(value:String,click:()->Unit,primary:Boolean=false)=Button(context).apply{
+    private fun button(value:String,primary:Boolean=false,click:()->Unit)=Button(context).apply{
         text=value;contentDescription=value;isAllCaps=false;textSize=12f*PandoraPalettes.textScale(context)
-        minWidth=dp(48);minimumWidth=dp(48);minHeight=dp(48);minimumHeight=dp(48);setPadding(dp(8),0,dp(8),0)
+        minWidth=dp(48);minimumWidth=dp(48);minimumHeight=dp(48);minimumHeight=dp(48);setPadding(dp(8),0,dp(8),0)
         styleButton(this,primary);setOnClickListener{click()}
     }
     private fun iconButton(resource:Int,description:String,click:()->Unit)=Button(context).apply{
-        contentDescription=description;text="";isAllCaps=false;minWidth=dp(48);minimumWidth=dp(48);minHeight=dp(48);minimumHeight=dp(48);setPadding(0,0,0,0)
+        contentDescription=description;text="";isAllCaps=false;minWidth=dp(48);minimumWidth=dp(48);minimumHeight=dp(48);minimumHeight=dp(48);setPadding(0,0,0,0)
         val icon=context.getDrawable(resource)?.mutate();icon?.setTint(palette.bright);icon?.setBounds(0,0,dp(22),dp(22))
         setCompoundDrawablesRelative(icon,null,null,null);compoundDrawablePadding=0
         styleButton(this);setOnClickListener{click()}
@@ -119,7 +119,7 @@ internal class PandoraImageEditorDialog(
         }
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         val view=Spinner(context).apply{
-            this.adapter=adapter;setSelection(selected.coerceIn(items.indices));minimumHeight=dp(48);minHeight=dp(48)
+            this.adapter=adapter;setSelection(selected.coerceIn(items.indices));minimumHeight=dp(48);minimumHeight=dp(48)
             background=rounded(palette.card,8,palette.line);setPopupBackgroundDrawable(rounded(palette.card,8,palette.line))
         }
         var previous=selected.coerceIn(items.indices)
@@ -135,7 +135,7 @@ internal class PandoraImageEditorDialog(
     private fun slider(parent:LinearLayout,name:String,lower:Int,upper:Int,value:Int,onChange:(Int)->Unit){
         val caption=text(name+": "+value,13f)
         val bar=SeekBar(context).apply{
-            max=upper-lower;progress=(value-lower).coerceIn(0,upper-lower);contentDescription=name;minHeight=dp(48)
+            max=upper-lower;progress=(value-lower).coerceIn(0,upper-lower);contentDescription=name;minimumHeight=dp(48)
             progressTintList=ColorStateList.valueOf(palette.accent);thumbTintList=ColorStateList.valueOf(palette.bright)
         }
         bar.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
@@ -147,7 +147,7 @@ internal class PandoraImageEditorDialog(
     }
     private fun numberEdit(value:Int)=EditText(context).apply{
         inputType=InputType.TYPE_CLASS_NUMBER;maxLines=1;setText(value.toString());setSelection(text.length);hint="0"
-        setTextColor(palette.ink);setHintTextColor(palette.muted);minHeight=dp(48);setPadding(dp(8),0,dp(8),0);background=rounded(palette.card,8,palette.line)
+        setTextColor(palette.ink);setHintTextColor(palette.muted);minimumHeight=dp(48);setPadding(dp(8),0,dp(8),0);background=rounded(palette.card,8,palette.line)
     }
     private fun addButtonRow(vararg buttons:Button){
         val row=LinearLayout(context).apply{orientation=LinearLayout.HORIZONTAL}
@@ -234,7 +234,7 @@ internal class PandoraImageEditorDialog(
         panel.addView(formatRow)
         qualityPanel=LinearLayout(context).apply{orientation=LinearLayout.VERTICAL;visibility=View.GONE}
         panel.addView(qualityPanel)
-        val quality=SeekBar(context).apply{max=99;progress=94;contentDescription="Qualidade JPEG";minHeight=dp(48);progressTintList=ColorStateList.valueOf(palette.accent);thumbTintList=ColorStateList.valueOf(palette.bright)}
+        val quality=SeekBar(context).apply{max=99;progress=94;contentDescription="Qualidade JPEG";minimumHeight=dp(48);progressTintList=ColorStateList.valueOf(palette.accent);thumbTintList=ColorStateList.valueOf(palette.bright)}
         qualityBar=quality
         qualityPanel?.addView(text("Qualidade JPEG: 95",13f))
         qualityPanel?.addView(quality)
@@ -391,7 +391,7 @@ internal class PandoraImageEditorDialog(
         val width=numberEdit(editor.spec.resizeWidth?:base.first)
         val height=numberEdit(editor.spec.resizeHeight?:base.second)
         width.hint="Largura";height.hint="Altura"
-        val keep=CheckBox(context).apply{text="Manter proporção";isChecked=editor.spec.keepAspectRatio;setTextColor(palette.ink);minHeight=dp(48)}
+        val keep=CheckBox(context).apply{text="Manter proporção";isChecked=editor.spec.keepAspectRatio;setTextColor(palette.ink);minimumHeight=dp(48)}
         var updating=false
         fun updatedWidth(value:Int?):Int?{
             if(!keep.isChecked||value==null)return value
