@@ -1,0 +1,47 @@
+# Pendências dos PDFs — backlog da release
+
+Este documento consolida `Pandora_Comparacao_Vibe_Completa.pdf` e as referências de
+interface das páginas 9–16. Ele impede que uma tela, um botão ou uma implementação
+parcial sejam tratados como conclusão.
+
+**Regra da entrega:** não gerar APK intermediário nem novo APK signed enquanto qualquer
+item obrigatório desta matriz estiver pendente, sem validação ou bloqueado por uma
+dependência externa. A branch de trabalho permanece `vibe/pandora-039-3f2f4d`; não
+há merge na `main`.
+
+Legenda: **implementado no código** não significa validado em aparelho. **Parcial**
+significa que faltam funções, correção ou validação. **Bloqueado** significa que a
+implementação real depende de credenciais, API, codec ou amostra externa.
+
+| Área do PDF | Estado atual | Trabalho restante / evidência necessária |
+|---|---|---|
+| 1. Identidade visual | Parcial | Os temas existentes foram preservados. Adicionar e validar a paleta Vibe `#121212/#24221D/#494233/#C6A45E/#E8E0D0`; padronizar tipografia, cabeçalhos, bordas, controles, espaçamentos, animações, mensagens e uniformidade entre telas nativas e WebView. |
+| 2. SIT | Parcial | Existe base compartilhada de ícones, temas e diálogos. Falta uma camada visual central eficaz para todos os módulos, menus universais, barras de seleção, notificações e biblioteca de componentes. |
+| 3. Tela inicial | Parcial | Cartões de armazenamento, ícones e barra inferior precisam de revisão visual. Módulos dedicados de Compartilhamento e Acesso remoto não existem; Nuvem ainda não tem integração direta. |
+| 4. Galeria | Parcial | Álbuns, filtros, seleção e miniaturas existem. Revisar metadados completos, integração entre visualizador e editor, menus e desempenho com arquivos reais. |
+| 5. Biblioteca | Parcial | Leitores e progresso existem. Completar e validar coleções, capas, histórico completo, continuação, leitores especializados e experiência de quadrinhos com arquivos reais. |
+| 6. Música | Parcial | Player, fila, segundo plano e tags existem. Revisar equalizador, metadados iTag, controles de bloqueio/notificação, formatos e consumo de recursos. |
+| 7. Imagens e editor | Parcial | Editor nativo e painel PSD/IPV existem. Completar e validar ferramentas Modificar, Filtro, Ajustar, Foco, Adesivo, Texto, Sobreposição e Pincel; decodificação avançada PSD/IPV, grupos, miniaturas, visibilidade/transparência e exportação. |
+| 8. Vídeo | Parcial | O player existe. Revisar faixas de áudio, legendas, retomada, metadados técnicos, codecs e controles com arquivos reais. |
+| 9. Conversor | Parcial | RPGMVP/MZ, imagens e PDF→imagem existem. Implementar e validar imagens↔PDF, PDF/imagens↔CBZ/CBR, CBZ/CBR→PDF, áudio, vídeo, lote, qualidade/compressão e metadados. RAR/CBR e codecs podem ser bloqueios técnicos; não simular suporte. |
+| 10. Compactados | Parcial | As operações ZIP existentes precisam de auditoria. Completar e validar edição, renomeação, exclusão, adição interna, senha e formatos avançados. |
+| 11. Aplicativos | Parcial | Pacotes e backup existem parcialmente. Validar APK/XAPK, ícones, instalação dividida, backup, compartilhamento e incompatibilidades/permissões. |
+| 12. Nuvem | Bloqueado externamente | Não há integração direta confirmada com Drive, MEGA, TeraBox, OneDrive ou Dropbox. São necessárias APIs/OAuth, armazenamento seguro de tokens, contas, upload/download e operações remotas testadas; seletor Android não é equivalente. |
+| 13. Compartilhamento | Pendente | O seletor de compartilhamento Android existe, mas não o módulo de descoberta, pareamento, envio/recepção em lote, progresso, cancelamento e confirmação entre aparelhos. |
+| 14. Acesso remoto | Pendente | Não há módulo completo de acesso autorizado a outro aparelho, QR, criptografia, sessões, permissões e revogação. |
+| 15. Opções do gerenciador | Parcial | Revisar e validar etiquetas, histórico, permissões por arquivo, USB OTG, conflitos, recuperação de operações, menus e integração local/remoto/nuvem. |
+| 16. Sistemas internos | Parcial | Existem catálogo de formatos, índices e componentes locais. Completar e validar Pandora Engine central, assinaturas reais, extensões, miniaturas compartilhadas, índice persistente, metadados, autenticação, comunicação, permissões remotas, modularização, recuperação e erros centralizados. |
+| Referências 9–13: editor | Parcial | A tela nativa foi iniciada. Conferir distribuição, barra inferior universal, confirmação por ferramenta, cores `#090909/#1A1916/#24221D/#E8E0D0/#B7AD9A/#C6A45E` e todas as interações. |
+| Referências 14–16: camadas | Parcial | Painel e composição existem. Validar miniaturas à direita, ícone de visibilidade, rolagem independente, seleção dourada, propriedades por toque longo, menus, toque para ocultar barras e zoom independente. |
+
+## Ordem de execução
+
+1. Corrigir falhas funcionais confirmadas e eliminar simulações de sucesso.
+2. Consolidar SIT, tema Vibe e padronização visual sem apagar temas existentes.
+3. Completar conversor, compactados, editores, leitores e players com testes direcionados.
+4. Implementar módulos de rede somente com autenticação oficial, segurança e testes reais;
+   registrar bloqueios de credenciais/API sem fingir integração.
+5. Executar toda a validação em APIs 29/35, aparelho físico/Moto E7, amostras reais,
+   desempenho e upgrade. Somente depois disso preparar o APK signed final.
+
+Nenhum item desta matriz autoriza alterar versão, assinatura, segredos ou publicar release.

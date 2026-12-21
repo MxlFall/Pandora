@@ -58,7 +58,7 @@ function favoriteHTML(){const parents=new Map();return favorites.length?'<div cl
 
 
 const defaultPrefs={view:'grade',size:'medium',sort:'Nome',ascending:true,hidden:false};
-const pandoraThemes=[{"id":"light","label":"Claro","colors":["#f3ede3","#fff9f0","#382e25","#8c7254"]},{"id":"dark","label":"Preto e dourado","colors":["#090a0c","#191b1e","#f5f3ed","#eac16d"]},{"id":"graphite","label":"Grafite","colors":["#17191d","#252930","#edf0f5","#aebcd2"]},{"id":"ocean","label":"Oceano","colors":["#10242f","#193746","#e2f2fa","#82c9e9"]},{"id":"forest","label":"Floresta","colors":["#1a2821","#283d31","#e4f2e7","#a4d4ad"]}];
+const pandoraThemes=[{"id":"light","label":"Claro","colors":["#f3ede3","#fff9f0","#382e25","#8c7254"]},{"id":"dark","label":"Preto e dourado","colors":["#090a0c","#191b1e","#f5f3ed","#eac16d"]},{"id":"graphite","label":"Grafite","colors":["#17191d","#252930","#edf0f5","#aebcd2"]},{"id":"ocean","label":"Oceano","colors":["#10242f","#193746","#e2f2fa","#82c9e9"]},{"id":"forest","label":"Floresta","colors":["#1a2821","#283d31","#e4f2e7","#a4d4ad"]},{"id":"vibe","label":"Vibe preto e dourado","colors":["#121212","#24221D","#E8E0D0","#C6A45E"]}];
 let pandoraTheme='dark';
 const systemThemeQuery=typeof matchMedia==='function'?matchMedia('(prefers-color-scheme: dark)'):null;
 try{const saved=localStorage.getItem('pandora.theme.v1');if(saved==='system'||pandoraThemes.some(t=>t.id===saved))pandoraTheme=saved}catch(_){}

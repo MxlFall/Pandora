@@ -14,3 +14,4 @@
 - Espaçamento base de 4/8 dp, cantos de 10–12 dp, áreas de toque de pelo menos 48 dp e rótulos acessíveis são usados nos novos controles. O zoom é visual e não altera a especificação da edição.
 - `MediaZoomView` e `CheckerBackground` são reutilizados na composição de camadas; o fundo quadriculado é opcional e o painel informa quando a composição foi validada contra a prévia incorporada.
 - A migração completa dos demais módulos para componentes visuais compartilhados permanece como trabalho separado; não se declara conclusão integral do sistema visual pelo editor isolado.
+- O tema opcional `vibe` usa a paleta do PDF (`#121212`, `#24221D`, `#494233`, `#C6A45E`, `#E8E0D0`) no WebView e nas Activities nativas. Os temas anteriores continuam disponíveis. O backlog completo está em [PENDENCIAS_PDF.md](PENDENCIAS_PDF.md).

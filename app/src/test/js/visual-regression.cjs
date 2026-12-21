@@ -20,6 +20,20 @@ assert.equal(uiVisibility('Editor de imagens'),false);
 assert.equal(uiVisibility('Galeria'),false);
 console.log('Pandora deferred UI visibility checks OK');
 
+const themes=new Function(extract('const pandoraThemes=','let pandoraTheme=')+';return pandoraThemes')();
+const vibeTheme=themes.find(theme=>theme.id==='vibe');
+assert.deepEqual(vibeTheme.colors,['#121212','#24221D','#E8E0D0','#C6A45E']);
+assert.ok(themes.some(theme=>theme.id==='dark'));
+const css=fs.readFileSync(path.join(__dirname,'../../main/assets/pandora/style.css'),'utf8');
+assert.match(css,/:root\[data-theme="vibe"\]/);
+for(const color of vibeTheme.colors)assert.ok(css.toLowerCase().includes(color.toLowerCase()),color);
+const palettes=fs.readFileSync(path.join(__dirname,'../../main/java/com/mxlfall/pandora/PandoraPalettes.kt'),'utf8');
+assert.match(palettes,/"vibe" to palette\("121212","24221D","1A1916","E8E0D0","B7AD9A","494233","C6A45E"/);
+const viewerTheme=fs.readFileSync(path.join(__dirname,'../../main/res/values/pandora_viewer_theme.xml'),'utf8');
+assert.match(viewerTheme,/PandoraViewerVibeTheme/);
+assert.match(viewerTheme,/android:windowBackground">#121212/);
+console.log('Pandora Vibe theme consistency checks OK');
+
 assert.match(source,/modal\('Renomear em lote',/);
 
 const adapter=fs.readFileSync(path.join(__dirname,'../../main/assets/pandora/android-adapter.js'),'utf8');

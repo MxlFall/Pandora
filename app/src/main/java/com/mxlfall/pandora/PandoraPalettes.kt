@@ -11,7 +11,8 @@ internal object PandoraPalettes {
         "dark" to palette("090a0c","191b1e","26282c","f5f3ed","bdbab3","37393c","eac16d","ffdc92",R.style.PandoraViewerTheme),
         "graphite" to palette("17191d","252930","30353d","edf0f5","aeb8c6","58616f","aebcd2","ffffff",R.style.PandoraViewerGraphiteTheme),
         "ocean" to palette("10242f","193746","234554","e2f2fa","b0cbd8","52798d","82c9e9","e8f8ff",R.style.PandoraViewerOceanTheme),
-        "forest" to palette("1a2821","283d31","344c3d","e4f2e7","bacfbe","5a7866","a4d4ad","f0fff1",R.style.PandoraViewerForestTheme)
+        "forest" to palette("1a2821","283d31","344c3d","e4f2e7","bacfbe","5a7866","a4d4ad","f0fff1",R.style.PandoraViewerForestTheme),
+        "vibe" to palette("121212","24221D","1A1916","E8E0D0","B7AD9A","494233","C6A45E","E8E0D0",R.style.PandoraViewerVibeTheme)
     )
     val keys get()=palettes.keys
     fun systemKey(context:Context)=if((context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES)"dark" else "light"

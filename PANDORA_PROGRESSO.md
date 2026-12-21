@@ -876,3 +876,13 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
   - `node --check` em todos os scripts, `visual-regression.cjs` e `git diff --check`
     também passaram localmente. A PR #4 continua em rascunho; nenhum APK intermediário
     ou merge na `main` foi feito.
+- Backlog dos PDFs e tema Vibe (21/12/2026):
+  - Criado `docs/PENDENCIAS_PDF.md` para consolidar todas as pendências dos PDFs e das
+    referências de interface. A release signed fica bloqueada até a conclusão e
+    validação desses itens; não será gerado APK intermediário.
+  - Adicionado o tema opcional `vibe` com a paleta `#121212`, `#24221D`, `#494233`,
+    `#C6A45E` e `#E8E0D0`, compartilhada entre WebView e Activities nativas. Os temas
+    anteriores foram preservados.
+  - `node --check`, `visual-regression.cjs` e `git diff --check` passaram localmente,
+    incluindo a consistência das cores entre JS, CSS, paletas Kotlin e estilo nativo.
+  - Nenhum APK, versão, assinatura, secret ou merge na `main` foi alterado nesta etapa.
