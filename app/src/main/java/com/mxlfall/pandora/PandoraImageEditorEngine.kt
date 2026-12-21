@@ -28,6 +28,7 @@ internal data class PandoraEditPoint(val x:Float,val y:Float)
 internal data class PandoraEditStroke(val color:Int,val width:Float,val points:List<PandoraEditPoint>)
 internal data class PandoraEditText(val value:String,val color:Int=0xffffffff.toInt(),val size:Float=0.08f,val x:Float=0.5f,val y:Float=0.5f)
 internal data class PandoraEditSticker(val kind:String="circle",val color:Int=0xffc6a45e.toInt(),val x:Float=0.5f,val y:Float=0.5f,val scale:Float=0.2f)
+internal data class PandoraEditOverlay(val path:String,val x:Float=0.5f,val y:Float=0.5f,val scale:Float=0.25f,val opacity:Int=100)
 internal data class PandoraEditCrop(val left:Float,val top:Float,val right:Float,val bottom:Float)
 internal data class PandoraEditRect(val left:Int,val top:Int,val right:Int,val bottom:Int){
     val width get()=right-left
@@ -48,7 +49,8 @@ internal data class PandoraImageEditSpec(
     val keepAspectRatio:Boolean=true,
     val focus:Int=0,
     val text:PandoraEditText?=null,
-    val sticker:PandoraEditSticker?=null
+    val sticker:PandoraEditSticker?=null,
+    val overlay:PandoraEditOverlay?=null
 )
 
 internal object PandoraImageEditorEngine {
@@ -82,6 +84,10 @@ internal object PandoraImageEditorEngine {
         spec.sticker?.let{sticker->
             require(sticker.kind in stickerKinds){"Adesivo inválido."}
             require(sticker.x in 0f..1f&&sticker.y in 0f..1f&&sticker.scale.isFinite()&&sticker.scale in 0.02f..1f){"Propriedades do adesivo inválidas."}
+        }
+        spec.overlay?.let{overlay->
+            require(overlay.path.isNotBlank()&&overlay.path.length<=4096&&!overlay.path.contains('\u0000')){"Caminho da sobreposição inválido."}
+            require(overlay.x in 0f..1f&&overlay.y in 0f..1f&&overlay.scale.isFinite()&&overlay.scale in 0.02f..1f&&overlay.opacity in 0..100){"Propriedades da sobreposição inválidas."}
         }
     }
 
@@ -256,8 +262,20 @@ internal object PandoraImageEditorEngine {
         canvas.drawPath(path,Paint(Paint.ANTI_ALIAS_FLAG).apply{color=0x66ffffff;style=Paint.Style.STROKE;strokeWidth=max(1f,radius*0.06f)})
     }
 
-    fun render(source:Bitmap,spec:PandoraImageEditSpec,previewLimit:Int=0,maxPixels:Long=Long.MAX_VALUE):Bitmap{
+    private fun drawOverlay(canvas:Canvas,width:Int,height:Int,overlay:PandoraEditOverlay,bitmap:Bitmap){
+        require(!bitmap.isRecycled&&bitmap.width>0&&bitmap.height>0){"Sobreposição indisponível."}
+        val scale=min(width*overlay.scale/bitmap.width,height*overlay.scale/bitmap.height)
+        val overlayWidth=(bitmap.width*scale).roundToInt().coerceAtLeast(1)
+        val overlayHeight=(bitmap.height*scale).roundToInt().coerceAtLeast(1)
+        val left=(overlay.x*width-overlayWidth/2f).roundToInt()
+        val top=(overlay.y*height-overlayHeight/2f).roundToInt()
+        val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply{alpha=overlay.opacity*255/100}
+        canvas.drawBitmap(bitmap,null,RectF(left.toFloat(),top.toFloat(),(left+overlayWidth).toFloat(),(top+overlayHeight).toFloat()),paint)
+    }
+
+    fun render(source:Bitmap,spec:PandoraImageEditSpec,previewLimit:Int=0,maxPixels:Long=Long.MAX_VALUE,overlay:Bitmap?=null):Bitmap{
         require(!source.isRecycled&&maxPixels>0){"Imagem indisponível."}
+        if(spec.overlay!=null)require(overlay!=null&&!overlay.isRecycled){"Sobreposição indisponível."}
         val (outputWidth,outputHeight)=outputSize(source.width,source.height,spec,previewLimit)
         require(outputWidth.toLong()*outputHeight.toLong()<=maxPixels){"Imagem acima do limite de memória deste aparelho."}
         val output=Bitmap.createBitmap(outputWidth,outputHeight,Bitmap.Config.ARGB_8888)
@@ -279,6 +297,7 @@ internal object PandoraImageEditorEngine {
             val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply{colorFilter=composedColorFilter(spec)}
             canvas.drawBitmap(source,matrix,paint)
             drawFocus(canvas,outputWidth,outputHeight,spec.focus)
+            spec.overlay?.let{drawOverlay(canvas,outputWidth,outputHeight,it,overlay!!)}
             drawStrokes(canvas,outputWidth,outputHeight,spec.strokes)
             spec.text?.let{drawText(canvas,outputWidth,outputHeight,it)}
             spec.sticker?.let{drawSticker(canvas,outputWidth,outputHeight,it)}
@@ -294,6 +313,17 @@ internal object PandoraImageEditorEngine {
         decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
         val (width,height)=fitPixelBudget(info.size.width,info.size.height,maxPixels)
         if(width!=info.size.width||height!=info.size.height)decoder.setTargetSize(width,height)
+    }
+
+    private fun decodeOverlay(file:File,maxPixels:Long):Bitmap{
+        require(file.isFile&&file.canRead()&&!Files.isSymbolicLink(file.toPath())){"Sobreposição inacessível."}
+        val budget=minOf(4_000_000L,(maxPixels/4).coerceAtLeast(128_000L))
+        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)){decoder,info,_->
+            require(!info.isAnimated){"Imagens animadas não são aceitas como sobreposição."}
+            decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
+            val(width,height)=fitPixelBudget(info.size.width,info.size.height,budget)
+            if(width!=info.size.width||height!=info.size.height)decoder.setTargetSize(width,height)
+        }
     }
 
     private fun metadataTags():List<String> = listOf(
@@ -329,11 +359,13 @@ internal object PandoraImageEditorEngine {
         val length=source.length();val modified=source.lastModified()
         PandoraOperation.item(source.name,length)
         val decoded=decode(source,maxPixels)
+        var overlayBitmap:Bitmap?=null
         var output:Bitmap?=null
         var flattened:Bitmap?=null
         val temp=File(folder,".pandora-edit-"+UUID.randomUUID()+".part")
         try{
-            val rendered=render(decoded,spec,maxPixels=maxPixels)
+            overlayBitmap=spec.overlay?.let{decodeOverlay(File(it.path),maxPixels)}
+            val rendered=render(decoded,spec,maxPixels=maxPixels,overlay=overlayBitmap)
             output=rendered
             val final=if(ext=="jpg"&&rendered.hasAlpha()){
                 Bitmap.createBitmap(rendered.width,rendered.height,Bitmap.Config.ARGB_8888).also{flat->
@@ -362,6 +394,7 @@ internal object PandoraImageEditorEngine {
             temp.delete()
             flattened?.recycle()
             output?.recycle()
+            overlayBitmap?.recycle()
             decoded.recycle()
         }
     }

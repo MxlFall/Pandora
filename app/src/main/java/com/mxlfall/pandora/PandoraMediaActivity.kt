@@ -34,6 +34,7 @@ import com.caverock.androidsvg.SVG
 import pl.droidsonroids.gif.GifDrawable
 import org.json.JSONArray
 import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -1100,8 +1101,51 @@ class PandoraMediaActivity:ComponentActivity(){
         }
     }
 
+    private var imageEditorDialog:PandoraImageEditorDialog?=null
+    private var imageOverlayTarget:PandoraImageEditorDialog?=null
+    private val imageOverlayPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        val target=imageOverlayTarget;imageOverlayTarget=null
+        if(uri!=null)prepareImageOverlay(uri,target)
+    }
+    private fun pickImageOverlay(){
+        val target=imageEditorDialog?:return
+        imageOverlayTarget=target
+        try{imageOverlayPicker.launch(arrayOf("image/*"))}catch(_:Exception){
+            imageOverlayTarget=null;Toast.makeText(this,"Não foi possível abrir o seletor de arquivos.",Toast.LENGTH_SHORT).show()
+        }
+    }
+    private fun prepareImageOverlay(uri:android.net.Uri,target:PandoraImageEditorDialog?){
+        if(target==null)return
+        val token=generation
+        executor.execute{
+            var temporary:File?=null
+            try{
+                val file=File(cacheDir,"pandora-editor-overlay-"+UUID.randomUUID()+".img");temporary=file
+                val input=contentResolver.openInputStream(uri)?:error("Imagem de sobreposição inacessível.")
+                input.use{source->FileOutputStream(file).use{raw->
+                    val out=raw.buffered();val buffer=ByteArray(65536);var total=0L
+                    while(true){
+                        if(Thread.currentThread().isInterrupted)throw java.io.IOException("Leitura interrompida.")
+                        val count=source.read(buffer);if(count<0)break
+                        total+=count;require(total<=16L*1024*1024){"Imagem de sobreposição grande demais."}
+                        out.write(buffer,0,count)
+                    }
+                    require(total>0){"Imagem de sobreposição vazia."};out.flush();raw.fd.sync()
+                }}
+                runOnUiThread{
+                    if(dead||token!=generation||imageEditorDialog!==target||!target.isShowing()){file.delete();return@runOnUiThread}
+                    if(!target.setOverlay(file))file.delete()
+                }
+            }catch(e:Exception){
+                temporary?.delete()
+                runOnUiThread{if(!dead)Toast.makeText(this,"Não foi possível preparar a sobreposição: "+e.message,Toast.LENGTH_LONG).show()}
+            }
+        }
+    }
     private fun imageEditDialog(source:File,path:String,modified:Long,size:Long,original:Bitmap){
-        PandoraImageEditorDialog(this,source,path,modified,size,original,originalImageSize(source)){request,onSaved->saveImageEdit(request,onSaved)}.show()
+        val dialog=PandoraImageEditorDialog(this,source,path,modified,size,original,originalImageSize(source),overlayPicker={pickImageOverlay()}){request,onSaved->saveImageEdit(request,onSaved)}
+        dialog.onClosed={if(imageEditorDialog===dialog)imageEditorDialog=null;if(imageOverlayTarget===dialog)imageOverlayTarget=null}
+        imageEditorDialog=dialog;dialog.show()
     }
     private fun saveImageEdit(request:org.json.JSONObject,onSaved:(File?)->Unit){
         busy=true;updateNav();setStatus("Editando…")

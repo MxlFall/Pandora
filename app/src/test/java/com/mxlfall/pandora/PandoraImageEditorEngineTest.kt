@@ -70,6 +70,13 @@ class PandoraImageEditorEngineTest {
         assertThrows(IllegalArgumentException::class.java){PandoraImageEditorEngine.validate(PandoraImageEditSpec(sticker=PandoraEditSticker(scale=2f)))}
     }
 
+    @Test fun overlaySettingsAreBounded(){
+        PandoraImageEditorEngine.validate(PandoraImageEditSpec(overlay=PandoraEditOverlay("/cache/pandora-editor-overlay-test.img",scale=0.3f,opacity=80)))
+        assertThrows(IllegalArgumentException::class.java){PandoraImageEditorEngine.validate(PandoraImageEditSpec(overlay=PandoraEditOverlay("")))}
+        assertThrows(IllegalArgumentException::class.java){PandoraImageEditorEngine.validate(PandoraImageEditSpec(overlay=PandoraEditOverlay("/cache/overlay",opacity=101)))}
+        assertThrows(IllegalArgumentException::class.java){PandoraImageEditorEngine.validate(PandoraImageEditSpec(overlay=PandoraEditOverlay("/cache/overlay",scale=0f)))}
+    }
+
     @Test fun invalidComposedSettingsAreRejected(){
         assertThrows(IllegalArgumentException::class.java){PandoraImageEditorEngine.validate(PandoraImageEditSpec(rotation=45))}
         assertThrows(IllegalArgumentException::class.java){PandoraImageEditorEngine.validate(PandoraImageEditSpec(filter="unknown"))}

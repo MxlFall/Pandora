@@ -45,9 +45,10 @@ internal class PandoraImageEditorDialog(
     private val size:Long,
     private val original:android.graphics.Bitmap,
     private val sourceSize:android.util.Size?=null,
+    private val overlayPicker:(()->Unit)?=null,
     private val save:(JSONObject,(File?)->Unit)->Unit
 ){
-    private enum class EditorTool{TRANSFORM,CROP,FILTER,DRAW,RESIZE,FOCUS,TEXT,STICKER,NONE}
+    private enum class EditorTool{TRANSFORM,CROP,FILTER,DRAW,RESIZE,FOCUS,TEXT,STICKER,OVERLAY,NONE}
     private val palette=PandoraPalettes.get(context)
     private val editor=PandoraImageEditorView(context)
     private var dialog:Dialog?=null
@@ -75,6 +76,9 @@ internal class PandoraImageEditorDialog(
     private var toolHistoryIndexSnapshot=-1
     private var restoringHistory=false
     private var closeAfterSave=false
+    var onClosed:(()->Unit)?=null
+    private val overlayFiles=mutableSetOf<File>()
+    private var overlayStatus:TextView?=null
 
     private fun dp(value:Int)=(value*context.resources.displayMetrics.density+.5f).toInt()
     private fun rounded(color:Int,radius:Int=10,stroke:Int?=null)=GradientDrawable().apply{
@@ -192,9 +196,9 @@ internal class PandoraImageEditorDialog(
             EditorTool.TRANSFORM to "Modificar",EditorTool.CROP to "Recorte",
             EditorTool.FILTER to "Filtro",EditorTool.DRAW to "Pincel",
             EditorTool.RESIZE to "Ajustar",EditorTool.FOCUS to "Foco",
-            EditorTool.TEXT to "Texto",EditorTool.STICKER to "Adesivo"
+            EditorTool.TEXT to "Texto",EditorTool.STICKER to "Adesivo",EditorTool.OVERLAY to "Sobreposição"
         )
-        val toolIcons=listOf(R.drawable.mv_rotate,R.drawable.mv_fullscreen,R.drawable.mv_image,R.drawable.mv_edit,R.drawable.mv_fullscreen,R.drawable.mv_image,R.drawable.mv_edit,R.drawable.mv_image)
+        val toolIcons=listOf(R.drawable.mv_rotate,R.drawable.mv_fullscreen,R.drawable.mv_image,R.drawable.mv_edit,R.drawable.mv_fullscreen,R.drawable.mv_image,R.drawable.mv_edit,R.drawable.mv_image,R.drawable.mv_image)
         val toolRow=LinearLayout(context).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(4),dp(2),dp(4),dp(2))}
         tools.forEachIndexed{index,tool->
             val(value,name)=tool
@@ -219,7 +223,10 @@ internal class PandoraImageEditorDialog(
         root.addView(actions,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(58)))
         dialog=Dialog(context,palette.style).apply{
             requestWindowFeature(Window.FEATURE_NO_TITLE);setContentView(root)
-            setOnDismissListener{editor.release();original.recycle();dialog=null}
+            setOnDismissListener{
+                overlayFiles.forEach{it.delete()};overlayFiles.clear()
+                editor.release();original.recycle();dialog=null;onClosed?.invoke()
+            }
             setOnKeyListener{_,keyCode,event->if(keyCode==KeyEvent.KEYCODE_BACK&&event.action==KeyEvent.ACTION_UP){requestClose();true}else false}
         }
         dialog?.show()
@@ -270,6 +277,7 @@ internal class PandoraImageEditorDialog(
             EditorTool.FOCUS->showFocusOptions()
             EditorTool.TEXT->showTextOptions()
             EditorTool.STICKER->showStickerOptions()
+            EditorTool.OVERLAY->showOverlayOptions()
             EditorTool.NONE->Unit
         }
         if(value!=EditorTool.NONE){
@@ -285,7 +293,7 @@ internal class PandoraImageEditorDialog(
             history=toolHistorySnapshot.toMutableList();historyIndex=toolHistoryIndexSnapshot
             restoringHistory=true;editor.spec=toolStartSpec;restoringHistory=false
         }
-        tool=EditorTool.NONE;editor.changeTool(PandoraImageEditorView.Tool.NONE);options.removeAllViews();updateToolButtons();updateHistoryButtons()
+        tool=EditorTool.NONE;overlayStatus=null;editor.changeTool(PandoraImageEditorView.Tool.NONE);options.removeAllViews();updateToolButtons();updateHistoryButtons()
     }
 
     private fun updateToolButtons(){toolButtons.forEach{(value,button)->styleButton(button,selected=value==tool)}}
@@ -465,6 +473,41 @@ internal class PandoraImageEditorDialog(
         options.addView(mutedText("Formas vetoriais são renderizadas na prévia e na cópia, sem depender de imagem externa.",12f))
     }
 
+    fun setOverlay(file:File):Boolean{
+        if(!file.isFile)return false
+        if(file.absolutePath !in overlayFiles&&overlayFiles.size>=4){
+            val reusable=overlayFiles.firstOrNull{candidate->history.none{it.overlay?.path==candidate.absolutePath}&&editor.spec.overlay?.path!=candidate.absolutePath}
+            if(reusable==null)return false
+            reusable.delete();overlayFiles.remove(reusable)
+        }
+        val current=editor.spec.overlay
+        overlayFiles.add(file)
+        editor.spec=editor.spec.copy(overlay=PandoraEditOverlay(file.absolutePath,current?.x?:0.5f,current?.y?:0.5f,current?.scale?:0.25f,current?.opacity?:100))
+        overlayStatus?.text=file.name;changed();return true
+    }
+    fun isShowing()=dialog?.isShowing==true
+    private fun showOverlayOptions(){
+        options.addView(section("Sobreposição"))
+        val current=editor.spec.overlay
+        overlayStatus=mutedText(current?.let{File(it.path).name}?:"Nenhuma imagem selecionada",12f)
+        overlayStatus?.let{options.addView(it)}
+        options.addView(button(if(current==null)"Escolher imagem"else"Escolher outra imagem"){
+            overlayPicker?.invoke()?:Toast.makeText(context,"Seletor de arquivos indisponível.",Toast.LENGTH_SHORT).show()
+        })
+        fun update(block:(PandoraEditOverlay)->PandoraEditOverlay){
+            val value=editor.spec.overlay?:return
+            editor.spec=editor.spec.copy(overlay=block(value));changed()
+        }
+        val panel=card()
+        slider(panel,"Horizontal",0,100,((current?.x?:0.5f)*100).roundToInt()){value->update{overlay->overlay.copy(x=value/100f)}}
+        slider(panel,"Vertical",0,100,((current?.y?:0.5f)*100).roundToInt()){value->update{overlay->overlay.copy(y=value/100f)}}
+        slider(panel,"Tamanho",2,100,((current?.scale?:0.25f)*100).roundToInt().coerceIn(2,100)){value->update{overlay->overlay.copy(scale=value/100f)}}
+        slider(panel,"Opacidade",0,100,current?.opacity?:100){value->update{overlay->overlay.copy(opacity=value)}}
+        options.addView(panel)
+        addButtonRow(button("Remover sobreposição"){editor.spec=editor.spec.copy(overlay=null);overlayStatus?.text="Nenhuma imagem selecionada";changed()})
+        options.addView(mutedText("A imagem escolhida é copiada privadamente e limitada em memória; o original permanece intacto.",12f))
+    }
+
     private fun baseSize():Pair<Int,Int>{
         val spec=editor.spec.copy(resizeWidth=null,resizeHeight=null)
         val width=sourceSize?.width?:original.width
@@ -535,6 +578,8 @@ internal class PandoraImageEditorDialog(
             .put("size",text.size).put("x",text.x).put("y",text.y))}
         spec.sticker?.let{sticker->request.put("sticker",JSONObject().put("kind",sticker.kind).put("color",sticker.color)
             .put("x",sticker.x).put("y",sticker.y).put("scale",sticker.scale))}
+        spec.overlay?.let{overlay->request.put("overlay",JSONObject().put("path",overlay.path).put("x",overlay.x)
+            .put("y",overlay.y).put("scale",overlay.scale).put("opacity",overlay.opacity))}
         val format=formatSpinner?.selectedItemPosition?:0
         request.put("ext",if(format==1)"jpg"else "png").put("quality",(qualityBar?.progress?:94)+1)
         return request

@@ -2,14 +2,17 @@ package com.mxlfall.pandora
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.ImageDecoder
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -19,7 +22,13 @@ internal class PandoraImageEditorView(context:Context):View(context){
     private var currentSpec=PandoraImageEditSpec()
     var spec:PandoraImageEditSpec
         get()=currentSpec
-        set(value){currentSpec=value;render()}
+        set(value){
+            val path=value.overlay?.path
+            if(path!=overlayPath){
+                overlayPath=path;overlayBitmap?.recycle();overlayBitmap=null;overlayBitmap=loadOverlay(path)
+            }
+            currentSpec=value;render()
+        }
     var original:Bitmap?=null
         set(value){field=value;render()}
     var showingOriginal=false
@@ -31,6 +40,8 @@ internal class PandoraImageEditorView(context:Context):View(context){
     var drawWidth=.01f
     var onSpecChanged:(()->Unit)?=null
     private var rendered:Bitmap?=null
+    private var overlayPath:String?=null
+    private var overlayBitmap:Bitmap?=null
     private val imageRect=RectF()
     private var currentStroke:PandoraEditStroke?=null
     private var drawingPoints=mutableListOf<PandoraEditPoint>()
@@ -119,14 +130,31 @@ internal class PandoraImageEditorView(context:Context):View(context){
         spec=currentSpec.copy(crop=PandoraEditCrop((1f-width)/2f,(1f-height)/2f,(1f+width)/2f,(1f+height)/2f))
         onSpecChanged?.invoke()
     }
-    fun release(){rendered?.recycle();rendered=null;currentStroke=null;drawingPoints.clear()}
+    private fun loadOverlay(path:String?):Bitmap?{
+        if(path==null)return null
+        return try{
+            val file=File(path)
+            val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+            BitmapFactory.decodeFile(file.absolutePath,bounds)
+            require(bounds.outWidth>0&&bounds.outHeight>0){"Sobreposição inválida."}
+            val(width,height)=PandoraImageEditorEngine.fitPixelBudget(bounds.outWidth,bounds.outHeight,640_000L)
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)){decoder,info,_->
+                require(!info.isAnimated){"Imagens animadas não são aceitas."}
+                decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
+                if(width!=info.size.width||height!=info.size.height)decoder.setTargetSize(width,height)
+            }
+        }catch(_:Exception){null}catch(_:OutOfMemoryError){null}
+    }
+
+    fun release(){rendered?.recycle();rendered=null;overlayPath=null;overlayBitmap?.recycle();overlayBitmap=null;currentStroke=null;drawingPoints.clear()}
 
     private fun render(){
         val source=original
         if(source==null||source.isRecycled){rendered?.recycle();rendered=null;invalidate();return}
         if(showingOriginal){rendered?.recycle();rendered=null;invalidate();return}
         val renderSpec=if(tool==Tool.CROP)currentSpec.copy(crop=null,strokes=emptyList())else currentSpec
-        val next=try{PandoraImageEditorEngine.render(source,renderSpec,900)}catch(_:Exception){null}catch(_:OutOfMemoryError){null}?:return
+        val next=try{PandoraImageEditorEngine.render(source,renderSpec,900,overlay=overlayBitmap)}catch(_:Exception){null}catch(_:OutOfMemoryError){null}
+        if(next==null){rendered?.recycle();rendered=null;invalidate();return}
         rendered?.recycle()
         rendered=next
         invalidate()
