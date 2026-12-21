@@ -85,6 +85,10 @@ internal object PandoraConversionDocuments {
     private fun writePdf(document:PdfDocument,file:File){
         FileOutputStream(file).use{out->document.writeTo(out);out.fd.sync()}
     }
+    private fun createPdf(block:(PdfDocument)->Unit){
+        val document=PdfDocument()
+        try{block(document)}finally{document.close()}
+    }
     private fun validatePdf(file:File,pages:Int){
         require(file.length()>0){"PDF de saída vazio."}
         val fd=ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY)
@@ -107,7 +111,7 @@ internal object PandoraConversionDocuments {
         val target=target(folder,inputs,".pdf")
         val temp=temporary(folder,".pdf")
         try{
-            PdfDocument().use{document->
+            createPdf{document->
                 inputs.forEachIndexed{index,source->
                     PandoraOperation.check();PandoraOperation.item(source.name,source.length())
                     val bitmap=decodeImage(source,maxPixels)
@@ -222,7 +226,7 @@ internal object PandoraConversionDocuments {
         val target=target(folder,listOf(input),".pdf")
         val temp=temporary(folder,".pdf")
         try{
-            PdfDocument().use{document->
+            createPdf{document->
                 pages.forEachIndexed{index,path->
                     PandoraOperation.check();PandoraOperation.current.get()?.phase="Página "+(index+1)+" / "+pages.size
                     val pageFile=File.createTempFile(".pandora-comic-",".page",folder)
