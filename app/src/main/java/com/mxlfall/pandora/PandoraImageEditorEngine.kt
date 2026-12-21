@@ -10,15 +10,23 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.ImageDecoder
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import android.graphics.Typeface
 import java.io.File
 import java.nio.file.Files
 import java.util.UUID
+import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 internal data class PandoraEditPoint(val x:Float,val y:Float)
 internal data class PandoraEditStroke(val color:Int,val width:Float,val points:List<PandoraEditPoint>)
+internal data class PandoraEditText(val value:String,val color:Int=0xffffffff.toInt(),val size:Float=0.08f,val x:Float=0.5f,val y:Float=0.5f)
+internal data class PandoraEditSticker(val kind:String="circle",val color:Int=0xffc6a45e.toInt(),val x:Float=0.5f,val y:Float=0.5f,val scale:Float=0.2f)
 internal data class PandoraEditCrop(val left:Float,val top:Float,val right:Float,val bottom:Float)
 internal data class PandoraEditRect(val left:Int,val top:Int,val right:Int,val bottom:Int){
     val width get()=right-left
@@ -36,12 +44,16 @@ internal data class PandoraImageEditSpec(
     val strokes:List<PandoraEditStroke> = emptyList(),
     val resizeWidth:Int?=null,
     val resizeHeight:Int?=null,
-    val keepAspectRatio:Boolean=true
+    val keepAspectRatio:Boolean=true,
+    val focus:Int=0,
+    val text:PandoraEditText?=null,
+    val sticker:PandoraEditSticker?=null
 )
 
 internal object PandoraImageEditorEngine {
     val filters=setOf("none","gray","sepia","cold","warm","soft","contrast")
     private val rotations=setOf(0,90,180,270)
+    private val stickerKinds=setOf("circle","star","heart")
 
     fun validate(spec:PandoraImageEditSpec){
         require(spec.rotation in rotations){"Rotação inválida."}
@@ -60,6 +72,16 @@ internal object PandoraImageEditorEngine {
         }
         spec.resizeWidth?.let{require(it in 1..4096){"Largura inválida."}}
         spec.resizeHeight?.let{require(it in 1..4096){"Altura inválida."}}
+        require(spec.focus in 0..100){"Intensidade de foco inválida."}
+        spec.text?.let{text->
+            require(text.value.isNotBlank()&&text.value.length<=280&&!text.value.contains('\u0000')&&!text.value.contains('\n')&&!text.value.contains('\r')){"Texto inválido."}
+            require(text.size.isFinite()&&text.size in 0.01f..0.5f){"Tamanho do texto inválido."}
+            require(text.x in 0f..1f&&text.y in 0f..1f){"Posição do texto inválida."}
+        }
+        spec.sticker?.let{sticker->
+            require(sticker.kind in stickerKinds){"Adesivo inválido."}
+            require(sticker.x in 0f..1f&&sticker.y in 0f..1f&&sticker.scale.isFinite()&&sticker.scale in 0.02f..1f){"Propriedades do adesivo inválidas."}
+        }
     }
 
     fun transformedSize(width:Int,height:Int,rotation:Int):Pair<Int,Int>{
@@ -184,6 +206,55 @@ internal object PandoraImageEditorEngine {
         }
     }
 
+    private fun drawFocus(canvas:Canvas,width:Int,height:Int,intensity:Int){
+        if(intensity<=0)return
+        val alpha=(intensity*1.8f).roundToInt().coerceIn(0,180)
+        val shader=RadialGradient(width/2f,height/2f,max(width,height)*0.75f,
+            intArrayOf(Color.TRANSPARENT,Color.argb(alpha,0,0,0)),floatArrayOf(0.35f,1f),Shader.TileMode.CLAMP)
+        canvas.drawRect(0f,0f,width.toFloat(),height.toFloat(),Paint().apply{this.shader=shader})
+    }
+    private fun drawText(canvas:Canvas,width:Int,height:Int,text:PandoraEditText){
+        var size=min(width,height)*text.size
+        val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{
+            color=text.color;textAlign=Paint.Align.CENTER;typeface=Typeface.DEFAULT_BOLD
+            setShadowLayer(2f,1f,1f,0x80000000.toInt())
+        }
+        paint.textSize=size
+        val measured=paint.measureText(text.value)
+        val available=width*0.9f
+        if(measured>available&&measured>0f){size*=available/measured;paint.textSize=size}
+        canvas.drawText(text.value,text.x*width,text.y*height,paint)
+    }
+    private fun stickerPath(sticker:PandoraEditSticker,width:Int,height:Int):Path{
+        val x=sticker.x*width;val y=sticker.y*height;val radius=min(width,height)*sticker.scale/2f
+        val path=Path()
+        when(sticker.kind){
+            "star"->{
+                for(index in 0 until 10){
+                    val angle=-Math.PI/2+index*Math.PI/5
+                    val distance=if(index%2==0)radius else radius*0.45f
+                    val px=(x+cos(angle)*distance).toFloat();val py=(y+sin(angle)*distance).toFloat()
+                    if(index==0)path.moveTo(px,py)else path.lineTo(px,py)
+                }
+                path.close()
+            }
+            "heart"->{
+                path.moveTo(x,y+radius*0.85f)
+                path.cubicTo(x-radius*1.2f,y+radius*0.1f,x-radius*0.9f,y-radius*0.9f,x,y-radius*0.25f)
+                path.cubicTo(x+radius*0.9f,y-radius*0.9f,x+radius*1.2f,y+radius*0.1f,x,y+radius*0.85f)
+                path.close()
+            }
+            else->path.addCircle(x,y,radius,Path.Direction.CW)
+        }
+        return path
+    }
+    private fun drawSticker(canvas:Canvas,width:Int,height:Int,sticker:PandoraEditSticker){
+        val path=stickerPath(sticker,width,height)
+        canvas.drawPath(path,Paint(Paint.ANTI_ALIAS_FLAG).apply{color=sticker.color;style=Paint.Style.FILL})
+        val radius=min(width,height)*sticker.scale/2f
+        canvas.drawPath(path,Paint(Paint.ANTI_ALIAS_FLAG).apply{color=0x66ffffff;style=Paint.Style.STROKE;strokeWidth=max(1f,radius*0.06f)})
+    }
+
     fun render(source:Bitmap,spec:PandoraImageEditSpec,previewLimit:Int=0,maxPixels:Long=Long.MAX_VALUE):Bitmap{
         require(!source.isRecycled&&maxPixels>0){"Imagem indisponível."}
         val (outputWidth,outputHeight)=outputSize(source.width,source.height,spec,previewLimit)
@@ -206,7 +277,10 @@ internal object PandoraImageEditorEngine {
             matrix.postScale(outputWidth.toFloat()/crop.width,outputHeight.toFloat()/crop.height)
             val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply{colorFilter=composedColorFilter(spec)}
             canvas.drawBitmap(source,matrix,paint)
+            drawFocus(canvas,outputWidth,outputHeight,spec.focus)
             drawStrokes(canvas,outputWidth,outputHeight,spec.strokes)
+            spec.text?.let{drawText(canvas,outputWidth,outputHeight,it)}
+            spec.sticker?.let{drawSticker(canvas,outputWidth,outputHeight,it)}
             return output
         }catch(error:Throwable){
             output.recycle()

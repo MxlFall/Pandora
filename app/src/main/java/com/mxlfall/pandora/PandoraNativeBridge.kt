@@ -1262,6 +1262,15 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 PandoraEditStroke(stroke.optInt("color",0xff000000.toInt()),stroke.getDouble("width").toFloat(),points)
             }
         }
+        val focus=request.optInt("focus",0)
+        val text=request.optJSONObject("text")?.let{value->PandoraEditText(
+            value=value.optString("value",""),color=value.optInt("color",0xffffffff.toInt()),
+            size=value.optDouble("size",0.08).toFloat(),x=value.optDouble("x",0.5).toFloat(),y=value.optDouble("y",0.5).toFloat()
+        )}
+        val sticker=request.optJSONObject("sticker")?.let{value->PandoraEditSticker(
+            kind=value.optString("kind","circle"),color=value.optInt("color",0xffc6a45e.toInt()),
+            x=value.optDouble("x",0.5).toFloat(),y=value.optDouble("y",0.5).toFloat(),scale=value.optDouble("scale",0.2).toFloat()
+        )}
         val spec=PandoraImageEditSpec(
             rotation=request.optInt("rotation",0),
             flipHorizontal=request.optBoolean("flipHorizontal",false),
@@ -1274,7 +1283,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             strokes=strokes,
             resizeWidth=optionalInt("resizeWidth"),
             resizeHeight=optionalInt("resizeHeight"),
-            keepAspectRatio=request.optBoolean("keepAspectRatio",true)
+            keepAspectRatio=request.optBoolean("keepAspectRatio",true),
+            focus=focus,text=text,sticker=sticker
         )
         PandoraImageEditorEngine.validate(spec)
         return spec

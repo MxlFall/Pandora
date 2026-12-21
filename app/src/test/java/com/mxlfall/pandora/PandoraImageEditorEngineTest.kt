@@ -59,6 +59,17 @@ class PandoraImageEditorEngineTest {
         assertTrue(extreme.first>=1&&extreme.second>=1)
     }
 
+    @Test fun focusTextAndStickerSettingsAreBounded(){
+        PandoraImageEditorEngine.validate(PandoraImageEditSpec(focus=65,
+            text=PandoraEditText("Pandora",size=0.08f,x=0.25f,y=0.75f),
+            sticker=PandoraEditSticker("star",scale=0.2f)))
+        assertThrows(IllegalArgumentException::class.java){PandoraImageEditorEngine.validate(PandoraImageEditSpec(focus=101))}
+        assertThrows(IllegalArgumentException::class.java){PandoraImageEditorEngine.validate(PandoraImageEditSpec(text=PandoraEditText(" ")))}
+        assertThrows(IllegalArgumentException::class.java){PandoraImageEditorEngine.validate(PandoraImageEditSpec(text=PandoraEditText("texto",size=0f)))}
+        assertThrows(IllegalArgumentException::class.java){PandoraImageEditorEngine.validate(PandoraImageEditSpec(sticker=PandoraEditSticker("unknown")))}
+        assertThrows(IllegalArgumentException::class.java){PandoraImageEditorEngine.validate(PandoraImageEditSpec(sticker=PandoraEditSticker(scale=2f)))}
+    }
+
     @Test fun invalidComposedSettingsAreRejected(){
         assertThrows(IllegalArgumentException::class.java){PandoraImageEditorEngine.validate(PandoraImageEditSpec(rotation=45))}
         assertThrows(IllegalArgumentException::class.java){PandoraImageEditorEngine.validate(PandoraImageEditSpec(filter="unknown"))}

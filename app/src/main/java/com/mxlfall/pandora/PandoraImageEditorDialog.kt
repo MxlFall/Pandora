@@ -47,7 +47,7 @@ internal class PandoraImageEditorDialog(
     private val sourceSize:android.util.Size?=null,
     private val save:(JSONObject,(File?)->Unit)->Unit
 ){
-    private enum class EditorTool{TRANSFORM,CROP,FILTER,DRAW,RESIZE,NONE}
+    private enum class EditorTool{TRANSFORM,CROP,FILTER,DRAW,RESIZE,FOCUS,TEXT,STICKER,NONE}
     private val palette=PandoraPalettes.get(context)
     private val editor=PandoraImageEditorView(context)
     private var dialog:Dialog?=null
@@ -188,15 +188,21 @@ internal class PandoraImageEditorDialog(
         val stage=android.widget.FrameLayout(context).apply{background=rounded(palette.surface,12)}
         stage.addView(editor,android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(stage,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1.2f))
-        val toolNames=listOf("Transformar","Recorte","Filtros","Desenho","Redimensionar")
-        val toolIcons=listOf(R.drawable.mv_rotate,R.drawable.mv_fullscreen,R.drawable.mv_image,R.drawable.mv_edit,R.drawable.mv_fullscreen)
+        val tools=listOf(
+            EditorTool.TRANSFORM to "Modificar",EditorTool.CROP to "Recorte",
+            EditorTool.FILTER to "Filtro",EditorTool.DRAW to "Pincel",
+            EditorTool.RESIZE to "Ajustar",EditorTool.FOCUS to "Foco",
+            EditorTool.TEXT to "Texto",EditorTool.STICKER to "Adesivo"
+        )
+        val toolIcons=listOf(R.drawable.mv_rotate,R.drawable.mv_fullscreen,R.drawable.mv_image,R.drawable.mv_edit,R.drawable.mv_fullscreen,R.drawable.mv_image,R.drawable.mv_edit,R.drawable.mv_image)
         val toolRow=LinearLayout(context).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(4),dp(2),dp(4),dp(2))}
-        toolNames.forEachIndexed{index,name->
-            val item=button(name){selectTool(EditorTool.values()[index])}
+        tools.forEachIndexed{index,tool->
+            val(value,name)=tool
+            val item=button(name){selectTool(value)}
             val icon=context.getDrawable(toolIcons[index])?.mutate();icon?.setTint(palette.bright);icon?.setBounds(0,0,dp(18),dp(18))
             item.setCompoundDrawablesRelative(icon,null,null,null);item.compoundDrawablePadding=dp(3);item.minWidth=dp(76)
             toolRow.addView(item,LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,dp(54)).apply{setMargins(dp(2),0,dp(2),0)})
-            toolButtons.add(EditorTool.values()[index] to item)
+            toolButtons.add(value to item)
         }
         val toolScroll=HorizontalScrollView(context).apply{isFillViewport=true;isHorizontalScrollBarEnabled=false;addView(toolRow)}
         root.addView(toolScroll,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(62)))
@@ -261,6 +267,9 @@ internal class PandoraImageEditorDialog(
             EditorTool.FILTER->showFilterOptions()
             EditorTool.DRAW->showDrawOptions()
             EditorTool.RESIZE->showResizeOptions()
+            EditorTool.FOCUS->showFocusOptions()
+            EditorTool.TEXT->showTextOptions()
+            EditorTool.STICKER->showStickerOptions()
             EditorTool.NONE->Unit
         }
         if(value!=EditorTool.NONE){
@@ -384,6 +393,78 @@ internal class PandoraImageEditorDialog(
         })
     }
 
+    private fun colorPicker(title:String,current:Int,onPick:(Int)->Unit){
+        val colors=listOf(Color.BLACK,Color.WHITE,0xffff5555.toInt(),0xff55ff55.toInt(),0xff5555ff.toInt(),0xffffcc00.toInt(),0xffff00ff.toInt(),0xff00ffff.toInt(),0xffc6a45e.toInt())
+        val names=listOf("Preto","Branco","Vermelho","Verde","Azul","Amarelo","Magenta","Ciano","Dourado")
+        AlertDialog.Builder(context,palette.style).setTitle(title).setSingleChoiceItems(names.toTypedArray(),colors.indexOf(current).coerceAtLeast(0)){picker,which->
+            onPick(colors[which]);picker.dismiss()
+        }.show()
+    }
+    private fun showFocusOptions(){
+        options.addView(section("Foco"))
+        val panel=card()
+        slider(panel,"Intensidade",0,100,editor.spec.focus){editor.spec=editor.spec.copy(focus=it);changed()}
+        options.addView(panel)
+        options.addView(mutedText("A vinheta escurece as bordas e mantém o centro evidente na prévia e na cópia.",12f))
+    }
+    private fun showTextOptions(){
+        options.addView(section("Texto"))
+        var color=editor.spec.text?.color?:Color.WHITE
+        var size=editor.spec.text?.size?:0.08f
+        var x=editor.spec.text?.x?:0.5f
+        var y=editor.spec.text?.y?:0.5f
+        val input=EditText(context).apply{
+            inputType=InputType.TYPE_CLASS_TEXT;maxLines=1;hint="Texto da imagem"
+            setText(editor.spec.text?.value.orEmpty());setSelection(text.length)
+            setTextColor(palette.ink);setHintTextColor(palette.muted);minimumHeight=dp(48)
+            setPadding(dp(8),0,dp(8),0);background=rounded(palette.card,8,palette.line)
+        }
+        fun update(){
+            val value=input.text.toString()
+            editor.spec=editor.spec.copy(text=if(value.isBlank())null else PandoraEditText(value,color,size,x,y))
+            changed()
+        }
+        input.addTextChangedListener(object:TextWatcher{
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){}
+            override fun afterTextChanged(s:Editable?){update()}
+        })
+        options.addView(input)
+        options.addView(button("Cor do texto"){colorPicker("Cor do texto",color){color=it;update()}})
+        val appearance=card()
+        slider(appearance,"Tamanho",1,50,(size*100).roundToInt().coerceIn(1,50)){size=it/100f;update()}
+        options.addView(appearance)
+        val position=card()
+        slider(position,"Horizontal",0,100,(x*100).roundToInt()){x=it/100f;update()}
+        slider(position,"Vertical",0,100,(y*100).roundToInt()){y=it/100f;update()}
+        options.addView(position)
+        addButtonRow(button("Limpar texto"){input.text.clear()})
+        options.addView(mutedText("O texto aparece na prévia e é desenhado na cópia exportada.",12f))
+    }
+    private fun showStickerOptions(){
+        val initial=editor.spec.sticker?:PandoraEditSticker().also{editor.spec=editor.spec.copy(sticker=it);changed()}
+        var kind=initial.kind
+        var color=initial.color
+        var x=initial.x
+        var y=initial.y
+        var scale=initial.scale
+        fun update(){editor.spec=editor.spec.copy(sticker=PandoraEditSticker(kind,color,x,y,scale));changed()}
+        options.addView(section("Adesivo"))
+        val kinds=listOf("circle","star","heart")
+        val labels=listOf("Círculo","Estrela","Coração")
+        options.addView(spinner(labels,kinds.indexOf(kind).coerceAtLeast(0)){kind=kinds[it];update()})
+        options.addView(button("Cor do adesivo"){colorPicker("Cor do adesivo",color){color=it;update()}})
+        val appearance=card()
+        slider(appearance,"Tamanho",2,100,(scale*100).roundToInt().coerceIn(2,100)){scale=it/100f;update()}
+        options.addView(appearance)
+        val position=card()
+        slider(position,"Horizontal",0,100,(x*100).roundToInt()){x=it/100f;update()}
+        slider(position,"Vertical",0,100,(y*100).roundToInt()){y=it/100f;update()}
+        options.addView(position)
+        addButtonRow(button("Remover adesivo"){editor.spec=editor.spec.copy(sticker=null);changed()})
+        options.addView(mutedText("Formas vetoriais são renderizadas na prévia e na cópia, sem depender de imagem externa.",12f))
+    }
+
     private fun baseSize():Pair<Int,Int>{
         val spec=editor.spec.copy(resizeWidth=null,resizeHeight=null)
         val width=sourceSize?.width?:original.width
@@ -440,7 +521,7 @@ internal class PandoraImageEditorDialog(
         val request=JSONObject().put("paths",JSONArray().put(JSONArray(pathJson))).put("mode","composed")
             .put("rotation",spec.rotation).put("flipHorizontal",spec.flipHorizontal).put("flipVertical",spec.flipVertical)
             .put("filter",spec.filter).put("brightness",spec.brightness).put("contrast",spec.contrast).put("saturation",spec.saturation)
-            .put("keepAspectRatio",spec.keepAspectRatio)
+            .put("keepAspectRatio",spec.keepAspectRatio).put("focus",spec.focus)
         spec.crop?.let{crop->request.put("crop",JSONObject().put("left",crop.left).put("top",crop.top).put("right",crop.right).put("bottom",crop.bottom))}
         spec.resizeWidth?.let{request.put("resizeWidth",it)};spec.resizeHeight?.let{request.put("resizeHeight",it)}
         val strokes=JSONArray()
@@ -450,6 +531,10 @@ internal class PandoraImageEditorDialog(
             strokes.put(JSONObject().put("color",stroke.color).put("width",stroke.width).put("points",points))
         }
         request.put("strokes",strokes)
+        spec.text?.let{text->request.put("text",JSONObject().put("value",text.value).put("color",text.color)
+            .put("size",text.size).put("x",text.x).put("y",text.y))}
+        spec.sticker?.let{sticker->request.put("sticker",JSONObject().put("kind",sticker.kind).put("color",sticker.color)
+            .put("x",sticker.x).put("y",sticker.y).put("scale",sticker.scale))}
         val format=formatSpinner?.selectedItemPosition?:0
         request.put("ext",if(format==1)"jpg"else "png").put("quality",(qualityBar?.progress?:94)+1)
         return request
