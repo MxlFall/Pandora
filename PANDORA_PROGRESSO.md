@@ -906,3 +906,19 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
   - O run 50877150806 falhou na compilação por declarações `val` múltiplas não
     aceitas pelo Kotlin; foram separadas e o run será repetido pelo push. O ajuste
     também converte o primeiro quadro de GIF para PNG no CBZ.
+- Continuidade da vistoria e dos compactados (21/12/2026):
+  - Commit `139f12c`: substituído o uso de `use` em `PdfDocument`, que não implementa
+    `Closeable` no Kotlin do projeto, por fechamento explícito em `finally`. Os
+    runs 50877954278 e 50877954314 identificaram essa falha de compilação; a correção
+    foi validada pelos checks posteriores.
+  - Commit `ab66c5a`: CBZ, CBR, CB7 e CBT agora abrem pelo navegador de compactados
+    no explorador e no módulo Compactados. CBZ/CBR também são classificados como
+    documentos no Conversor; CB7/CBT entraram no catálogo de compactados suportados.
+    Testes JS exercitam os dois roteamentos e o teste JVM de classify foi atualizado
+    para a nova capacidade deliberada.
+  - Validação local: `node --check`, `node app/src/test/js/visual-regression.cjs` e
+    `git diff --check` aprovados. [Checks/JVM 50878512310](https://github.com/MxlFall/Pandora/actions/runs/50878512310)
+    e [APK de depuração 50878512017](https://github.com/MxlFall/Pandora/actions/runs/50878512017)
+    passaram no commit `ab66c5a`. O smoke de seleção `50878512134` ainda estava em
+    execução no registro; resultado de aparelho físico e amostras reais continuam
+    pendentes. Nenhum APK intermediário/signed, versão, assinatura ou merge foi alterado.
