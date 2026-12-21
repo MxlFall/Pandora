@@ -2029,6 +2029,17 @@
     });
   };
 
+  const browserImageMenu=ivMenu;
+  ivMenu = function(type) {
+    browserImageMenu(type);
+    const file=ivCurrent();
+    if(type!=='more'||!file||!isNativeFolder(file.path))return;
+    for(const action of ['print','define']){
+      const button=$('ivMenu').querySelector('[data-iv-action="'+action+'"]');
+      if(button)button.remove();
+    }
+  };
+
   const originalImageAction=ivHandleAction;
   ivHandleAction = function(action) {
     const file=ivCurrent();

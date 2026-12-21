@@ -585,6 +585,23 @@ assert.doesNotMatch(renderHome(false),/storage:analysis/);
 assert.match(renderHome(true),/storage:analysis/);
 console.log('Pandora native-only action visibility checks OK');
 
+const imageMenuStart=adapter.indexOf('  const browserImageMenu=ivMenu;'),imageMenuEnd=adapter.indexOf('  const originalImageAction=ivHandleAction;',imageMenuStart);
+assert.ok(imageMenuStart>=0&&imageMenuEnd>imageMenuStart);
+const imageMenuButtons={},imageMenu={querySelector:selector=>imageMenuButtons[selector.includes('print')?'print':selector.includes('define')?'define':null]};
+let imageMenuFile={path:['root']};
+const wrappedImageMenu=new Function('ivMenu','ivCurrent','isNativeFolder','$',adapter.slice(imageMenuStart,imageMenuEnd)+';return ivMenu')(
+ ()=>{},()=>imageMenuFile,path=>path.length>0,()=>imageMenu
+);
+for(const action of ['print','define','rename'])imageMenuButtons[action]={removed:false,remove(){this.removed=true}};
+wrappedImageMenu('more');
+assert.equal(imageMenuButtons.print.removed,true);assert.equal(imageMenuButtons.define.removed,true);assert.equal(imageMenuButtons.rename.removed,false);
+for(const button of Object.values(imageMenuButtons))button.removed=false;
+imageMenuFile={path:[]};wrappedImageMenu('more');
+assert.equal(imageMenuButtons.print.removed,false);assert.equal(imageMenuButtons.define.removed,false);
+imageMenuFile={path:['root']};wrappedImageMenu('rotate');
+assert.equal(imageMenuButtons.print.removed,false);assert.equal(imageMenuButtons.define.removed,false);
+console.log('Pandora native image menu capability checks OK');
+
 const editorDialog=fs.readFileSync(path.join(__dirname,'../../main/java/com/mxlfall/pandora/PandoraImageEditorDialog.kt'),'utf8');
 assert.match(editorDialog,/private fun buildRequest\(spec:PandoraImageEditSpec\):JSONObject\{/);
 assert.match(editorDialog,/val requestSpec=editor\.spec;?\s*save\(buildRequest\(requestSpec\)\)\{file->[\s\S]*?savedSpec=if\(file!=null\)requestSpec else savedSpec/);

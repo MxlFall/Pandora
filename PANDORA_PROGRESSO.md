@@ -997,5 +997,14 @@ A [repetição na API 29](https://github.com/MxlFall/Pandora/actions/runs/497071
   e `git diff --check`. O ambiente local não possui Java, Gradle ou Android SDK;
   compilação Kotlin, testes JVM e instrumentação do editor ficam na CI.
 - Os runs do commit `2b69a81` ainda estavam em acompanhamento quando esta correção
-  foi preparada. Nenhum APK signed intermediário, release, merge na `main`,
-  alteração de versão ou assinatura foi feito.
+  foi preparada. O smoke de seleção falhou pela referência indefinida corrigida acima;
+  os runs do commit `b628361` terminaram verdes: [checks/JVM 50890527146](https://github.com/MxlFall/Pandora/actions/runs/50890527146),
+  [debug 50890527124](https://github.com/MxlFall/Pandora/actions/runs/50890527124),
+  [seleção APIs 29/35 50890527235](https://github.com/MxlFall/Pandora/actions/runs/50890527235)
+  e [editor API 29 50890527143](https://github.com/MxlFall/Pandora/actions/runs/50890527143).
+- No visualizador de imagens nativo, “Imprimir” e “Definir como” foram retirados do
+  menu quando não há operação Android correspondente. Renomear, compartilhar, abrir
+  com outro aplicativo, inspecionar, girar e alterar orientação foram preservados;
+  o navegador mantém seu comportamento original. Um teste executa a filtragem do menu.
+- Nenhum APK signed intermediário, release, merge na `main`, alteração de versão ou
+  assinatura foi feito.
