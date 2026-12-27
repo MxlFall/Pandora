@@ -384,8 +384,25 @@ function peSave(){
  try{result.toBlob(blob=>{
   if(!blob){fail('Falha ao exportar imagem.');return}
   if(pandoraEdit!==s)return;
+  const name=((ivCurrent()?.name||'imagem').replace(/\.[^.]+$/,'').replace(/[^A-Za-z0-9_ -]/g,'_').slice(0,90)||'imagem')+'-editado.png';
+  if(typeof window.PandoraSaveEditedImage==='function'){
+   const reader=new FileReader();
+   reader.onerror=()=>fail('Não foi possível preparar a imagem para salvar no Android.');
+   reader.onload=()=>{
+    if(pandoraEdit!==s)return;
+    const data=String(reader.result||'');
+    if(!data.startsWith('data:image/png;base64,')){fail('Formato de exportação inválido.');return}
+    window.PandoraSaveEditedImage(name,data.slice('data:image/png;base64,'.length),(ok,message)=>{
+     if(pandoraEdit!==s)return;
+     if(!ok){fail(message||'Falha ao salvar imagem.');return}
+     s.saving=false;peClose();ivToast(message||'Imagem salva.');
+    });
+   };
+   reader.readAsDataURL(blob);
+   return;
+  }
   const url=URL.createObjectURL(blob),a=document.createElement('a');
-  a.href=url;a.download=(ivCurrent()?.name||'imagem').replace(/\.[^.]+$/,'')+'-editado.png';
+  a.href=url;a.download=name;
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
   s.saving=false;peClose();
  },'image/png')}catch(e){fail('Não foi possível exportar esta imagem. Verifique o formato ou a origem do arquivo.')}
