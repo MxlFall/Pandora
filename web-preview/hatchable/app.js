@@ -259,9 +259,11 @@ function galleryMedia(t){
  const p=galleryPrefs(t),media=[],albums=[],hierarchy=[];
  function walk(path,ancestors){
   const base=path.at(-1),location=pathKey(path);
-  // Track complete paths, not folder names: nested folders can share a name.
-  if(ancestors.has(location))return {count:0,size:0,cover:null};
-  const next=new Set(ancestors);next.add(location);
+  // Demo storage resolves folders by name; prevent recursive demo aliases.
+  // Path-specific overrides are distinct folders and may safely reuse names.
+  const identity=folderOverrides.has(location)?location:'demo:'+base;
+  if(ancestors.has(identity))return {count:0,size:0,cover:null};
+  const next=new Set(ancestors);next.add(identity);
   const direct=[],children=[];
   for(const [name,stored] of itemsAt(path)){
    if(!p.hidden&&name.startsWith('.'))continue;
