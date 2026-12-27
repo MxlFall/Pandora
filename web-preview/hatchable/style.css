@@ -652,3 +652,5 @@
 .pe-tools button{flex:1;min-width:75px}
 .pe-adjust{display:flex;align-items:center;gap:12px;width:100%;font-size:13px}
 .pe-adjust input{flex:1;min-width:0;accent-color:#e8c878}
+
+.pe-history{display:flex;justify-content:flex-end;gap:8px;padding:5px 12px 0}.pe-history button{background:transparent;border:1px solid #5b4a2d;color:#e8c878;border-radius:6px;font-size:11px;padding:5px 10px;min-height:30px}
