@@ -396,8 +396,8 @@ function peClick(e){
  else if(b.dataset.pe==='reset'){peSnapshot();peRestore({angle:0,brightness:100,contrast:100,saturation:100,ratio:0,ratioLabel:'Livre',rect:{x:0,y:0,w:1,h:1}})}
  else if(b.dataset.pe==='save')peSave();
  else if(b.dataset.peTool)peTool(b.dataset.peTool);
- else if(b.dataset.peRatio!==undefined){peSnapshot();const s=pandoraEdit,label=b.dataset.peLabel;let ratio=Number(b.dataset.peRatio);if(ratio===-1)ratio=s.image.naturalWidth/s.image.naturalHeight;if(s.ratioLabel===label&&ratio>0&&label!=='1:1'&&label!=='Original'){ratio=1/s.ratio;b.textContent=label.split(':').reverse().join(':')}else{s.root.querySelectorAll('[data-pe-ratio]').forEach(x=>{x.textContent=x.dataset.peLabel});}s.ratioLabel=label;peRatio(ratio);s.root.querySelectorAll('[data-pe-ratio]').forEach(x=>x.classList.toggle('active',x===b))}
- else if(b.dataset.peRotate){peSnapshot();pandoraEdit.angle=(pandoraEdit.angle+Number(b.dataset.peRotate)+360)%360;peDraw()}
+ else if(b.dataset.peRatio!==undefined){peSnapshot();const s=pandoraEdit,label=b.dataset.peLabel;let ratio=Number(b.dataset.peRatio);if(ratio===-1){const rotated=s.angle%180!==0;ratio=rotated?s.image.naturalHeight/s.image.naturalWidth:s.image.naturalWidth/s.image.naturalHeight;}if(s.ratioLabel===label&&ratio>0&&label!=='1:1'&&label!=='Original'){ratio=1/s.ratio;b.textContent=label.split(':').reverse().join(':')}else{s.root.querySelectorAll('[data-pe-ratio]').forEach(x=>{x.textContent=x.dataset.peLabel});}s.ratioLabel=label;peRatio(ratio);s.root.querySelectorAll('[data-pe-ratio]').forEach(x=>x.classList.toggle('active',x===b))}
+ else if(b.dataset.peRotate){peSnapshot();const state=pandoraEdit;state.angle=(state.angle+Number(b.dataset.peRotate)+360)%360;peDraw();if(state.ratioLabel==='Original'){const rotated=state.angle%180!==0;peRatio(rotated?state.image.naturalHeight/state.image.naturalWidth:state.image.naturalWidth/state.image.naturalHeight)}}
 }
 (function peInstall(){
  const header=$('imageViewerHeader');if(!header)return;
