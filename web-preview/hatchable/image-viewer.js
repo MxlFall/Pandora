@@ -269,9 +269,9 @@ function peOpen(){
   const root=document.createElement('section');root.className='pe-root';root.setAttribute('aria-label','Editor de imagens');
   root.innerHTML='<header class="pe-header"><button data-pe="close" aria-label="Voltar">✕</button><span>EDITOR DE IMAGENS</span><button data-pe="save" aria-label="Salvar cópia">✓</button></header>'+
    '<div class="pe-stage"><div class="pe-image-wrap"><canvas class="pe-canvas"></canvas><div class="pe-shade pe-top"></div><div class="pe-shade pe-bottom"></div><div class="pe-shade pe-left"></div><div class="pe-shade pe-right"></div><div class="pe-crop"><div class="pe-grid"></div></div></div></div>'+
-   '<div class="pe-controls"><div class="pe-specific"></div><nav class="pe-tools" aria-label="Ferramentas"><button data-pe-tool="crop">Recortar</button><button data-pe-tool="rotate">Girar</button><button data-pe-tool="adjust">Ajustar</button></nav></div>';
+   '<div class="pe-controls"><div class="pe-history"><button data-pe="undo" aria-label="Desfazer">↶ Desfazer</button><button data-pe="reset" aria-label="Restaurar edição">Restaurar</button></div><div class="pe-specific"></div><nav class="pe-tools" aria-label="Ferramentas"><button data-pe-tool="crop">Recortar</button><button data-pe-tool="rotate">Girar</button><button data-pe-tool="adjust">Ajustar</button></nav></div>';
   document.body.append(root);
-  pandoraEdit={root,image,angle:0,brightness:100,ratio:0,ratioLabel:'Livre',tool:'crop',rect:{x:0,y:0,w:1,h:1}};
+  pandoraEdit={root,image,angle:0,brightness:100,ratio:0,ratioLabel:'Livre',tool:'crop',history:[],rect:{x:0,y:0,w:1,h:1}};
   root.addEventListener('click',peClick);
   const wrap=root.querySelector('.pe-image-wrap');
   let drag=null;
@@ -281,7 +281,7 @@ function peOpen(){
    const x=(e.clientX-bounds.left)/bounds.width,y=(e.clientY-bounds.top)/bounds.height;
    const nearRight=Math.abs(x-(r.x+r.w))<.09,nearBottom=Math.abs(y-(r.y+r.h))<.09;
    const nearLeft=Math.abs(x-r.x)<.09,nearTop=Math.abs(y-r.y)<.09;
-   drag={x,y,rect:{...r},mode:nearRight||nearBottom||nearLeft||nearTop?'resize':'move',nearRight,nearBottom,nearLeft,nearTop};
+   peSnapshot();drag={x,y,rect:{...r},mode:nearRight||nearBottom||nearLeft||nearTop?'resize':'move',nearRight,nearBottom,nearLeft,nearTop};
    wrap.setPointerCapture(e.pointerId);
   });
   wrap.addEventListener('pointermove',e=>{
@@ -346,6 +346,8 @@ function peOverlay(){
   const el=root.querySelector('.pe-'+cls);el.style.left=css.left+'%';el.style.top=css.top+'%';el.style.width=css.width+'%';el.style.height=css.height+'%';el.style.display=s.tool==='crop'?'block':'none';
  }
 }
+function peSnapshot(){const s=pandoraEdit;if(!s)return;s.history.push({angle:s.angle,brightness:s.brightness,ratio:s.ratio,ratioLabel:s.ratioLabel,rect:{...s.rect}});if(s.history.length>30)s.history.shift()}
+function peRestore(snapshot){const s=pandoraEdit;if(!s||!snapshot)return;Object.assign(s,snapshot,{rect:{...snapshot.rect}});peTool(s.tool);peDraw()}
 function peRatio(value){
  const s=pandoraEdit;if(!s)return;
  s.ratio=value;const canvas=s.root.querySelector('.pe-canvas');
@@ -362,7 +364,7 @@ function peTool(tool){
  if(tool==='crop')area.innerHTML='<div class="pe-ratios">'+[['Livre',0],['Original',-1],['1:1',1],['4:3',4/3],['3:2',3/2],['5:4',5/4],['16:9',16/9],['21:9',21/9]].map(([label,value])=>'<button data-pe-ratio="'+value+'" data-pe-label="'+label+'" class="'+(s.ratioLabel===label?'active':'')+'">'+(s.ratioLabel===label&&s.ratio>0&&s.ratio<1&&value>1?label.split(':').reverse().join(':'):label)+'</button>').join('')+'</div>';
  else if(tool==='rotate')area.innerHTML='<div class="pe-ratios"><button data-pe-rotate="-90">↶ 90°</button><button data-pe-rotate="90">↷ 90°</button></div>';
  else area.innerHTML='<label class="pe-adjust">Brilho <input type="range" min="20" max="200" value="'+s.brightness+'" data-pe-brightness> <span>'+s.brightness+'%</span></label>';
- area.querySelector('[data-pe-brightness]')?.addEventListener('input',e=>{s.brightness=Number(e.target.value);area.querySelector('span').textContent=s.brightness+'%';peDraw()});
+ area.querySelector('[data-pe-brightness]')?.addEventListener('pointerdown',peSnapshot,{once:true});area.querySelector('[data-pe-brightness]')?.addEventListener('input',e=>{s.brightness=Number(e.target.value);area.querySelector('span').textContent=s.brightness+'%';peDraw()});
  peOverlay();
 }
 function peSave(){
@@ -384,10 +386,12 @@ function peSave(){
 function peClick(e){
  const b=e.target.closest('button');if(!b||!pandoraEdit)return;
  if(b.dataset.pe==='close')peClose();
+ else if(b.dataset.pe==='undo')peRestore(pandoraEdit.history.pop());
+ else if(b.dataset.pe==='reset'){peSnapshot();peRestore({angle:0,brightness:100,ratio:0,ratioLabel:'Livre',rect:{x:0,y:0,w:1,h:1}})}
  else if(b.dataset.pe==='save')peSave();
  else if(b.dataset.peTool)peTool(b.dataset.peTool);
- else if(b.dataset.peRatio!==undefined){const s=pandoraEdit,label=b.dataset.peLabel;let ratio=Number(b.dataset.peRatio);if(ratio===-1)ratio=s.image.naturalWidth/s.image.naturalHeight;if(s.ratioLabel===label&&ratio>0&&label!=='1:1'&&label!=='Original'){ratio=1/s.ratio;b.textContent=label.split(':').reverse().join(':')}else{s.root.querySelectorAll('[data-pe-ratio]').forEach(x=>{x.textContent=x.dataset.peLabel});}s.ratioLabel=label;peRatio(ratio);s.root.querySelectorAll('[data-pe-ratio]').forEach(x=>x.classList.toggle('active',x===b))}
- else if(b.dataset.peRotate){pandoraEdit.angle=(pandoraEdit.angle+Number(b.dataset.peRotate)+360)%360;peDraw()}
+ else if(b.dataset.peRatio!==undefined){peSnapshot();const s=pandoraEdit,label=b.dataset.peLabel;let ratio=Number(b.dataset.peRatio);if(ratio===-1)ratio=s.image.naturalWidth/s.image.naturalHeight;if(s.ratioLabel===label&&ratio>0&&label!=='1:1'&&label!=='Original'){ratio=1/s.ratio;b.textContent=label.split(':').reverse().join(':')}else{s.root.querySelectorAll('[data-pe-ratio]').forEach(x=>{x.textContent=x.dataset.peLabel});}s.ratioLabel=label;peRatio(ratio);s.root.querySelectorAll('[data-pe-ratio]').forEach(x=>x.classList.toggle('active',x===b))}
+ else if(b.dataset.peRotate){peSnapshot();pandoraEdit.angle=(pandoraEdit.angle+Number(b.dataset.peRotate)+360)%360;peDraw()}
 }
 (function peInstall(){
  const header=$('imageViewerHeader');if(!header)return;
