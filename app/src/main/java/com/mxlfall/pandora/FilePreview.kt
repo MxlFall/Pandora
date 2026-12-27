@@ -64,6 +64,24 @@ private fun decodeScaled(file: File): Bitmap? {
     )
 }
 
+/**
+ * Decode embedded album art at thumbnail resolution. Some audio files embed
+ * multi-megapixel covers; decoding them at full size wastes memory and can
+ * evict every other preview from the shared 12 MiB cache.
+ */
+private fun decodeEmbeddedArtwork(bytes: ByteArray): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val largest = maxOf(bounds.outHeight, bounds.outWidth)
+    if (largest <= 0) return null
+    val sample = if (largest <= 160) 1
+        else Integer.highestOneBit(largest / 160).coerceAtLeast(1)
+    return BitmapFactory.decodeByteArray(
+        bytes, 0, bytes.size,
+        BitmapFactory.Options().apply { inSampleSize = sample }
+    )
+}
+
 private fun drawableToBitmap(drawable: Drawable): Bitmap {
     val result = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(result)
@@ -85,7 +103,7 @@ private fun loadBitmap(ctx: Context, file: File): Bitmap? {
                 try {
                     retriever.setDataSource(target.absolutePath)
                     retriever.embeddedPicture?.let {
-                        BitmapFactory.decodeByteArray(it, 0, it.size)
+                        decodeEmbeddedArtwork(it)
                     }
                 } finally {
                     retriever.release()
@@ -108,7 +126,7 @@ private fun loadBitmap(ctx: Context, file: File): Bitmap? {
 @Composable
 internal fun FilePreview(file: File, size: Dp, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val cacheKey = file.absolutePath + ":" + file.lastModified()
+    val cacheKey = file.absolutePath + ":" + file.lastModified() + ":" + file.length()
     var bitmap by remember(cacheKey) { mutableStateOf(PreviewCache.get(cacheKey)) }
     LaunchedEffect(cacheKey) {
         if (bitmap == null) {
