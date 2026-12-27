@@ -7,7 +7,7 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.webm
 const server=http.createServer((req,res)=>{
  const file=path.join(root,req.url==='/'?'index.html':req.url.split('?')[0]);
  if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return}
- try{res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream'});res.end(fs.readFileSync(file))}catch{res.writeHead(404).end()}
+ try{const data=fs.readFileSync(file);res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream'});res.end(data)}catch{res.writeHead(404).end()}
 });
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
