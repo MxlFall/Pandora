@@ -266,15 +266,25 @@
       thumbUrl:row[4]||'',created:null,modified:Number(row[3])||0};
   }).filter(Boolean);
   const galleryCache=new Map();
+  let mediaSignature='';
+  function mediaRowsSignature(rows) {
+    // Include identity and thumbnail revision, not only the number of files.
+    // A repeat scan with unchanged results must not recreate every <img>.
+    return JSON.stringify(rows);
+  }
   function applyMediaResponse(response){
     if(!response.ok) {
-      if(!indexedMedia.length)mediaStatus='failed';
+      if(!indexedMedia.length){mediaStatus='failed';if(current()?.kind==='gallery')render();}
       return;
     }
-    indexedMedia=normalizeMedia(response.items||[]);
-    galleryRevision++;
+    const rows=response.items||[];
+    const signature=mediaRowsSignature(rows);
     lastMediaScan=Date.now();
     mediaStatus=response.partial?'partial':'ready';
+    if(signature===mediaSignature)return;
+    mediaSignature=signature;
+    indexedMedia=normalizeMedia(rows);
+    galleryRevision++;
     galleryCache.clear();
     if(current()?.kind==='gallery')render();
   }
