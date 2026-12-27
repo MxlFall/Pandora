@@ -60,6 +60,14 @@ internal object PandoraMediaIndex {
             it.getJSONArray("items").length() > 0
         }
         if (stored != null) {
+            // A fresh complete catalogue can be displayed in one pass.
+            // Sending 260 cached items followed by the same full catalogue
+            // needlessly recreates the entire gallery and flashes thumbnails.
+            if (System.currentTimeMillis() - stored.optLong("savedAt") < MAX_AGE_MS) {
+                stored.put("partial", false).put("cached", true)
+                return registerAll(stored, roots, thumbnailUrl).toString()
+            }
+            // Stale cache: show a small snapshot while the worker refreshes.
             val previewRows = JSONArray()
             val all = stored.getJSONArray("items")
             for (i in 0 until minOf(all.length(), PREVIEW_RESULTS)) {
