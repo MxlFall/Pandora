@@ -377,6 +377,9 @@ function peTool(tool){
 function peSave(){
  const s=pandoraEdit;if(!s||s.saving)return;s.saving=true;const saveButton=s.root.querySelector('[data-pe="save"]');if(saveButton)saveButton.disabled=true;
  const fail=message=>{s.saving=false;if(saveButton)saveButton.disabled=false;ivToast(message)};
+ const rotated=s.angle%180!==0,originalW=rotated?s.image.naturalHeight:s.image.naturalWidth,originalH=rotated?s.image.naturalWidth:s.image.naturalHeight;
+ const exportScale=Math.min(1,8192/Math.max(originalW,originalH),Math.sqrt(32000000/(originalW*originalH)));
+ if(exportScale<0.999&& !window.confirm('Esta imagem excede o limite seguro de exportação. A cópia será reduzida para aproximadamente '+Math.round(originalW*exportScale)+' × '+Math.round(originalH*exportScale)+' pixels. Continuar?')){fail('Exportação cancelada.');return}
  let source;try{source=peCanvas(true)}catch(e){fail('Não foi possível processar esta imagem.');return}const r=s.rect,applyCrop=s.ratio!==0||r.w<1||r.h<1;
  const x=applyCrop?Math.round(r.x*source.width):0,y=applyCrop?Math.round(r.y*source.height):0;
  const w=applyCrop?Math.max(1,Math.min(source.width-x,Math.round(r.w*source.width))):source.width;
