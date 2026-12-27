@@ -6,6 +6,10 @@ import java.io.OutputStream
 import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
 import java.util.UUID
+import java.nio.ByteBuffer
+import me.zhanghai.android.libarchive.Archive
+import me.zhanghai.android.libarchive.ArchiveEntry
+import me.zhanghai.android.libarchive.ArchiveException
 import java.util.zip.GZIPInputStream
 import net.lingala.zip4j.ZipFile as ProtectedZip
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
@@ -95,6 +99,49 @@ internal object PandoraArchiveFormats {
         }
         write(sink);require(expected<0||count==expected){"Tamanho interno incorreto."};return count
     }
+    internal fun isRar5(file:File):Boolean{
+        val signature=byteArrayOf(0x52,0x61,0x72,0x21,0x1a,0x07,0x01,0x00)
+        return file.inputStream().use{input->signature.all{input.read()==(it.toInt() and 255)}}
+    }
+    /** Junrar handles RAR4; the Android libarchive reader handles RAR5.
+     * Native code only reads entries; all paths and writes remain under the existing bounds. */
+    private fun visitRar5(file:File,stop:()->Boolean,emit:(Entry,(OutputStream)->Unit)->Unit){
+        try{
+            val reader=Archive.readNew()
+            try{
+                Archive.setCharset(reader,"UTF-8".toByteArray())
+                Archive.readSupportFilterNone(reader)
+                Archive.readSupportFormatRar5(reader)
+                Archive.readOpenFileName(reader,file.absolutePath.toByteArray(),65536L)
+                while(!stop()){
+                    check()
+                    val header=Archive.readNextHeader(reader)
+                    if(header==0L)break
+                    require((Archive.format(reader) and Archive.FORMAT_BASE_MASK)==Archive.FORMAT_RAR_V5){"RAR5 inválido."}
+                    require(!ArchiveEntry.hardlinkIsSet(header)&&ArchiveEntry.symlink(header)==null){"RAR contém link interno não permitido."}
+                    val type=ArchiveEntry.filetype(header)
+                    require(type==ArchiveEntry.AE_IFREG||type==ArchiveEntry.AE_IFDIR){"RAR contém entrada especial não suportada."}
+                    require(!ArchiveEntry.isEncrypted(header)){"RAR com senha não suportado."}
+                    val raw=ArchiveEntry.pathnameUtf8(header)?:ArchiveEntry.pathname(header)?.let{Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(it)).toString()}?:error("Nome interno inválido.")
+                    val path=normalized(raw,true)?:continue
+                    val size=if(ArchiveEntry.sizeIsSet(header))ArchiveEntry.size(header)else -1L
+                    require(size>=0){"Tamanho RAR desconhecido."}
+                    emit(Entry(path,type==ArchiveEntry.AE_IFDIR,size)){out->
+                        val bytes=ByteArray(65536);val buffer=ByteBuffer.wrap(bytes);var written=0L
+                        while(true){
+                            check();buffer.clear();Archive.readData(reader,buffer)
+                            val n=buffer.position();if(n==0)break
+                            written+=n;require(written<=size&&written<=MAX_ONE){"Tamanho interno excedido."}
+                            out.write(bytes,0,n)
+                        }
+                        require(written==size){"Entrada RAR incompleta."}
+                    }
+                }
+                Archive.readClose(reader)
+            }finally{runCatching{Archive.free(reader)}}
+        }catch(e:LinkageError){throw java.io.IOException("Leitor RAR5 indisponível neste dispositivo.",e)}
+        catch(e:ArchiveException){throw java.io.IOException("Não foi possível ler o RAR5: arquivo corrompido, criptografado ou método não suportado. "+e.message.orEmpty().take(160),e)}
+    }
     /** Visitor invokes the writer only for entries whose data is requested.
      * Writer is valid only during the current callback. */
     private fun visit(file:File,sequential:Boolean=false,stop:()->Boolean={false},visitor:(Entry,(OutputStream)->Unit)->Unit){
@@ -175,6 +222,7 @@ internal object PandoraArchiveFormats {
                     }
                 }
             }
+            lower.endsWith(".rar")&&isRar5(file)->visitRar5(file,stop,::emit)
             lower.endsWith(".rar")->{
                 val options=com.github.junrar.ArchiveOptions.builder().maxDictionarySize(16L*1024*1024).build()
                 com.github.junrar.Archive(file,options).use{rar->
@@ -326,7 +374,8 @@ internal object PandoraArchiveFormats {
             return target
         }finally{tmp.delete()}
     }
-    fun stage(file:File,folder:String,names:List<String>,stage:File):List<File>{
+    fun stage(file:File,folder:String,names:List<String>,stage:File,limit:Long=MAX_TOTAL):List<File>{
+        require(limit in 0..MAX_TOTAL){"Limite de expansão inválido."}
         require(names.isNotEmpty()&&names.size<=MAX_ENTRIES&&names.distinct().size==names.size){"Seleção inválida."}
         names.forEach{PandoraPathPolicy.validateSegment(it)}
         val wanted=names.toSet()
@@ -335,7 +384,9 @@ internal object PandoraArchiveFormats {
         require(idx.folders[folder]?.map{it.path.substringAfterLast('/')}?.containsAll(wanted)==true){"Seleção não encontrada."}
         fun chosen(e:Entry)=e.path.startsWith(prefix)&&e.path.removePrefix(prefix).substringBefore('/') in wanted
         val entries=idx.entries.filter{chosen(it)}
-        PandoraStorageErrors.requireSpace(stage,entries.sumOf{it.size.coerceAtLeast(0)})
+        val declared=entries.sumOf{it.size.coerceAtLeast(0)}
+        require(declared<=limit){"Seleção ultrapassa limite de extração."}
+        PandoraStorageErrors.requireSpace(stage,declared)
         var total=0L
         PandoraOperation.total(entries.size)
         visit(file,sequential=true){entry,writer->
@@ -346,7 +397,7 @@ internal object PandoraArchiveFormats {
                 if(entry.folder){require(target.isDirectory||target.mkdirs()){"Não foi possível criar pasta."}}
                 else{
                     require(!target.exists()&&(target.parentFile!!.isDirectory||target.parentFile!!.mkdirs())){"Destino duplicado ou inválido."}
-                    target.outputStream().buffered().use{total+=bounded(it,entry.size,minOf(MAX_ONE,MAX_TOTAL-total),true,writer)}
+                    target.outputStream().buffered().use{total+=bounded(it,entry.size,minOf(MAX_ONE,limit-total),true,writer)}
                 }
                 PandoraOperation.next()
             }

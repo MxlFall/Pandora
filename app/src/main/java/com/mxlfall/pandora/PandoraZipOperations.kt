@@ -125,9 +125,61 @@ internal object PandoraZipOperations {
             .put("message", "Conteúdo do ZIP.")
     }
 
+    /** Full extraction for the same formats as the internal archive browser.
+     * All archives are staged before publishing, including multiple selections. */
+    private fun extractFormats(files:List<File>,target:File,separate:Boolean):JSONObject{
+        val selections=files.map{file->
+            require(file.isFile&&file.canRead()){"Compactado indisponível."}
+            if(separate)PandoraPathPolicy.validateSegment(file.nameWithoutExtension)
+            val items=PandoraArchiveBrowser.allItems(file)
+            require(items.isNotEmpty()){"Compactado vazio."}
+            Triple(file,items.filter{!it.path.contains('/')}.map{it.name},items)
+        }
+        val totalEntries=selections.sumOf{it.third.size}
+        val declared=selections.sumOf{it.third.filterNot{item->item.folder}.sumOf{item->item.size.coerceAtLeast(0)}}
+        require(totalEntries<=MAX_ENTRIES&&declared<=MAX_BYTES){"Seleção ultrapassa limites de extração."}
+        PandoraStorageErrors.requireSpace(target,declared)
+        val staging=Files.createTempDirectory(target.toPath(),".pandora-unpack-").toFile()
+        val output=File(staging,"output").apply{check(mkdir())}
+        val committed=mutableListOf<File>();var written=0L
+        try{
+            selections.forEachIndexed{index,(archive,names,_)->
+                PandoraOperation.check()
+                val local=File(staging,"archive-$index").apply{check(mkdir())}
+                val roots=if(PandoraArchiveFormats.special(archive))PandoraArchiveFormats.stage(archive,"",names,local,MAX_BYTES-written)
+                    else PandoraArchiveAccess.stageSelection(archive,"",names,local)
+                for(root in roots){
+                    root.walkTopDown().forEach{entry->
+                        PandoraOperation.check()
+                        checkNoLinks(entry)
+                        if(entry.isFile){written=Math.addExact(written,entry.length());require(written<=MAX_BYTES){"Seleção ultrapassa limite de extração."}}
+                    }
+                }
+                if(separate){
+                    val dest=File(output,archive.nameWithoutExtension)
+                    require(!dest.exists()){"Nome de pasta duplicado na extração."}
+                    Files.move(local.toPath(),dest.toPath())
+                }else for(root in roots){
+                    val dest=File(output,root.name)
+                    require(!dest.exists()){"Nome duplicado na extração: "+root.name}
+                    Files.move(root.toPath(),dest.toPath())
+                }
+            }
+            val top=output.listFiles()?:error("Resultado indisponível.")
+            require(top.isNotEmpty()){"Compactado vazio."}
+            top.forEach{require(!File(target,it.name).exists()&&!Files.isSymbolicLink(File(target,it.name).toPath())){"Já existe "+it.name+" no destino. Nada foi substituído."}}
+            try{
+                top.forEach{PandoraOperation.check();val dest=File(target,it.name);Files.move(it.toPath(),dest.toPath());committed.add(dest)}
+            }catch(e:Exception){committed.asReversed().forEach{it.deleteRecursively()};throw e}
+            return JSONObject().put("ok",true).put("completed",files.size).put("entries",totalEntries).put("bytes",written)
+                .put("message","Compactados extraídos: "+totalEntries+" item(ns).")
+        }finally{staging.deleteRecursively()}
+    }
+
     fun extract(files: List<File>, target: File, separate: Boolean): JSONObject {
         require(target.isDirectory && target.canWrite()) { "Destino indisponível." }
         require(files.isNotEmpty() && files.size <= 100) { "Seleção inválida." }
+        if(files.any{PandoraArchiveFormats.special(it)})return extractFormats(files,target,separate)
         var totalEntries = 0
         var declaredBytes=0L
         for (file in files) {

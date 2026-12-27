@@ -1757,8 +1757,8 @@
     const names=c.items.map(item=>item.name);
     const password=((()=>{var _$; return (_$ = $('extractPassword')) == null ? void 0 : _$.value})())||'';
     if(password){toast('Abra o ZIP, informe a senha em Opções e extraia os itens selecionados.');return}
-    if(names.some(n=>!n.toLowerCase().endsWith('.zip'))){
-      toast('Abra o compactado e use Selecionar → Extrair.');return;
+    if(names.some(n=>!/\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz|cbz|cbr|cb7|cbt)$/i.test(n))){
+      toast('Selecione arquivos compactados compatíveis.');return;
     }
     const separate=Boolean(((()=>{var _$; return (_$ = $('extractFolders')) == null ? void 0 : _$.checked})()));
     closeModal();exitSelection();

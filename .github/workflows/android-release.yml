@@ -3,7 +3,7 @@ name: Pandora Signed Release
 on:
   workflow_dispatch:
   push:
-    branches: [main, feat/native-media-v014, reconstrucao/pandora-0.39]
+    branches: [main, feat/native-media-v014, reconstrucao/pandora-0.39, correcoes/pandora-0.41]
     paths:
       - 'app/build.gradle.kts'
 
@@ -80,6 +80,8 @@ jobs:
           grep -Fx "targetSdkVersion:'35'" "$RUNNER_TEMP/badging.txt"
           if [[ "$GITHUB_REF_NAME" == reconstrucao/pandora-0.39 || "$GITHUB_REF_NAME" == vibe/pandora-039-3f2f4d ]]; then
             grep -F "versionCode='86' versionName='0.40'" "$RUNNER_TEMP/badging.txt"
+          elif [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.41 ]]; then
+            grep -F "versionCode='87' versionName='0.41'" "$RUNNER_TEMP/badging.txt"
           fi
           echo "Certificate SHA-256 $digest" >> "$GITHUB_STEP_SUMMARY"
           sha256sum "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -92,6 +94,6 @@ jobs:
           retention-days: 15
 
   check-upgrade:
-    if: github.ref_name == 'reconstrucao/pandora-0.39' || github.ref_name == 'vibe/pandora-039-3f2f4d'
+    if: github.ref_name == 'reconstrucao/pandora-0.39' || github.ref_name == 'vibe/pandora-039-3f2f4d' || github.ref_name == 'correcoes/pandora-0.41'
     needs: assemble-release
     uses: ./.github/workflows/android-upgrade.yml

@@ -72,7 +72,7 @@ launch(){
 launch
 adb shell am force-stop "$package"
 adb install -r -g "$RUNNER_TEMP/signed/app-release.apk"
-version 86
+if [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.41 ]]; then version 87; else version 86; fi
 echo "Instalação sobre o build 84 aprovada na API $API" >> "$GITHUB_STEP_SUMMARY"
 launch
 adb shell pidof "$package" || { adb logcat -d -b crash -t 30; exit 1; }

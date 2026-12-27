@@ -60,6 +60,25 @@ class PandoraArchiveFormatsTest {
         assertEquals("hello",String(PandoraArchiveFormats.bytes(gz,"hello.txt",128)))
         assertEquals(5L,PandoraArchiveFormats.verify(gz).bytes)
     }
+    @Test fun extractNonZipDirectlyAndProtectExistingFiles(){
+        val archive=temp.newFile("hello.txt.gz")
+        GZIPOutputStream(archive.outputStream()).use{it.write("hello".toByteArray())}
+        val dest=temp.newFolder("direct")
+        assertTrue(PandoraZipOperations.extract(listOf(archive),dest,false).getBoolean("ok"))
+        assertEquals("hello",File(dest,"hello.txt").readText())
+        assertTrue(runCatching{PandoraZipOperations.extract(listOf(archive),dest,false)}.isFailure)
+        assertEquals(listOf("hello.txt"),dest.listFiles()!!.map{it.name})
+        val separate=temp.newFolder("separate")
+        assertTrue(PandoraZipOperations.extract(listOf(archive),separate,true).getBoolean("ok"))
+        assertEquals("hello",File(separate,"hello.txt/hello.txt").readText())
+        assertTrue(archive.exists())
+    }
+    @Test fun detectsRar5SignatureWithoutLoadingJni(){
+        val rar=temp.newFile("test.rar").apply{writeBytes(byteArrayOf(0x52,0x61,0x72,0x21,0x1a,0x07,0x01,0))}
+        assertTrue(PandoraArchiveFormats.isRar5(rar))
+        rar.writeBytes(byteArrayOf(0x52,0x61,0x72,0x21,0x1a,0x07,0))
+        assertFalse(PandoraArchiveFormats.isRar5(rar))
+    }
     @Test fun cbzUsesTheZipBackend(){
         val archive=temp.newFile("issue.cbz")
         java.util.zip.ZipOutputStream(archive.outputStream()).use{out->
