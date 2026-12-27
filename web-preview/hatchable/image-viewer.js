@@ -273,6 +273,40 @@ function peOpen(){
   document.body.append(root);
   pandoraEdit={root,image,angle:0,brightness:100,ratio:0,tool:'crop',rect:{x:0,y:0,w:1,h:1}};
   root.addEventListener('click',peClick);
+  const wrap=root.querySelector('.pe-image-wrap');
+  let drag=null;
+  wrap.addEventListener('pointerdown',e=>{
+   if(!pandoraEdit||pandoraEdit.tool!=='crop')return;
+   const bounds=wrap.getBoundingClientRect(),r=pandoraEdit.rect;
+   const x=(e.clientX-bounds.left)/bounds.width,y=(e.clientY-bounds.top)/bounds.height;
+   const nearRight=Math.abs(x-(r.x+r.w))<.09,nearBottom=Math.abs(y-(r.y+r.h))<.09;
+   const nearLeft=Math.abs(x-r.x)<.09,nearTop=Math.abs(y-r.y)<.09;
+   drag={x,y,rect:{...r},mode:nearRight||nearBottom||nearLeft||nearTop?'resize':'move',nearRight,nearBottom,nearLeft,nearTop};
+   wrap.setPointerCapture(e.pointerId);
+  });
+  wrap.addEventListener('pointermove',e=>{
+   if(!drag||!pandoraEdit)return;
+   const bounds=wrap.getBoundingClientRect(),dx=(e.clientX-bounds.left)/bounds.width-drag.x,dy=(e.clientY-bounds.top)/bounds.height-drag.y;
+   const r=drag.rect;
+   if(drag.mode==='move'){
+    pandoraEdit.rect={...r,x:Math.max(0,Math.min(1-r.w,r.x+dx)),y:Math.max(0,Math.min(1-r.h,r.y+dy))};
+   }else{
+    let x=r.x,y=r.y,w=r.w,h=r.h;
+    if(drag.nearRight)w=Math.max(.08,Math.min(1-x,r.w+dx));
+    if(drag.nearBottom)h=Math.max(.08,Math.min(1-y,r.h+dy));
+    if(drag.nearLeft){x=Math.max(0,Math.min(r.x+r.w-.08,r.x+dx));w=r.x+r.w-x}
+    if(drag.nearTop){y=Math.max(0,Math.min(r.y+r.h-.08,r.y+dy));h=r.y+r.h-y}
+    if(pandoraEdit.ratio){
+     const canvas=pandoraEdit.root.querySelector('.pe-canvas'),target=pandoraEdit.ratio*canvas.height/canvas.width;
+     h=w/target;
+     if(y+h>1){h=1-y;w=h*target}
+     if(x+w>1){w=1-x;h=w/target}
+    }
+    pandoraEdit.rect={x,y,w,h};
+   }
+   peOverlay();
+  });
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])wrap.addEventListener(event,()=>{drag=null});
   peTool('crop');peDraw();
   window.addEventListener('resize',peDraw);
  };
