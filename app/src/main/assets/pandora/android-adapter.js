@@ -268,9 +268,18 @@
   const galleryCache=new Map();
   let mediaSignature='';
   function mediaRowsSignature(rows) {
-    // Include identity and thumbnail revision, not only the number of files.
-    // A repeat scan with unchanged results must not recreate every <img>.
-    return JSON.stringify(rows);
+    // Keep memory bounded: do not retain a second JSON copy of the entire
+    // MediaStore listing just to detect unchanged scans.
+    let a=2166136261,b=0x9e3779b9;
+    for(const row of rows){
+      const path=Array.isArray(row[0])?row[0].join('/'):String(row[0]);
+      const value=path+'|'+row[1]+'|'+row[2]+'|'+row[3]+'|'+row[4];
+      for(let i=0;i<value.length;i++){
+        a=Math.imul(a^value.charCodeAt(i),16777619);
+        b=Math.imul(b+value.charCodeAt(i),2246822519);
+      }
+    }
+    return rows.length+':'+(a>>>0)+':'+(b>>>0);
   }
   function applyMediaResponse(response){
     if(!response.ok) {
