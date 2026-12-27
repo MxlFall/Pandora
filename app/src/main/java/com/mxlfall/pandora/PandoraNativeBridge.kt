@@ -437,21 +437,46 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
                 val signature = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
                 require(bytes.size > 8 && bytes.copyOfRange(0, 8).contentEquals(signature)) { "Imagem PNG inválida." }
-                val documents = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS).canonicalFile
-                val folder = File(documents, "Pandora/Imagens editadas").canonicalFile
-                require(folder.path.startsWith(documents.path + File.separator)) { "Destino inválido." }
-                require((folder.isDirectory || folder.mkdirs()) && folder.canWrite()) { "Sem acesso à pasta de imagens editadas." }
-                var target = File(folder, name)
-                var suffix = 1
-                val base = name.removeSuffix(".png")
-                while (target.exists() && suffix <= 999) {
-                    target = File(folder, "${base}_${suffix++}.png")
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    val resolver = activity.contentResolver
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+                        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/png")
+                        put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Pandora/Imagens editadas")
+                        put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                    val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: error("Não foi possível criar a imagem na galeria.")
+                    try {
+                        resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                            ?: error("Não foi possível abrir o destino da imagem.")
+                        val published = android.content.ContentValues().apply {
+                            put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                        }
+                        require(resolver.update(uri, published, null, null) > 0) {
+                            "Não foi possível publicar a imagem."
+                        }
+                    } catch (error: Exception) {
+                        resolver.delete(uri, null, null)
+                        throw error
+                    }
+                    success("Imagem salva em Pictures/Pandora/Imagens editadas.")
+                } else {
+                    val pictures = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES).canonicalFile
+                    val folder = File(pictures, "Pandora/Imagens editadas").canonicalFile
+                    require(folder.path.startsWith(pictures.path + File.separator)) { "Destino inválido." }
+                    require((folder.isDirectory || folder.mkdirs()) && folder.canWrite()) { "Sem acesso à pasta de imagens editadas." }
+                    var target = File(folder, name)
+                    var suffix = 1
+                    val base = name.removeSuffix(".png")
+                    while (target.exists() && suffix <= 999) {
+                        target = File(folder, "${base}_${suffix++}.png")
+                    }
+                    require(!target.exists() && target.createNewFile()) { "Não foi possível criar a imagem." }
+                    try { target.writeBytes(bytes) } catch (error: Exception) { target.delete(); throw error }
+                    android.media.MediaScannerConnection.scanFile(activity, arrayOf(target.absolutePath), arrayOf("image/png"), null)
+                    success("Imagem salva em Pictures/Pandora/Imagens editadas.")
                 }
-                require(!target.exists()) { "Não foi possível gerar um nome disponível." }
-                require(target.createNewFile()) { "Não foi possível criar a imagem." }
-                try { target.writeBytes(bytes) } catch (error: Exception) { target.delete(); throw error }
-                android.media.MediaScannerConnection.scanFile(activity, arrayOf(target.absolutePath), arrayOf("image/png"), null)
-                success("Imagem salva em Documents/Pandora/Imagens editadas.")
             }
             "saveVideoFrame" -> {
                 val name = checkName(request.getString("name"))
