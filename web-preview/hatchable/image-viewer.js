@@ -319,7 +319,7 @@ function peOpen(){
  ready.promise.then(()=>{if(ivCurrent()===f)image.src=ready.src}).catch(()=>ivToast('Não foi possível carregar a imagem original para edição.'));
 }
 function peClose(){
- if(!pandoraEdit)return;
+ if(!pandoraEdit||pandoraEdit.saving)return;
  pandoraEdit.root.remove();pandoraEdit=null;window.removeEventListener('resize',peDraw);
 }
 function peCanvas(){
@@ -383,10 +383,11 @@ function peSave(){
  try{const ctx=result.getContext('2d');if(!ctx)throw Error('Canvas indisponível');ctx.drawImage(source,x,y,w,h,0,0,w,h)}catch(e){fail('Não foi possível preparar a imagem para exportação.');return}
  try{result.toBlob(blob=>{
   if(!blob){fail('Falha ao exportar imagem.');return}
+  if(pandoraEdit!==s)return;
   const url=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=url;a.download=(ivCurrent()?.name||'imagem').replace(/\.[^.]+$/,'')+'-editado.png';
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
-  peClose();
+  s.saving=false;peClose();
  },'image/png')}catch(e){fail('Não foi possível exportar esta imagem. Verifique o formato ou a origem do arquivo.')}
 }
 function peClick(e){
