@@ -531,13 +531,14 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             "archiveList" -> {
                 val archive = resolve(request.getJSONArray("path"))
-                PandoraZipOperations.list(archive).toString()
+                PandoraZipOperations.list(archive, request.optString("password", "")).toString()
             }
             "archiveExtract" -> {
                 val inputs = selected(request)
                 val folder = resolve(request.getJSONArray("destination"))
                 PandoraZipOperations.extract(
-                    inputs, folder, request.optBoolean("separate", true)
+                    inputs, folder, request.optBoolean("separate", true),
+                    request.optString("password", "")
                 ).toString()
             }
             "trash" -> {

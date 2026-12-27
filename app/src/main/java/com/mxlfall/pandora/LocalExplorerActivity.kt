@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -98,6 +99,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -105,6 +107,7 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -166,6 +169,14 @@ class LocalExplorerActivity : ComponentActivity() {
         var dialog by remember { mutableStateOf<String?>(null) }
         var inputName by remember { mutableStateOf("") }
         var target by remember { mutableStateOf<File?>(null) }
+        var archiveMode by remember { mutableStateOf<String?>(null) }
+        var archiveInputs by remember { mutableStateOf<List<File>>(emptyList()) }
+        var archiveDestination by remember { mutableStateOf<File?>(null) }
+        var archiveName by remember { mutableStateOf("") }
+        var archiveSeparate by remember { mutableStateOf(true) }
+        var archivePassword by remember { mutableStateOf("") }
+        var archiveListing by remember { mutableStateOf<JSONObject?>(null) }
+        var archiveError by remember { mutableStateOf<String?>(null) }
         var infoTargets by remember { mutableStateOf<List<File>>(emptyList()) }
         var trashCandidates by remember { mutableStateOf<List<File>>(emptyList()) }
         var batchFiles by remember { mutableStateOf<List<File>>(emptyList()) }
@@ -244,6 +255,7 @@ class LocalExplorerActivity : ComponentActivity() {
         fun goBack() {
             if (busy) return
             when {
+                archiveMode != null -> { archiveMode = null; archivePassword = "" }
                 dialog != null -> dialog = null
                 searchMode -> { searchMode = false; searchTerm = "" }
                 selectionMode -> { selectionMode = false; selected = emptySet() }
@@ -287,6 +299,120 @@ class LocalExplorerActivity : ComponentActivity() {
             options.visibleAndSorted(files).filter {
                 it.name.contains(searchTerm, ignoreCase = true)
             }
+        }
+
+        fun prepareArchive(mode: String, inputs: List<File>) {
+            if (busy || inputs.isEmpty()) return
+            archiveInputs = inputs.toList()
+            archiveDestination = current
+            archiveName = (if (inputs.size == 1) inputs[0].name else current.name) + ".zip"
+            archiveSeparate = true
+            archivePassword = ""
+            archiveListing = null
+            archiveError = null
+            archiveMode = mode
+        }
+
+        fun openArchive(file: File) {
+            if (busy) return
+            prepareArchive("list", listOf(file))
+            busy = true
+            scope.launch {
+                try {
+                    archiveListing = withContext(Dispatchers.IO) { PandoraZipOperations.list(file) }
+                } catch (e: Exception) {
+                    archiveError = e.message ?: "Não foi possível abrir o arquivo."
+                } finally { busy = false }
+            }
+        }
+
+        fun runArchive(mode: String) {
+            if (busy) return
+            val inputs = archiveInputs.toList()
+            val destination = archiveDestination ?: return
+            val name = archiveName.trim()
+            val separate = archiveSeparate
+            val password = archivePassword
+            archiveError = null
+            busy = true
+            scope.launch {
+                try {
+                    val response = withContext(Dispatchers.IO) {
+                        if (mode == "create") PandoraZipOperations.create(inputs, destination, name, 6)
+                        else PandoraZipOperations.extract(inputs, destination, separate, password)
+                    }
+                    notice = response.optString("message")
+                    archiveMode = null
+                    archivePassword = ""
+                    selected = emptySet()
+                    selectionMode = false
+                    refresh++
+                } catch (e: Exception) {
+                    archiveError = e.message ?: "Operação não concluída."
+                } finally { busy = false }
+            }
+        }
+
+        if (archiveMode != null) {
+            val mode = archiveMode!!
+            val listing = archiveListing
+            AlertDialog(
+                onDismissRequest = { if (!busy) { archiveMode = null; archivePassword = "" } },
+                title = { Text(when (mode) {
+                    "create" -> "Compactar"
+                    "list" -> "Conteúdo do arquivo"
+                    else -> "Extrair"
+                }) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (mode == "create") {
+                            OutlinedTextField(archiveName, { archiveName = it }, enabled = !busy,
+                                label = { Text("Nome (.zip, .7z ou .tar.gz)") }, singleLine = true)
+                            Text("Compactação sem senha. RAR somente leitura.")
+                        } else if (mode == "list") {
+                            Text(archiveInputs.firstOrNull()?.name.orEmpty())
+                            if (listing != null) {
+                                val entries = listing.optJSONArray("entries")
+                                val count = listing.optInt("count")
+                                Text("$count item(ns)" + if (count > (entries?.length() ?: 0))
+                                    " (primeiros ${entries?.length()} exibidos)" else "")
+                                LazyColumn(Modifier.heightIn(max = 220.dp)) {
+                                    items(entries?.length() ?: 0) { index ->
+                                        Text(entries?.optJSONObject(index)?.optString("name").orEmpty(),
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(archiveInputs.joinToString("\n") { it.name }, maxLines = 4,
+                                overflow = TextOverflow.Ellipsis)
+                            Text("Destino: ${archiveDestination?.absolutePath.orEmpty()}")
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(archiveSeparate, { archiveSeparate = it }, enabled = !busy)
+                                Text("Criar uma pasta por arquivo")
+                            }
+                            if (archiveInputs.all { it.extension.lowercase() in setOf("zip", "jar", "war") }) {
+                                OutlinedTextField(archivePassword, { archivePassword = it },
+                                    enabled = !busy, label = { Text("Senha do ZIP (opcional)") },
+                                    singleLine = true, visualTransformation = PasswordVisualTransformation())
+                            }
+                        }
+                        if (busy) Text(if (mode == "list") "Carregando…" else "Processando… Aguarde.")
+                        archiveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = !busy, onClick = {
+                        if (mode == "list") { archiveMode = "extract"; archiveError = null }
+                        else runArchive(mode)
+                    }) { Text(if (mode == "create") "Compactar" else "Extrair") }
+                },
+                dismissButton = {
+                    TextButton(enabled = !busy, onClick = { archiveMode = null; archivePassword = "" }) {
+                        Text("Fechar")
+                    }
+                }
+            )
         }
 
         fun chooseFiles(move: Boolean) {
@@ -681,11 +807,23 @@ class LocalExplorerActivity : ComponentActivity() {
                                     )
                                 }
                                 DropdownMenuItem(
-                                    text = { Text("Compactar (em desenvolvimento)") },
+                                    text = { Text("Compactar") },
                                     leadingIcon = { Icon(Icons.Outlined.FolderCopy, contentDescription = null) },
+                                    enabled = selected.isNotEmpty() && !busy,
                                     onClick = {
                                         topMenu = false
-                                        notice = "Compactação estará disponível no módulo Compactador."
+                                        prepareArchive("create", visible.filter { it.absolutePath in selected })
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Extrair") },
+                                    leadingIcon = { Icon(Icons.Outlined.FolderCopy, contentDescription = null) },
+                                    enabled = !busy && selected.isNotEmpty() && visible.filter {
+                                        it.absolutePath in selected
+                                    }.all { it.isFile && PandoraZipOperations.recognizes(it.name) },
+                                    onClick = {
+                                        topMenu = false
+                                        prepareArchive("extract", visible.filter { it.absolutePath in selected })
                                     }
                                 )
                             }
@@ -859,11 +997,23 @@ class LocalExplorerActivity : ComponentActivity() {
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Compactar (em desenvolvimento)") },
+                                    text = { Text("Compactar") },
                                     leadingIcon = { Icon(Icons.Outlined.FolderCopy, contentDescription = null) },
+                                    enabled = selected.isNotEmpty() && !busy,
                                     onClick = {
                                         moreMenu = false
-                                        notice = "Compactação estará disponível no módulo Compactador."
+                                        prepareArchive("create", visible.filter { it.absolutePath in selected })
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Extrair") },
+                                    leadingIcon = { Icon(Icons.Outlined.FolderCopy, contentDescription = null) },
+                                    enabled = !busy && selected.isNotEmpty() && visible.filter {
+                                        it.absolutePath in selected
+                                    }.all { it.isFile && PandoraZipOperations.recognizes(it.name) },
+                                    onClick = {
+                                        moreMenu = false
+                                        prepareArchive("extract", visible.filter { it.absolutePath in selected })
                                     }
                                 )
                                 DropdownMenuItem(
@@ -918,7 +1068,8 @@ class LocalExplorerActivity : ComponentActivity() {
                                                 } else selected + file.absolutePath
                                             } else if (file.isDirectory) {
                                                 navigateTo(file)
-                                            } else openFile(file) { notice = it }
+                                            } else if (PandoraZipOperations.recognizes(file.name)) openArchive(file)
+                                            else openFile(file) { notice = it }
                                         },
                                         onLongClick = {
                                             selectionMode = true
@@ -964,6 +1115,7 @@ class LocalExplorerActivity : ComponentActivity() {
                                                     selected - file.absolutePath
                                                 } else selected + file.absolutePath
                                             } else if (file.isDirectory) navigateTo(file)
+                                            else if (PandoraZipOperations.recognizes(file.name)) openArchive(file)
                                             else openFile(file) { notice = it }
                                         },
                                         onLongClick = {

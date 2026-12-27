@@ -1,0 +1,38 @@
+name: Pandora Archive Validation (no APK)
+on:
+  workflow_dispatch:
+  push:
+    branches: ['correcoes/arquivos-compactados']
+    paths:
+      - 'app/**'
+      - 'web-preview/hatchable/**'
+      - 'scripts/test-archive-adapter.cjs'
+      - '.github/workflows/archive-validation.yml'
+permissions:
+  contents: read
+concurrency:
+  group: pandora-archive-validation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check archive interface
+        run: |
+          node --check web-preview/hatchable/app.js
+          node --check app/src/main/assets/pandora/android-adapter.js
+          node scripts/test-archive-adapter.cjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile and run JVM unit tests only
+        run: gradle :app:testDebugUnitTest --no-daemon --stacktrace
