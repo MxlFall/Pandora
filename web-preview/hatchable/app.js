@@ -27,12 +27,13 @@ const DEMO = {
 const PANDORA_THEMES=[
  ['padrao','Padrão · Preto e dourado'],
  ['sirena','Sirena'],['claro','Claro'],['grafite','Grafite'],
- ['oceano','Oceano'],['floresta','Floresta'],['vibe','Vibe preto e dourado']
+ ['oceano','Oceano'],['floresta','Floresta']
 ];
 const PANDORA_THEME_KEY='pandora.appearance.theme.v1';
 function selectedPandoraTheme(){
  try{
   const id=localStorage.getItem(PANDORA_THEME_KEY)||'padrao';
+  // Retired legacy 'vibe' theme falls back to the official black/gold default.
   return PANDORA_THEMES.some(t=>t[0]===id)?id:'padrao';
  }catch(_){return 'padrao'}
 }
