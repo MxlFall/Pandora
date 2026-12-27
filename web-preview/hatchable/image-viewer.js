@@ -61,7 +61,7 @@ function openImageViewer(name,path){const q=ivImageQueue(name,path);ivOpen(q.ent
 function openStandaloneImage(file){ivOpen([{name:file.name,type:'image',path:[],file,size:file.size,created:null,modified:file.lastModified}],0)}
 function ivOpen(queue,index){
  if(!queue.length)return;ivClose();
- imageViewerState={queue,index,controls:false,orientation:'default',scale:1,angle:0,baseAngle:0,x:0,y:0,fit:1,width:0,height:0};
+ imageViewerState={queue,index,controls:false,orientation:'default',scale:1,angle:0,baseAngle:0,x:0,y:0,fit:1,width:0,height:0,flipX:false,flipY:false};
  $('imageViewer').classList.remove('hidden');ivApplyPrefs();ivSetControls(false);ivLoad();
 }
 function ivClose(){
@@ -86,7 +86,7 @@ function ivThumbs(){
 function ivLoad(){
  const s=imageViewerState,f=ivCurrent(),img=$('imageViewerImage');if(!f)return;
  clearTimeout(ivTapTimer);ivTap=null;ivPointers.clear();ivGesture=null;
- s.scale=1;s.angle=0;s.baseAngle=0;s.x=0;s.y=0;s.fit=1;s.width=0;s.height=0;
+ s.scale=1;s.angle=0;s.baseAngle=0;s.x=0;s.y=0;s.fit=1;s.width=0;s.height=0;s.flipX=false;s.flipY=false;
  $('ivName').textContent=f.name;$('ivMenu').classList.add('hidden');$('ivDialog').classList.add('hidden');
  img.classList.add('hidden');img.removeAttribute('src');$('imageViewerFallback').classList.add('hidden');
  const full=ivReady(f);
@@ -111,7 +111,7 @@ function ivFit(){
  const bw=s.width*cos+s.height*sin,bh=s.width*sin+s.height*cos;
  s.fit=Math.min(el.clientWidth/bw,el.clientHeight/bh);const img=$('imageViewerImage');img.style.width=s.width*s.fit+'px';img.style.height=s.height*s.fit+'px';
 }
-function ivApply(){const s=imageViewerState;if(!s)return;$('imageViewerImage').style.transform='translate('+s.x+'px,'+s.y+'px) rotate('+s.angle+'deg) scale('+s.scale+')'}
+function ivApply(){const s=imageViewerState;if(!s)return;$('imageViewerImage').style.transform='translate('+s.x+'px,'+s.y+'px) rotate('+s.angle+'deg) scale('+(s.flipX?-s.scale:s.scale)+','+(s.flipY?-s.scale:s.scale)+')'}
 function ivReset(angle=0){const s=imageViewerState;if(!s)return;clearTimeout(ivTapTimer);ivTap=null;ivPointers.clear();ivGesture=null;s.scale=1;s.baseAngle=((angle%360)+360)%360;s.angle=s.baseAngle;s.x=0;s.y=0;ivFit();ivApply()}
 function ivIsDefault(s){return Math.abs(s.scale-1)<.01&&Math.abs(s.x)<1&&Math.abs(s.y)<1&&Math.abs(((s.angle+180)%360+360)%360-180)<.01}
 function ivStep(delta){const s=imageViewerState;if(!s)return;const n=s.index+delta;if(n>=0&&n<s.queue.length){s.index=n;ivLoad()}}
@@ -126,7 +126,7 @@ function ivMenu(type,refresh=false){
  const group=(label,body,open=false)=>'<details '+(open?'open':'')+'><summary>'+esc(label)+'</summary><div class="media-submenu">'+body+'</div></details>';
  const bgRows=values=>rows(values.map(([v,label])=>['bg:'+v,ivPrefs.background===v?'check':'unchecked',label]));
  const background=bgRows([['theme','Tema atual']])+'<div class="iv-gray-options"><span>Cinza:</span>'+[25,50,75].map(n=>'<button data-iv-action="bg:gray'+n+'" aria-pressed="'+(ivPrefs.background==='gray'+n)+'">'+n+'%</button>').join('')+'</div>'+bgRows([['checker','Quadriculado'],['black','Preto'],['white','Branco']]);
- const zoom=[['pixels',ivPrefs.pixels?'check':'unchecked','Habilitar Zoom de pixels'],['deep',ivPrefs.deep?'check':'unchecked','Habilitar Zoom aprofundado']];
+ const zoom=[['fit','maximize','Ajustar à tela'],['actual','scan','Tamanho real (100%)'],['resetview','restore','Restaurar visualização'],['flipx','flip-horizontal','Espelhar horizontalmente'],['flipy','flip-vertical','Espelhar verticalmente'],['pixels',ivPrefs.pixels?'check':'unchecked','Habilitar Zoom de pixels'],['deep',ivPrefs.deep?'check':'unchecked','Habilitar Zoom aprofundado']];
  if(type==='rotate')el.innerHTML=rotations;
  else {
   el.innerHTML=group('Girar imagem',rotations)+rows([['properties','info','Propriedades'],['rename','edit','Renomear'],['share','share','Compartilhar'],['external','open','Abrir com'],['locate','folder','Localizar na pasta'],['delete','trash','Apagar'],['copy','copy','Copiar'],['cut','cut','Cortar']])+group('Melhorias',group('Fundo da imagem',background)+group('Zoom',rows(zoom)))+group('Futuramente','<p class="media-pending">Imprimir · Definir como papel de parede</p>');
@@ -178,6 +178,10 @@ function ivHandleAction(action){
   if(action.startsWith('bg:'))ivPref('background',action.slice(3));else ivPref(action,!ivPrefs[action]);
   const menu=$('ivMenu'),open=[...menu.querySelectorAll('details')].map(d=>d.open);ivMenu('more',true);[...menu.querySelectorAll('details')].forEach((d,i)=>d.open=!!open[i]);return;
  }
+ if(action==='fit'){ivReset(imageViewerState.baseAngle||0);$('ivMenu').classList.add('hidden');return}
+ if(action==='actual'){const v=imageViewerState;if(!v)return;v.scale=Math.max(.05,Math.min(ivMaxZoom(),1/Math.max(v.fit,.00001)));v.x=0;v.y=0;ivApply();$('ivMenu').classList.add('hidden');return}
+ if(action==='resetview'){ivReset();imageViewerState.flipX=false;imageViewerState.flipY=false;ivApply();$('ivMenu').classList.add('hidden');return}
+ if(action==='flipx'||action==='flipy'){const v=imageViewerState;if(!v)return;if(action==='flipx')v.flipX=!v.flipX;else v.flipY=!v.flipY;ivApply();$('ivMenu').classList.add('hidden');return}
  if(action==='properties'){ivProperties();return}
  if(['locate','delete','copy','cut'].includes(action)){mediaFileAction(f,action,ivClose,ivToast);return}
  if(action==='right')ivRotate(90);else if(action==='left')ivRotate(-90);else if(action==='180')ivRotate(180);
