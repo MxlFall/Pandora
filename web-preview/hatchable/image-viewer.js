@@ -322,10 +322,12 @@ function peClose(){
  if(!pandoraEdit||pandoraEdit.saving)return;
  pandoraEdit.root.remove();pandoraEdit=null;window.removeEventListener('resize',peDraw);
 }
-function peCanvas(){
- const s=pandoraEdit,canvas=s.root.querySelector('.pe-canvas');
+function peCanvas(exportFull=false){
+ const s=pandoraEdit,canvas=exportFull?document.createElement('canvas'):s.root.querySelector('.pe-canvas');
  const rotated=s.angle%180!==0,w=rotated?s.image.naturalHeight:s.image.naturalWidth,h=rotated?s.image.naturalWidth:s.image.naturalHeight;
- const limit=4096,scale=Math.min(1,limit/Math.max(w,h));
+ // Preview is bounded for responsiveness; export uses original pixels when safe.
+ const limit=exportFull?8192:4096,maxPixels=exportFull?32000000:16777216;
+ const scale=Math.min(1,limit/Math.max(w,h),Math.sqrt(maxPixels/(w*h)));
  canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
  const ctx=canvas.getContext('2d');ctx.save();ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(s.angle*Math.PI/180);
  ctx.filter='brightness('+s.brightness+'%) contrast('+s.contrast+'%) saturate('+s.saturation+'%)';
@@ -375,7 +377,7 @@ function peTool(tool){
 function peSave(){
  const s=pandoraEdit;if(!s||s.saving)return;s.saving=true;const saveButton=s.root.querySelector('[data-pe="save"]');if(saveButton)saveButton.disabled=true;
  const fail=message=>{s.saving=false;if(saveButton)saveButton.disabled=false;ivToast(message)};
- let source;try{source=peCanvas()}catch(e){fail('Não foi possível processar esta imagem.');return}const r=s.rect,applyCrop=s.ratio!==0||r.w<1||r.h<1;
+ let source;try{source=peCanvas(true)}catch(e){fail('Não foi possível processar esta imagem.');return}const r=s.rect,applyCrop=s.ratio!==0||r.w<1||r.h<1;
  const x=applyCrop?Math.round(r.x*source.width):0,y=applyCrop?Math.round(r.y*source.height):0;
  const w=applyCrop?Math.max(1,Math.min(source.width-x,Math.round(r.w*source.width))):source.width;
  const h=applyCrop?Math.max(1,Math.min(source.height-y,Math.round(r.h*source.height))):source.height;
