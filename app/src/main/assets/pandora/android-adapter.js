@@ -299,9 +299,9 @@
     // Never silently clear selections on a partial snapshot: the remaining
     // selected files may simply not have been indexed yet.
     if(!response.partial){
-      for(const tab of tabs){
-        if(tab.kind!=='gallery'||!tab.selected?.size)continue;
-        const available=new Set(indexedMedia.map(f=>galleryFileKey(f)));
+      const selectedTabs=tabs.filter(tab=>tab.kind==='gallery'&&tab.selected?.size);
+      const available=selectedTabs.length?new Set(indexedMedia.map(f=>galleryFileKey(f))):null;
+      for(const tab of selectedTabs){
         for(const selected of tab.selected){
           if(!available.has(selected))tab.selected.delete(selected);
         }
