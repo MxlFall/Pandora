@@ -613,7 +613,6 @@
 :root[data-pandora-theme="grafite"]{--bg:#202226;--card:#303238;--card2:#383b42;--ink:#e8e9eb;--muted:#b2b5bb;--line:#555a63;--bright:#e5e7eb;--media-theme-bg:#202226;color-scheme:dark}
 :root[data-pandora-theme="oceano"]{--bg:#0b202d;--card:#153747;--card2:#204455;--ink:#d7eef4;--muted:#a0c4d0;--line:#426d80;--bright:#8edcf2;--media-theme-bg:#0b202d;color-scheme:dark}
 :root[data-pandora-theme="floresta"]{--bg:#14221b;--card:#24392b;--card2:#2b4535;--ink:#e0ebd5;--muted:#a7bea5;--line:#527055;--bright:#b5dc8c;--media-theme-bg:#14221b;color-scheme:dark}
-:root[data-pandora-theme="vibe"]{--bg:#070707;--card:#191713;--card2:#282115;--ink:#ffd36b;--muted:#c9a451;--line:#806023;--bright:#ffcf4d;--media-theme-bg:#070707;color-scheme:dark}
 :root[data-pandora-theme]{
  --pd-surface:var(--card2);--pd-surface-raised:var(--card);
  --pd-border:var(--line);--pd-focus:var(--bright);
@@ -631,4 +630,3 @@
 .pd-theme-swatch-grafite{background:linear-gradient(135deg,#202226 50%,#e5e7eb 50%)}
 .pd-theme-swatch-oceano{background:linear-gradient(135deg,#0b202d 50%,#8edcf2 50%)}
 .pd-theme-swatch-floresta{background:linear-gradient(135deg,#14221b 50%,#b5dc8c 50%)}
-.pd-theme-swatch-vibe{background:linear-gradient(135deg,#070707 50%,#ffcf4d 50%)}
