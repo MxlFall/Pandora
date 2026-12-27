@@ -630,3 +630,25 @@
 .pd-theme-swatch-grafite{background:linear-gradient(135deg,#202226 50%,#e5e7eb 50%)}
 .pd-theme-swatch-oceano{background:linear-gradient(135deg,#0b202d 50%,#8edcf2 50%)}
 .pd-theme-swatch-floresta{background:linear-gradient(135deg,#14221b 50%,#b5dc8c 50%)}
+
+
+/* Pandora editor: full image viewport, compact contextual footer. */
+.pe-root{position:fixed;inset:0;z-index:12000;display:flex;flex-direction:column;background:#101010;color:#f1dbab;font-family:inherit;box-sizing:border-box}
+.pe-root *{box-sizing:border-box}
+.pe-header{height:48px;flex:none;display:flex;align-items:center;justify-content:space-between;background:#151515;border-bottom:1px solid #6b552b;padding:0 12px;font-size:13px;letter-spacing:.06em}
+.pe-header button{border:0;background:none;color:#e8c878;font-size:24px;min-width:44px;min-height:44px}
+.pe-stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#242424}
+.pe-image-wrap{position:relative;flex:none;max-width:100%;max-height:100%;touch-action:none}
+.pe-canvas{display:block;width:100%;height:100%;object-fit:contain}
+.pe-shade{position:absolute;background:#0009;pointer-events:none}
+.pe-crop{position:absolute;border:2px solid #e8c878;pointer-events:none}
+.pe-grid{width:100%;height:100%;background:linear-gradient(to right,transparent 33.2%,#fff8 33.33%,#fff8 33.5%,transparent 33.6%,transparent 66.5%,#fff8 66.66%,#fff8 66.83%,transparent 67%),linear-gradient(to bottom,transparent 33.2%,#fff8 33.33%,#fff8 33.5%,transparent 33.6%,transparent 66.5%,#fff8 66.66%,#fff8 66.83%,transparent 67%)}
+.pe-controls{flex:none;background:#151515;border-top:1px solid #6b552b;padding-bottom:env(safe-area-inset-bottom,0px)}
+.pe-specific{min-height:52px;display:flex;align-items:center;justify-content:center;padding:6px 10px}
+.pe-ratios{display:flex;gap:7px;overflow-x:auto;max-width:100%;scrollbar-width:thin}
+.pe-ratios button,.pe-tools button{flex:none;border:1px solid #66522f;border-radius:7px;background:#26221a;color:#e8d5ac;padding:9px 12px;font:inherit;font-size:12px}
+.pe-ratios button.active,.pe-tools button.active{border-color:#e8c878;background:#56401e;color:#ffe6ac}
+.pe-tools{display:flex;justify-content:space-evenly;gap:8px;padding:6px 10px 10px;overflow-x:auto;border-top:1px solid #3b3326}
+.pe-tools button{flex:1;min-width:75px}
+.pe-adjust{display:flex;align-items:center;gap:12px;width:100%;font-size:13px}
+.pe-adjust input{flex:1;min-width:0;accent-color:#e8c878}
