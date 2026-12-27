@@ -258,9 +258,10 @@ function measureGalleryImage(file,key){
 function galleryMedia(t){
  const p=galleryPrefs(t),media=[],albums=[],hierarchy=[];
  function walk(path,ancestors){
-  const base=path.at(-1);
-  if(!folderOverrides.has(pathKey(path))&&ancestors.has(base))return {count:0,size:0,cover:null};
-  const next=new Set(ancestors);next.add(base);
+  const base=path.at(-1),location=pathKey(path);
+  // Track complete paths, not folder names: nested folders can share a name.
+  if(ancestors.has(location))return {count:0,size:0,cover:null};
+  const next=new Set(ancestors);next.add(location);
   const direct=[],children=[];
   for(const [name,stored] of itemsAt(path)){
    if(!p.hidden&&name.startsWith('.'))continue;
@@ -318,10 +319,10 @@ function galleryHTML(t,query=''){
  t._galleryVisibleMedia=media;
  const showNames=!inAlbum||p.showNames!==false,original=inAlbum&&p.originalRatio===true;
  const visibleLimit=Math.max(90,Math.min(15000,Number(t.galleryPageLimit)||120));
- const cards=(flat||q?[]:albums.slice(0,visibleLimit).map(a=>'<button class="gallery-tile album-tile '+(a.name.startsWith('.')?'is-hidden':'')+'" data-gallery-album="'+esc(pathKey(a.path))+'"><span class="gallery-cover">'+galleryCover(a.cover)+'</span><span class="gallery-name">'+esc(a.name)+'</span><small class="gallery-count">'+a.count+'</small></button>')).concat(media.slice(0,visibleLimit).map(f=>'<button class="gallery-tile media-tile '+(f.name.startsWith('.')?'is-hidden ':'')+(selectionMode&&t.id===active&&t.selected.has(galleryFileKey(f))?'gallery-selected':'')+'" data-gallery-media="'+esc(galleryFileKey(f))+'" aria-pressed="'+(selectionMode&&t.id===active&&t.selected.has(galleryFileKey(f)))+'"><span class="gallery-cover">'+galleryCover(f)+'</span>'+(selectionMode&&t.id===active?'<span class="gallery-select-mark">'+icon(t.selected.has(galleryFileKey(f))?'check':'unchecked')+'</span>':'')+(showNames?'<span class="gallery-name">'+esc(f.name)+'</span>':'')+'</button>'));
+ const cards=(flat||q?[]:albums.slice(0,visibleLimit).map(a=>'<button class="gallery-tile album-tile '+(a.name.startsWith('.')?'is-hidden':'')+'" data-gallery-album="'+esc(pathKey(a.path))+'"><span class="gallery-cover">'+galleryCover(a.cover)+'</span><span class="gallery-name">'+esc(a.name)+'</span><small class="gallery-count">'+a.count+'</small></button>')).concat(media.slice(0,Math.max(0,visibleLimit-(flat||q?0:albums.length))).map(f=>'<button class="gallery-tile media-tile '+(f.name.startsWith('.')?'is-hidden ':'')+(selectionMode&&t.id===active&&t.selected.has(galleryFileKey(f))?'gallery-selected':'')+'" data-gallery-media="'+esc(galleryFileKey(f))+'" aria-pressed="'+(selectionMode&&t.id===active&&t.selected.has(galleryFileKey(f)))+'"><span class="gallery-cover">'+galleryCover(f)+'</span>'+(selectionMode&&t.id===active?'<span class="gallery-select-mark">'+icon(t.selected.has(galleryFileKey(f))?'check':'unchecked')+'</span>':'')+(showNames?'<span class="gallery-name">'+esc(f.name)+'</span>':'')+'</button>'));
  const crumb=inAlbum?'<div class="gallery-breadcrumb"><button data-gallery-root>'+icon('image')+'<span>Galeria</span></button>'+icon('chevron')+'<span>'+esc(t.path.slice(1).join(' / ')||t.path[0])+'</span></div>':'';
  const heading=q?'<div class="search-result-heading"><strong>'+media.length+' '+(media.length===1?'resultado':'resultados')+'</strong></div>':'';
- const remaining=Math.max(0,albums.length-visibleLimit)+Math.max(0,media.length-visibleLimit);
+ const remaining=Math.max(0,(flat||q?0:albums.length)+media.length-visibleLimit);
  const more=remaining>0?'<button class="gallery-load-more" data-gallery-more>Exibir mais · '+remaining+' restante(s)</button>':'';
  return crumb+heading+'<div class="gallery-grid gallery-'+p.view+' gallery-size-'+p.size+(original?' gallery-original':'')+'" style="--gallery-columns:'+Math.min(8,Math.max(1,Number(p.columns)||5))+'">'+cards.join('')+'</div>'+more+(cards.length?'':'<p class="empty-message">'+(q?'Nenhum resultado encontrado.':'Nenhuma mídia encontrada.')+'</p>')
 }
