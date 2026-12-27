@@ -44,6 +44,8 @@ function ivPref(field,value){ivPrefs[field]=value;vpWrite('pandora.image.setting
 function ivFile(f){return f.file||galleryLocalFiles.get(galleryFileKey(f))}
 function ivSrc(f){if(f.file&&!f.path.length){if(!f.url){const mime=Object.prototype.hasOwnProperty.call(localMime,PandoraFormats.extension(f.name))?localMime[PandoraFormats.extension(f.name)]:f.file.type;f.url=URL.createObjectURL(mime&&mime!==f.file.type?new Blob([f.file],{type:mime}):f.file)}return f.url}return galleryPreview(f)}
 function ivCurrent(){return imageViewerState?.queue[imageViewerState.index]}
+// Layered source documents are view-only; never send them to the flattened image editor.
+function ivIsLayerDocument(f){return /\.(?:psd|psb|ipv)$/i.test(String(f?.name||''))}
 function ivImageQueue(name,path){
  const t=current(),key=pathKey([...path,name]);let entries=[];
  if(t.kind==='gallery'){
@@ -87,6 +89,7 @@ function ivLoad(){
  const s=imageViewerState,f=ivCurrent(),img=$('imageViewerImage');if(!f)return;
  clearTimeout(ivTapTimer);ivTap=null;ivPointers.clear();ivGesture=null;
  s.scale=1;s.angle=0;s.baseAngle=0;s.x=0;s.y=0;s.fit=1;s.width=0;s.height=0;s.flipX=false;s.flipY=false;
+ const editButton=$('ivEdit');if(editButton){editButton.disabled=ivIsLayerDocument(f);editButton.title=ivIsLayerDocument(f)?'Documento com camadas: use o visualizador de camadas':'Editar imagem'}
  $('ivName').textContent=f.name;$('ivMenu').classList.add('hidden');$('ivDialog').classList.add('hidden');
  img.classList.add('hidden');img.removeAttribute('src');$('imageViewerFallback').classList.add('hidden');
  const full=ivReady(f);
@@ -265,7 +268,9 @@ window.addEventListener('resize',()=>{if(imageViewerState){ivFit();ivApply()}});
  * The image remains the primary viewport; controls occupy a compact footer. */
 let pandoraEdit=null;
 function peOpen(){
- const f=ivCurrent(),ready=f&&ivReady(f);
+ const f=ivCurrent();
+ if(ivIsLayerDocument(f)){ivToast('PSD, PSB e IPV são documentos somente de visualização de camadas. O editor de imagens não altera esses arquivos.');return}
+ const ready=f&&ivReady(f);
  if(!ready)return;
  const image=new Image();
  image.onload=()=>{
