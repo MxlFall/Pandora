@@ -329,7 +329,7 @@ function peCanvas(exportFull=false){
  const limit=exportFull?8192:4096,maxPixels=exportFull?32000000:16777216;
  const scale=Math.min(1,limit/Math.max(w,h),Math.sqrt(maxPixels/(w*h)));
  canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
- const ctx=canvas.getContext('2d');ctx.save();ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(s.angle*Math.PI/180);
+ const ctx=canvas.getContext('2d');if(!ctx)throw Error('Canvas indisponível');ctx.save();ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(s.angle*Math.PI/180);
  ctx.filter='brightness('+s.brightness+'%) contrast('+s.contrast+'%) saturate('+s.saturation+'%)';
  const iw=s.image.naturalWidth*scale,ih=s.image.naturalHeight*scale;
  ctx.drawImage(s.image,-iw/2,-ih/2,iw,ih);ctx.restore();
@@ -339,7 +339,7 @@ function peDraw(){
  const s=pandoraEdit;if(!s)return;
  const canvas=peCanvas(),wrap=s.root.querySelector('.pe-image-wrap');
  const stage=s.root.querySelector('.pe-stage');
- const scale=Math.min((stage.clientWidth-16)/canvas.width,(stage.clientHeight-16)/canvas.height);
+ const scale=Math.max(0.01,Math.min(Math.max(1,stage.clientWidth-16)/canvas.width,Math.max(1,stage.clientHeight-16)/canvas.height));
  wrap.style.width=Math.max(1,canvas.width*scale)+'px';wrap.style.height=Math.max(1,canvas.height*scale)+'px';
  peOverlay();
 }
@@ -389,7 +389,7 @@ function peSave(){
  try{result.toBlob(blob=>{
   if(!blob){fail('Falha ao exportar imagem.');return}
   if(pandoraEdit!==s)return;
-  const name=((ivCurrent()?.name||'imagem').replace(/\.[^.]+$/,'').replace(/[^A-Za-z0-9_ -]/g,'_').slice(0,90)||'imagem')+'-editado.png';
+  const name=((ivCurrent()?.name||'imagem').replace(/\.[^.]+$/,'').replace(/[^A-Za-z0-9_ -]/g,'_').slice(0,80)||'imagem')+'-editado.png';
   if(typeof window.PandoraSaveEditedImage==='function'){
    const reader=new FileReader();
    reader.onerror=()=>fail('Não foi possível preparar a imagem para salvar no Android.');
