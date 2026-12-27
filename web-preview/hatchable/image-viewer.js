@@ -129,7 +129,7 @@ function ivMenu(type,refresh=false){
  const zoom=[['pixels',ivPrefs.pixels?'check':'unchecked','Habilitar Zoom de pixels'],['deep',ivPrefs.deep?'check':'unchecked','Habilitar Zoom aprofundado']];
  if(type==='rotate')el.innerHTML=rotations;
  else {
-  el.innerHTML=group('Girar imagem',rotations)+rows([['properties','info','Propriedades'],['rename','edit','Renomear'],['share','share','Compartilhar'],['external','open','Abrir com'],['locate','folder','Localizar na pasta'],['delete','trash','Apagar'],['copy','copy','Copiar'],['cut','cut','Cortar']])+group('Melhorias',group('Fundo da imagem',background)+group('Zoom',rows(zoom)))+group('Futuramente','<p class="media-pending">Imprimir · Definir como papel de parede</p>');
+  el.innerHTML=rows([['edit','edit','Editar imagem']])+group('Girar imagem',rotations)+rows([['properties','info','Propriedades'],['rename','edit','Renomear'],['share','share','Compartilhar'],['external','open','Abrir com'],['locate','folder','Localizar na pasta'],['delete','trash','Apagar'],['copy','copy','Copiar'],['cut','cut','Cortar']])+group('Melhorias',group('Fundo da imagem',background)+group('Zoom',rows(zoom)))+group('Futuramente','<p class="media-pending">Imprimir · Definir como papel de parede</p>');
  }
  el.classList.remove('hidden')
 }
@@ -174,6 +174,7 @@ async function ivOrientation(v){
 }
 function ivHandleAction(action){
  const f=ivCurrent();if(!f)return;
+ if(action==='edit'){window.PandoraImageEditor?.open(f);return}
  if(action.startsWith('bg:')||action==='pixels'||action==='deep'){
   if(action.startsWith('bg:'))ivPref('background',action.slice(3));else ivPref(action,!ivPrefs[action]);
   const menu=$('ivMenu'),open=[...menu.querySelectorAll('details')].map(d=>d.open);ivMenu('more',true);[...menu.querySelectorAll('details')].forEach((d,i)=>d.open=!!open[i]);return;
@@ -249,8 +250,8 @@ function imageViewerKey(e){
  if(!$('ivDialog').classList.contains('hidden'))return;
  if(e.key==='ArrowRight')ivStep(1);else if(e.key==='ArrowLeft')ivStep(-1)
 }
-for(const [id,key] of [['ivBack','back'],['ivDelete','trash'],['ivRotate','rotatecw'],['ivInfo','info'],['ivMore','more']])$(id).innerHTML=icon(key);
-$('ivBack').addEventListener('click',ivClose);$('ivDelete').addEventListener('click',()=>ivHandleAction('delete'));$('ivRotate').addEventListener('click',()=>{if(!imageViewerState)return;ivReset(imageViewerState.baseAngle||0);ivMenu('rotate')});$('ivInfo').addEventListener('click',ivProperties);$('ivMore').addEventListener('click',()=>ivMenu('more'));
+for(const [id,key] of [['ivBack','back'],['ivDelete','trash'],['ivEdit','edit'],['ivRotate','rotatecw'],['ivInfo','info'],['ivMore','more']])$(id).innerHTML=icon(key);
+$('ivBack').addEventListener('click',ivClose);$('ivEdit').addEventListener('click',()=>ivHandleAction('edit'));$('ivDelete').addEventListener('click',()=>ivHandleAction('delete'));$('ivRotate').addEventListener('click',()=>{if(!imageViewerState)return;ivReset(imageViewerState.baseAngle||0);ivMenu('rotate')});$('ivInfo').addEventListener('click',ivProperties);$('ivMore').addEventListener('click',()=>ivMenu('more'));
 $('ivThumbs').addEventListener('click',e=>{const b=e.target.closest('[data-iv-thumb]');if(b){imageViewerState.index=Number(b.dataset.ivThumb);ivLoad()}});
 $('imageViewer').addEventListener('click',e=>{const b=e.target.closest('[data-iv-action]');if(b)ivHandleAction(b.dataset.ivAction)});
 $('imageViewerStage').addEventListener('pointerdown',ivPointerDown);$('imageViewerStage').addEventListener('pointermove',ivPointerMove);for(const event of ['pointerup','pointercancel'])$('imageViewerStage').addEventListener(event,ivPointerUp);

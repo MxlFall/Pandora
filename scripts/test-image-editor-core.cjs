@@ -1,0 +1,25 @@
+const assert=require('node:assert/strict');
+const C=require('../web-preview/hatchable/image-editor-core.js');
+let s=C.state();
+assert.deepEqual(C.geometry(400,300,s).box,{width:400,height:300});
+s.crop={x:.1,y:.2,w:.6,h:.6};
+s=C.rotate(s,90);assert.equal(C.geometry(400,300,s).width,180);
+assert.ok(Math.abs(s.crop.x-.2)<1e-10);
+assert.equal(C.geometry(400,300,s).height,240);
+s=C.rotate(s,-90);assert.ok(Math.abs(s.crop.x-.1)<1e-10);
+const flipped=C.flip(s,'x');assert.ok(Math.abs(flipped.crop.x-.3)<1e-10);
+const square=C.ratioCrop(C.emptyCrop(),400,300,1);
+assert.equal(square.w,.75);assert.equal(square.h,1);
+assert.equal(C.safeSize(4000,3000),true);assert.equal(C.safeSize(8000,8000),false);
+assert.equal(C.safeSize(0,10),false);
+const limited=C.limitedSize(12000,9000);assert.ok(C.safeSize(limited.width,limited.height));
+const history=C.newHistory(C.state());const changed=C.state();changed.adjust.brightness=25;
+history.commit(changed);assert.equal(history.read().adjust.brightness,25);assert.ok(history.undo());assert.equal(history.read().adjust.brightness,0);
+assert.ok(history.redo());assert.equal(history.read().adjust.brightness,25);
+history.undo();history.commit({...C.state(),rotation:90});assert.equal(history.canRedo(),false);
+const original=new Uint8ClampedArray([130,65,20,255,12,34,56,0]);
+const unchanged=new Uint8ClampedArray(original);C.pixels(unchanged,2,1,C.defaultAdjust());assert.deepEqual(unchanged,original);
+const mono=new Uint8ClampedArray(original);C.pixels(mono,2,1,C.combined({...C.state(),filter:'mono'}));assert.equal(mono[0],mono[1]);assert.equal(mono[1],mono[2]);assert.equal(mono[7],0);
+const bright=new Uint8ClampedArray([40,80,120,255]);C.pixels(bright,1,1,{...C.defaultAdjust(),brightness:40});assert.ok(bright[0]>40&&bright[1]>80&&bright[2]>120);assert.equal(bright[3],255);
+for(const name of Object.keys(C.filters)){const data=new Uint8ClampedArray([100,150,200,255]);C.pixels(data,1,1,C.combined({...C.state(),filter:name}));assert.equal(data[3],255)}
+console.log('Image editor core: geometry, crop, flips, history, limits, adjustments and filters passed.');

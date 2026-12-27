@@ -75,7 +75,7 @@ tasks.register("syncPandoraVisual") {
         require(source.isDirectory) { "Hatchable visual snapshot not found." }
         require(target.isDirectory || target.mkdirs()) { "Cannot prepare Android visual assets." }
         val shared = listOf(
-            "app.js", "formats.js", "image-viewer.js",
+            "app.js", "formats.js", "image-viewer.js", "image-editor-core.js", "image-editor.js", "image-editor.css",
             "style.css", "manifest.webmanifest"
         )
         for (name in shared) {
@@ -92,6 +92,9 @@ tasks.register("syncPandoraVisual") {
             .replace("src=\"/formats.js\"", "src=\"/pandora/formats.js\"")
             .replace("src=\"/app.js\"", "src=\"/pandora/app.js\"")
             .replace("src=\"/image-viewer.js\"", "src=\"/pandora/image-viewer.js\"")
+            .replace("href=\"/image-editor.css\"", "href=\"/pandora/image-editor.css\"")
+            .replace("src=\"/image-editor-core.js\"", "src=\"/pandora/image-editor-core.js\"")
+            .replace("src=\"/image-editor.js\"", "src=\"/pandora/image-editor.js\"")
             .replace("</body></html>",
                 "<script src=\"/pandora/android-adapter.js\" defer></script></body></html>")
         require(html.contains("android-adapter.js")) { "Cannot install native UI adapter." }

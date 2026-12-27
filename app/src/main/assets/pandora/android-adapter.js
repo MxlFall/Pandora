@@ -43,17 +43,16 @@
     callbacks.delete(id);
     callback(asJson(raw));
   };
-  function perform(command, payload, onDone) {
-    if (working) { toast('Uma operação está em andamento.'); return; }
+  function perform(command, payload, onDone, quiet=false) {
+    if (working) { if(onDone)onDone({ok:false,message:'Uma operação está em andamento.'});else toast('Uma operação está em andamento.'); return; }
     working = true;
     const id = 'native' + (++counter);
     callbacks.set(id, response => {
       working = false;
-      dirCache.clear();
-      metadataCache.clear();
+      if(!quiet){dirCache.clear();metadataCache.clear();}
       if (onDone) onDone(response);
       else { toast(response.message || 'Operação concluída.'); render(); }
-      if (response.ok && current()?.kind==='gallery') requestMediaIndex(true);
+      if (!quiet&&response.ok && current()?.kind==='gallery') requestMediaIndex(true);
     });
     try {
       android.submit(id, command, JSON.stringify(payload));
@@ -177,6 +176,32 @@
   window.PandoraSaveVideoFrame = (name,png,notify) => {
     if(working){notify('Uma operação está em andamento.');return}
     perform('saveVideoFrame',{name,png},r=>notify(r.message||'Não foi possível salvar a captura.'));
+  };
+  // Export a copy in bounded chunks; never send a full-resolution image as
+  // one enormous JSON payload across the JavaScript bridge.
+  window.PandoraSaveEditedImage = async (job,onProgress) => {
+    const invoke=(name,payload,quiet=true)=>new Promise(resolve=>perform(name,payload,resolve,quiet));
+    const blob=job.blob;
+    if(!blob||blob.size<1||blob.size>64*1024*1024)return {ok:false,message:'Cópia vazia ou maior que 64 MiB.'};
+    const destination=job.destination==='source'&&isNativeFolder(job.file.path)?'source':'pictures';
+    let session;
+    try{
+      const opened=await invoke('imageEditBegin',{destination,folder:job.file.path||[],name:job.name,mime:job.mime,total:blob.size,width:job.width,height:job.height});
+      if(!opened.ok)throw Error(opened.message||'Destino não disponível.');
+      session=opened.session;
+      const chunk=256*1024;
+      for(let offset=0;offset<blob.size;offset+=chunk){
+        const bytes=new Uint8Array(await blob.slice(offset,offset+chunk).arrayBuffer());
+        let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+        const response=await invoke('imageEditChunk',{session,offset,bytes:btoa(binary)});
+        if(!response.ok||response.written!==offset+bytes.length)throw Error(response.message||'Falha na transferência da imagem.');
+        onProgress?.('Gravando cópia… '+Math.round(response.written/blob.size*100)+'%');
+      }
+      onProgress?.('Validando imagem…');
+      const result=await invoke('imageEditFinish',{session},false);
+      if(!result.ok)throw Error(result.message||'Falha ao validar a cópia.');
+      session=null;render();return result;
+    }catch(e){if(session)await invoke('imageEditAbort',{session});return {ok:false,message:e.message||'Não foi possível salvar a imagem.'}}
   };
   window.PandoraMediaShare = (file,notify) => {
     if(!isNativeFolder(file.path)){notify('Arquivo sem acesso nativo.');return}
@@ -737,6 +762,7 @@
       if(!r.ok)toast(r.message||'Nenhum aplicativo disponível para este vídeo.');
     });
   window.pandoraAndroidBack = function() {
+    if(window.PandoraImageEditor?.isOpen())return window.PandoraImageEditor.back();
     if(typeof videoViewerState!=='undefined'&&videoViewerState){
       vpBack();return true;
     }

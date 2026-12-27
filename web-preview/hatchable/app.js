@@ -41,6 +41,7 @@ function selectionActions(){
  const singleFile=items.length===1&&items[0][1]!=='folder',options=[];
  if(items.every(([name,type])=>type==='app'&&PandoraFormats.identify(name,type).installable))options.push(['Instalar','install']);
  if(singleFile)options.push(['Abrir como　›','openas']);
+ if(singleFile&&items[0][1]==='image')options.push(['Editar imagem','imageedit']);
  if(uniformSelection('video',2))options.push(['Reproduzir em sequência','playsequence']);
  if(uniformSelection('audio',2))options.push(['Reproduzir playlist','playlist']);
  if(uniformSelection('image',2))options.push(['Reproduzir slide','slideshow']);
@@ -864,7 +865,7 @@ function render(){
  $('backBtn').style.opacity=1;$('backBtn').innerHTML=icon(sel?'close':'back');$('backBtn').setAttribute('aria-label',sel?'Cancelar seleção':'Voltar');
  const all=gallery?(t._galleryVisibleMedia||[]):itemList(t),checked=all.length>0&&all.every(x=>t.selected.has(gallery?galleryFileKey(x):x.name));
  $('searchBtn').innerHTML=sel?icon(checked?'check':'unchecked'):searchIcon;$('searchBtn').setAttribute('aria-label',sel?'Marcar todos / Desmarcar todos':'Pesquisar');
- $('normalBottom').classList.toggle('hidden',!home);$('selectionBottom').classList.toggle('hidden',!sel||gallery||isTrash(t));$('gallerySelectionBottom').classList.toggle('hidden',!sel||!gallery);if(gallery&&sel){const picked=gallerySelected(t);$('gallerySelectionBottom').querySelectorAll('button').forEach(b=>{b.disabled=!picked.length||(b.dataset.gallerySelectionAction==='locate'&&!picked.every(f=>pathKey(f.path)===pathKey(picked[0].path)))})}$('trashBottom').classList.toggle('hidden',!sel||!isTrash(t));$('trashBottom').querySelectorAll('button').forEach(b=>b.disabled=!t.selected.size);
+ $('normalBottom').classList.toggle('hidden',!home);$('selectionBottom').classList.toggle('hidden',!sel||gallery||isTrash(t));$('gallerySelectionBottom').classList.toggle('hidden',!sel||!gallery);if(gallery&&sel){const picked=gallerySelected(t);$('gallerySelectionBottom').querySelectorAll('button').forEach(b=>{b.disabled=!picked.length||(b.dataset.gallerySelectionAction==='edit'&&(picked.length!==1||picked[0].type!=='image'))||(b.dataset.gallerySelectionAction==='locate'&&!picked.every(f=>pathKey(f.path)===pathKey(picked[0].path)))})}$('trashBottom').classList.toggle('hidden',!sel||!isTrash(t));$('trashBottom').querySelectorAll('button').forEach(b=>b.disabled=!t.selected.size);
  $('pasteBottom').classList.toggle('hidden',!clipboard||sel||t.kind!=='folder'||isTrash(t));
  $('selectionBottom').querySelectorAll('button').forEach(b=>{const blocked=b.dataset.operation==='rename'&&mixedSelection(t);b.disabled=!t.selected.size||blocked;b.title=blocked?'Selecione apenas pastas ou apenas arquivos para renomear.':''});
  $('tabs').querySelector('.tab.active')?.scrollIntoView({inline:'nearest',block:'nearest'});
@@ -875,7 +876,7 @@ function hideMenu(){$('menu').classList.add('hidden');$('overlay').classList.add
 function positionMenu(){const m=$('menu'),r=$('moreBtn').getBoundingClientRect(),a=$('app').getBoundingClientRect();m.style.top=Math.round(r.bottom-a.top+2)+'px';m.style.right=Math.max(5,Math.round(a.right-r.right))+'px'}
 function showMenu(options,head='Opções'){const m=$('menu');m.classList.remove('visual-menu','new-menu','selection-menu');if(head==='Novo'||head==='Abrir como')m.classList.add('new-menu');if(selectionMode)m.classList.add('selection-menu');m.innerHTML=(head==='Novo'||head==='Abrir como'?'<div class="menu-heading"><button data-menu="main" aria-label="Voltar">'+icon('back')+'</button>'+iconLabel(head==='Novo'?'plus':'open',head)+'</div>':'')+options.filter(([label,action])=>!(head==='Novo'&&action==='main')).map(([label,action])=>'<button class="submenu-row" data-menu="'+esc(action)+'">'+iconLabel(actionIcons[action]||'info',esc(label.replace(/\s*›$/,'')))+(label.endsWith('›')?icon('chevron'):'')+'</button>').join('');positionMenu();m.classList.remove('hidden');$('overlay').classList.remove('hidden')}
 function mainMenu(){
- if(current().kind==='gallery'){if(selectionMode){const picked=gallerySelected(current());const options=[['Propriedades','galleryselected:info'],['Localizar na pasta','galleryselected:locate']];if(picked.length&&picked.every(f=>f.type==='video'))options.unshift(['Reproduzir em sequência','galleryselected:play']);if(picked.length)options.push(['Reproduzir slider','galleryselected:slide']);showMenu(options);return}const options=[['Visualização　›','visual'],['Filtrar mídia','galleryfilter'],['Selecionar','select']];if(current().path.length)options.push(['Reproduzir slider','galleryslide']);showMenu(options);return}
+ if(current().kind==='gallery'){if(selectionMode){const picked=gallerySelected(current());const options=[['Propriedades','galleryselected:info'],['Localizar na pasta','galleryselected:locate']];if(picked.length===1&&picked[0].type==='image')options.unshift(['Editar imagem','galleryselected:edit']);if(picked.length&&picked.every(f=>f.type==='video'))options.unshift(['Reproduzir em sequência','galleryselected:play']);if(picked.length)options.push(['Reproduzir slider','galleryselected:slide']);showMenu(options);return}const options=[['Visualização　›','visual'],['Filtrar mídia','galleryfilter'],['Selecionar','select']];if(current().path.length)options.push(['Reproduzir slider','galleryslide']);showMenu(options);return}
  if(isTrash(current())&&!selectionMode){showMenu([['Limpar tudo','emptytrash'],['Visualizar　›','visual'],['Selecionar','select'],['Selecionar por extensão','selectextension']]);return}
  if(isTrash(current())&&selectionMode){showMenu([],'Opções de seleção');$('menu').insertAdjacentHTML('beforeend','<div class="menu-head">Use as ações da barra inferior.</div>');return}
  if(selectionMode){const actions=selectionActions();if(actions.length){showMenu(actions,'Opções de seleção');return}showMenu([],'Opções de seleção');$('menu').insertAdjacentHTML('beforeend','<div class="menu-head">'+(current().selected.size?'Nenhuma opção disponível.':'Selecione pastas ou arquivos.')+'</div>');return}
@@ -1002,6 +1003,7 @@ function applyExtensionSelection(){
  clearSearch();t.selected.clear();names.forEach(n=>t.selected.add(n));selectionMode=true;extensionContext=null;closeModal();render()
 }
 function command(action){const t=current();
+ if(action==='imageedit'){const picked=chosenItems(t);if(picked.length===1&&picked[0][1]==='image'){const [name]=picked[0],file={name,type:'image',path:[...t.path]};hideMenu();window.PandoraImageEditor?.open(file)}return}
  if(t.kind==='gallery'&&action.startsWith('galleryselected:')){hideMenu();gallerySelectionAction(action.split(':')[1]);return}
  if(t.kind==='gallery'&&action==='select'){hideMenu();t.gallerySelectionQuery=searchQuery(t);clearSearch();t.selected.clear();selectionMode=true;render();return}
  if(t.kind==='gallery'&&action==='selectall'){hideMenu();const keys=(t._galleryVisibleMedia||[]).map(galleryFileKey);selectionMode=true;if(keys.length&&keys.every(k=>t.selected.has(k)))t.selected.clear();else keys.forEach(k=>t.selected.add(k));render();return}
@@ -1336,6 +1338,7 @@ document.addEventListener('click',e=>{if(longClickBlocked&&$('pages').contains(e
 function gallerySelected(t=current()){return (t._galleryVisibleMedia||[]).filter(f=>t.selected.has(galleryFileKey(f)))}
 function gallerySelectionAction(action){
  const t=current(),picked=gallerySelected(t);if(!picked.length)return;
+ if(action==='edit'){if(picked.length!==1||picked[0].type!=='image'){toast('Selecione uma imagem.');return}window.PandoraImageEditor?.open(picked[0]);return}
  if(action==='play'){if(!picked.every(f=>f.type==='video')){toast('Selecione apenas vídeos.');return}exitSelection();openVideoQueue(picked);return}
  if(action==='slide'){gallerySlideDialog();return}
  if(action==='locate'){
@@ -1371,7 +1374,7 @@ $('modalClose').addEventListener('click',closeModal);$('modal').addEventListener
  if($('archiveLevelOptions')&&!e.target.closest('.archive-level-field')){$('archiveLevelOptions').classList.add('hidden');$('archiveLevelToggle').setAttribute('aria-expanded','false')}
  const t=current(),create=e.target.closest('[data-confirm-create]');
  const target=e.target.closest('[data-open-target]'),step=e.target.closest('[data-queue-step]'),queueItem=e.target.closest('[data-queue-index]');
- if(target&&specialContext?.action==='openas'){const first=specialContext.items[0],name=target.dataset.openTarget,category=specialContext.category;if(!OPEN_AS_TARGETS[category]?.some(x=>x[1]===name))return;modal(name,'<div class="media-queue-display">'+icon(target.dataset.targetIcon)+'<strong>'+esc(first.name)+'</strong></div>');return}
+ if(target&&specialContext?.action==='openas'){const first=specialContext.items[0],name=target.dataset.openTarget,category=specialContext.category;if(category==='image'&&target.dataset.targetIcon==='edit'){const file={name:first.name,type:'image',path:[...specialContext.path]};closeModal();window.PandoraImageEditor?.open(file);return}if(!OPEN_AS_TARGETS[category]?.some(x=>x[1]===name))return;modal(name,'<div class="media-queue-display">'+icon(target.dataset.targetIcon)+'<strong>'+esc(first.name)+'</strong></div>');return}
  if((step||queueItem)&&specialContext){const c=specialContext;c.index=queueItem?Number(queueItem.dataset.queueIndex):Math.max(0,Math.min(c.items.length-1,c.index+Number(step.dataset.queueStep)));queueDialog();return}
  if(e.target.closest('[data-confirm-extract]')){applyExtract();return}
  if(e.target.closest('[data-confirm-install]')){closeModal();exitSelection();return}

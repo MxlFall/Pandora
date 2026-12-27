@@ -107,7 +107,8 @@ class PandoraWebActivity : ComponentActivity() {
 
         val allowedAssets = setOf(
             "index.html", "style.css", "app.js", "formats.js",
-            "image-viewer.js", "android-adapter.js", "manifest.webmanifest"
+            "image-viewer.js", "image-editor-core.js", "image-editor.js", "image-editor.css",
+            "android-adapter.js", "manifest.webmanifest"
         )
         val assetLoader = WebViewAssetLoader.Builder()
             .setDomain("appassets.androidplatform.net")

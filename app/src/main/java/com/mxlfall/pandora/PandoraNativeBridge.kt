@@ -32,6 +32,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         const val ORIGIN = "https://appassets.androidplatform.net"
     }
 
+    private val imageExport = PandoraImageExport()
     private val mediaFiles = ConcurrentHashMap<String, File>()
     private val rpgSessionKeys = ConcurrentHashMap<String, String>()
     private fun rpgKeyScope(file: File): String {
@@ -68,6 +69,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     internal fun close() {
         responder = null
         workers.shutdownNow()
+        imageExport.close()
         mediaWorker.shutdownNow()
         mediaFiles.clear()
         rpgSessionKeys.clear()
@@ -429,6 +431,42 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 activity, rootFiles, ::registerThumbnail,
                 request.optBoolean("force", false)
             )
+            "imageEditBegin" -> {
+                val folder = if (request.optString("destination") == "source") {
+                    resolve(request.getJSONArray("folder"))
+                } else {
+                    val storage = rootFiles["Armazenamento interno"]?.canonicalFile
+                        ?: error("Armazenamento interno indisponível.")
+                    val destination = File(storage, "Pictures/Pandora/Editadas").canonicalFile
+                    require(PandoraPathPolicy.isChild(storage.canonicalPath, destination.canonicalPath)) {
+                        "Destino fora do armazenamento autorizado."
+                    }
+                    require(destination.isDirectory || destination.mkdirs()) { "Não foi possível criar a pasta de imagens editadas." }
+                    destination
+                }
+                val session = imageExport.begin(folder, request.getString("name"),
+                    request.getString("mime"), request.getLong("total"),
+                    request.getInt("width"), request.getInt("height"))
+                JSONObject().put("ok", true).put("session", session).toString()
+            }
+            "imageEditChunk" -> {
+                val written = imageExport.append(request.getString("session"),
+                    request.getLong("offset"), request.getString("bytes"))
+                JSONObject().put("ok", true).put("written", written).toString()
+            }
+            "imageEditFinish" -> {
+                val saved = imageExport.finish(request.getString("session")) { file, mime, width, height ->
+                    val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(file.absolutePath, options)
+                    options.outWidth == width && options.outHeight == height && options.outMimeType == mime
+                }
+                runCatching { android.media.MediaScannerConnection.scanFile(activity, arrayOf(saved.absolutePath), null, null) }
+                success("Cópia salva: ${saved.name}")
+            }
+            "imageEditAbort" -> {
+                imageExport.abort(request.getString("session"))
+                success("Exportação cancelada.")
+            }
             "saveVideoFrame" -> {
                 val name = checkName(request.getString("name"))
                 require(name.matches(Regex("Quadro_[A-Za-z0-9_-]+\\.png"))) { "Nome da captura inválido." }

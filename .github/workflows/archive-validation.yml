@@ -1,4 +1,4 @@
-name: Pandora Archive Validation (no APK)
+name: Pandora Corrections Validation (no APK)
 on:
   workflow_dispatch:
   push:
@@ -7,6 +7,7 @@ on:
       - 'app/**'
       - 'web-preview/hatchable/**'
       - 'scripts/test-archive-adapter.cjs'
+      - 'scripts/test-image-editor-*.cjs'
       - '.github/workflows/archive-validation.yml'
 permissions:
   contents: read
@@ -24,6 +25,19 @@ jobs:
           node --check web-preview/hatchable/app.js
           node --check app/src/main/assets/pandora/android-adapter.js
           node scripts/test-archive-adapter.cjs
+      - name: Check image editor model and integration
+        run: |
+          node --check web-preview/hatchable/image-editor.js
+          node --check web-preview/hatchable/image-viewer.js
+          node scripts/test-image-editor-core.cjs
+          npm install --prefix "$RUNNER_TEMP/pandora-editor" --no-save playwright@1.51.1
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/pandora-editor/node_modules/playwright"
+          if command -v google-chrome >/dev/null; then
+            export CHROMIUM_PATH="$(command -v google-chrome)"
+          else
+            "$RUNNER_TEMP/pandora-editor/node_modules/.bin/playwright" install --with-deps chromium
+          fi
+          node scripts/test-image-editor-browser.cjs
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
