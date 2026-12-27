@@ -359,7 +359,7 @@ function peTool(tool){
  const s=pandoraEdit;if(!s)return;s.tool=tool;
  s.root.querySelectorAll('[data-pe-tool]').forEach(b=>b.classList.toggle('active',b.dataset.peTool===tool));
  const area=s.root.querySelector('.pe-specific');
- if(tool==='crop')area.innerHTML='<div class="pe-ratios">'+[['Livre',0],['Original',-1],['1:1',1],['4:3',4/3],['3:2',3/2],['5:4',5/4],['16:9',16/9],['21:9',21/9],['9:16',9/16],['2:3',2/3]].map(([label,value])=>'<button data-pe-ratio="'+value+'" data-pe-label="'+label+'">'+label+'</button>').join('')+'</div>';
+ if(tool==='crop')area.innerHTML='<div class="pe-ratios">'+[['Livre',0],['Original',-1],['1:1',1],['4:3',4/3],['3:2',3/2],['5:4',5/4],['16:9',16/9],['21:9',21/9]].map(([label,value])=>'<button data-pe-ratio="'+value+'" data-pe-label="'+label+'" class="'+(s.ratioLabel===label?'active':'')+'">'+(s.ratioLabel===label&&s.ratio>0&&s.ratio<1&&value>1?label.split(':').reverse().join(':'):label)+'</button>').join('')+'</div>';
  else if(tool==='rotate')area.innerHTML='<div class="pe-ratios"><button data-pe-rotate="-90">↶ 90°</button><button data-pe-rotate="90">↷ 90°</button></div>';
  else area.innerHTML='<label class="pe-adjust">Brilho <input type="range" min="20" max="200" value="'+s.brightness+'" data-pe-brightness> <span>'+s.brightness+'%</span></label>';
  area.querySelector('[data-pe-brightness]')?.addEventListener('input',e=>{s.brightness=Number(e.target.value);area.querySelector('span').textContent=s.brightness+'%';peDraw()});
