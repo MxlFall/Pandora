@@ -295,18 +295,9 @@
     if(signature===mediaSignature)return;
     mediaSignature=signature;
     indexedMedia=normalizeMedia(rows);
-    // Keep selection consistent with the refreshed native catalogue.
-    // Never silently clear selections on a partial snapshot: the remaining
-    // selected files may simply not have been indexed yet.
-    if(!response.partial){
-      const selectedTabs=tabs.filter(tab=>tab.kind==='gallery'&&tab.selected?.size);
-      const available=selectedTabs.length?new Set(indexedMedia.map(f=>galleryFileKey(f))):null;
-      for(const tab of selectedTabs){
-        for(const selected of tab.selected){
-          if(!available.has(selected))tab.selected.delete(selected);
-        }
-      }
-    }
+    // The native index is bounded (and can be truncated), so absence from
+    // this listing is NOT proof that a selected file was deleted. Preserve
+    // selections across refreshes; explicit user actions manage them.
     galleryRevision++;
     galleryCache.clear();
     // Paint the first snapshot promptly. Subsequent partial/full responses
