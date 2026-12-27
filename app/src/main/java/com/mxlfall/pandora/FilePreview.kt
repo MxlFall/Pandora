@@ -97,6 +97,10 @@ private fun loadBitmap(ctx: Context, file: File): Bitmap? {
     return try {
         when {
             ext in photoTypes -> decodeScaled(target)
+            ext == "psd" || ext == "psb" -> {
+                val preview = PandoraPsdPreview.png(target, maxSide = 160)
+                BitmapFactory.decodeByteArray(preview, 0, preview.size)
+            }
             ext in videoTypes -> ThumbnailUtils.createVideoThumbnail(target, Size(160, 160), null)
             ext in audioTypes -> {
                 val retriever = MediaMetadataRetriever()
@@ -146,7 +150,7 @@ internal fun FilePreview(file: File, size: Dp, modifier: Modifier = Modifier) {
             val ext = file.extension.lowercase()
             val icon = when {
                 file.isDirectory -> Icons.Outlined.Folder
-                ext in photoTypes -> Icons.Outlined.ImageIcon
+                ext in photoTypes || ext == "psd" || ext == "psb" -> Icons.Outlined.ImageIcon
                 ext in videoTypes -> Icons.Outlined.Movie
                 ext in audioTypes -> Icons.Outlined.AudioFile
                 ext == "apk" -> Icons.Outlined.Android
