@@ -265,8 +265,8 @@ window.addEventListener('resize',()=>{if(imageViewerState){ivFit();ivApply()}});
  * The image remains the primary viewport; controls occupy a compact footer. */
 let pandoraEdit=null;
 function peOpen(){
- const f=ivCurrent(),src=f&&ivSrc(f);
- if(!src)return;
+ const f=ivCurrent(),ready=f&&ivReady(f);
+ if(!ready)return;
  const image=new Image();
  image.onload=()=>{
   if(pandoraEdit)return;
@@ -283,8 +283,9 @@ function peOpen(){
    if(!pandoraEdit||pandoraEdit.tool!=='crop')return;
    const bounds=wrap.getBoundingClientRect(),r=pandoraEdit.rect;
    const x=(e.clientX-bounds.left)/bounds.width,y=(e.clientY-bounds.top)/bounds.height;
-   const nearRight=Math.abs(x-(r.x+r.w))<.09,nearBottom=Math.abs(y-(r.y+r.h))<.09;
-   const nearLeft=Math.abs(x-r.x)<.09,nearTop=Math.abs(y-r.y)<.09;
+   if(x<r.x-.025||x>r.x+r.w+.025||y<r.y-.025||y>r.y+r.h+.025)return;
+   const nearRight=Math.abs(x-(r.x+r.w))<.045,nearBottom=Math.abs(y-(r.y+r.h))<.045;
+   const nearLeft=Math.abs(x-r.x)<.045,nearTop=Math.abs(y-r.y)<.045;
    peSnapshot();drag={x,y,rect:{...r},mode:nearRight||nearBottom||nearLeft||nearTop?'resize':'move',nearRight,nearBottom,nearLeft,nearTop};
    wrap.setPointerCapture(e.pointerId);
   });
@@ -315,7 +316,7 @@ function peOpen(){
   window.addEventListener('resize',peDraw);
  };
  image.onerror=()=>ivToast('Não foi possível abrir esta imagem para edição.');
- image.src=src;
+ ready.promise.then(()=>{if(ivCurrent()===f)image.src=ready.src}).catch(()=>ivToast('Não foi possível carregar a imagem original para edição.'));
 }
 function peClose(){
  if(!pandoraEdit)return;
@@ -373,19 +374,19 @@ function peTool(tool){
 }
 function peSave(){
  const s=pandoraEdit;if(!s)return;
- const source=peCanvas(),r=s.rect,applyCrop=s.ratio!==0||r.w<1||r.h<1;
+ let source;try{source=peCanvas()}catch(e){ivToast('Não foi possível processar esta imagem.');return}const r=s.rect,applyCrop=s.ratio!==0||r.w<1||r.h<1;
  const x=applyCrop?Math.round(r.x*source.width):0,y=applyCrop?Math.round(r.y*source.height):0;
  const w=applyCrop?Math.max(1,Math.min(source.width-x,Math.round(r.w*source.width))):source.width;
  const h=applyCrop?Math.max(1,Math.min(source.height-y,Math.round(r.h*source.height))):source.height;
  const result=document.createElement('canvas');result.width=w;result.height=h;
  result.getContext('2d').drawImage(source,x,y,w,h,0,0,w,h);
- result.toBlob(blob=>{
+ try{result.toBlob(blob=>{
   if(!blob){ivToast('Falha ao exportar imagem.');return}
   const url=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=url;a.download=(ivCurrent()?.name||'imagem').replace(/\.[^.]+$/,'')+'-editado.png';
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
   peClose();
- },'image/png');
+ },'image/png')}catch(e){ivToast('Não foi possível exportar esta imagem. Verifique o formato ou a origem do arquivo.')}
 }
 function peClick(e){
  const b=e.target.closest('button');if(!b||!pandoraEdit)return;
