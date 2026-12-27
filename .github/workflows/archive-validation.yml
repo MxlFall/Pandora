@@ -8,6 +8,8 @@ on:
       - 'web-preview/hatchable/**'
       - 'scripts/test-archive-adapter.cjs'
       - 'scripts/test-image-editor-*.cjs'
+      - 'scripts/test-layer-document.cjs'
+      - 'scripts/layer-fixtures.cjs'
       - '.github/workflows/archive-validation.yml'
 permissions:
   contents: read
@@ -30,6 +32,8 @@ jobs:
           node --check web-preview/hatchable/image-editor.js
           node --check web-preview/hatchable/image-viewer.js
           node scripts/test-image-editor-core.cjs
+          node scripts/test-layer-document.cjs
+          node --check web-preview/hatchable/layer-viewer.js
           npm install --prefix "$RUNNER_TEMP/pandora-editor" --no-save playwright@1.51.1
           export PLAYWRIGHT_MODULE="$RUNNER_TEMP/pandora-editor/node_modules/playwright"
           if command -v google-chrome >/dev/null; then

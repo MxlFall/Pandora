@@ -66,6 +66,7 @@ function ivOpen(queue,index){
 }
 function ivClose(){
  if(!imageViewerState)return;
+ window.PandoraLayerViewer?.close();
  for(const f of imageViewerState.queue)if(f.url)URL.revokeObjectURL(f.url);
  clearTimeout(ivTapTimer);ivTap=null;ivPointers.clear();ivGesture=null;
  ivDecoded.clear();imageViewerState=null;$('imageViewerImage').removeAttribute('src');$('imageViewer').classList.add('hidden');$('ivMenu').classList.add('hidden');$('ivDialog').classList.add('hidden');$('ivToast').classList.add('hidden');
@@ -89,6 +90,7 @@ function ivLoad(){
  s.scale=1;s.angle=0;s.baseAngle=0;s.x=0;s.y=0;s.fit=1;s.width=0;s.height=0;
  $('ivName').textContent=f.name;$('ivMenu').classList.add('hidden');$('ivDialog').classList.add('hidden');
  img.classList.add('hidden');img.removeAttribute('src');$('imageViewerFallback').classList.add('hidden');
+ window.PandoraLayerViewer?.close();
  const full=ivReady(f);
  const thumbnail=galleryPreview(f);
  img.onload=()=>{if(ivCurrent()!==f)return;s.width=img.naturalWidth;s.height=img.naturalHeight;img.classList.remove('hidden');ivFit();ivApply()};
@@ -96,13 +98,14 @@ function ivLoad(){
  if(thumbnail&&full&&thumbnail!==full.src){img.src=thumbnail;if(img.complete&&img.naturalWidth)img.onload()}
  if(!full){if(!thumbnail)ivFallback(f)}
  else full.promise.then(()=>{
-  if(ivCurrent()!==f)return;
+  if(ivCurrent()!==f||window.PandoraLayerViewer?.usingComposition())return;
   img.onerror=()=>{if(ivCurrent()===f)ivFallback(f)};
   img.src=full.src;
   if(img.complete&&img.naturalWidth)img.onload();
   ivPreloadNeighbors();
- }).catch(()=>{if(ivCurrent()===f&&(!thumbnail||img.classList.contains('hidden')))ivFallback(f)});
+ }).catch(()=>{if(ivCurrent()===f&&!window.PandoraLayerViewer?.usingComposition()&&(!thumbnail||img.classList.contains('hidden')))ivFallback(f)});
  ivThumbs();
+ window.PandoraLayerViewer?.attach(f,full);
 }
 function ivFallback(f){$('imageViewerImage').classList.add('hidden');const el=$('imageViewerFallback');el.innerHTML=icon('image')+'<span>'+esc(f.name)+'</span><span>Não foi possível visualizar esta imagem.</span>';el.classList.remove('hidden')}
 function ivFit(){
@@ -246,7 +249,7 @@ function ivPointerUp(e){
  }
 }
 function imageViewerKey(e){
- if(e.key==='Escape'){if(!$('ivDialog').classList.contains('hidden'))$('ivDialog').classList.add('hidden');else if(!$('ivMenu').classList.contains('hidden'))$('ivMenu').classList.add('hidden');else ivClose();return}
+ if(e.key==='Escape'){if(!$('ivDialog').classList.contains('hidden'))$('ivDialog').classList.add('hidden');else if(!$('ivMenu').classList.contains('hidden'))$('ivMenu').classList.add('hidden');else if(!window.PandoraLayerViewer?.back())ivClose();return}
  if(!$('ivDialog').classList.contains('hidden'))return;
  if(e.key==='ArrowRight')ivStep(1);else if(e.key==='ArrowLeft')ivStep(-1)
 }

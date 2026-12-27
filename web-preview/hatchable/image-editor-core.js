@@ -129,6 +129,8 @@
   let past=[],future=[],current=copy(first);
   return {
    read:()=>current,
+   snapshot:()=>({past:copy(past),future:copy(future),current:copy(current)}),
+   restore(saved){past=copy(saved.past);future=copy(saved.future);current=copy(saved.current)},
    commit(next){if(JSON.stringify(current)===JSON.stringify(next))return false;past.push(copy(current));if(past.length>limit)past.shift();current=copy(next);future=[];return true},
    undo(){if(!past.length)return false;future.push(copy(current));current=past.pop();return true},
    redo(){if(!future.length)return false;past.push(copy(current));current=future.pop();return true},

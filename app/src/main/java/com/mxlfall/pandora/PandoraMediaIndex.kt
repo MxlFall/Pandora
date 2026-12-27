@@ -102,7 +102,7 @@ internal object PandoraMediaIndex {
     ): Boolean {
         val catalogue = PandoraFileCatalog(context)
         val specialImageSuffixes = setOf(
-            "svg", "svgz", "psd", "psb", "rpgmvp", "png_",
+            "svg", "svgz", "psd", "psb", "ipv", "rpgmvp", "png_",
             "tif", "tiff", "jxl", "dng", "cr2", "cr3", "nef",
             "arw", "raf", "rw2", "orf", "heic", "heif", "avif"
         )

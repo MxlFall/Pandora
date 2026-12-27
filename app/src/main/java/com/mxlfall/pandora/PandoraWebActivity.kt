@@ -107,7 +107,7 @@ class PandoraWebActivity : ComponentActivity() {
 
         val allowedAssets = setOf(
             "index.html", "style.css", "app.js", "formats.js",
-            "image-viewer.js", "image-editor-core.js", "image-editor.js", "image-editor.css",
+            "image-viewer.js", "layer-document.js", "layer-viewer.js", "layer-viewer.css", "image-editor-core.js", "image-editor.js", "image-editor.css",
             "android-adapter.js", "manifest.webmanifest"
         )
         val assetLoader = WebViewAssetLoader.Builder()
@@ -127,6 +127,10 @@ class PandoraWebActivity : ComponentActivity() {
             .addPathHandler("/thumb/", WebViewAssetLoader.PathHandler { key ->
                 if (!key.matches(Regex("[a-f0-9-]{36}"))) null
                 else bridge.thumbnailResponse(key)
+            })
+            .addPathHandler("/layerdoc/", WebViewAssetLoader.PathHandler { key ->
+                if (!key.matches(Regex("[a-f0-9-]{36}"))) null
+                else bridge.layerDocumentResponse(key)
             })
             .addPathHandler("/media/", WebViewAssetLoader.PathHandler { key ->
                 if (!key.matches(Regex("[a-f0-9-]{36}"))) null

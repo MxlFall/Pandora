@@ -139,7 +139,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     // and video pipelines. Unsupported ones retain their category icon.
     private val imageExtensions = setOf(
         "jpg", "jpeg", "jpe", "png", "webp", "gif", "bmp",
-        "heic", "heif", "avif", "apng", "svg", "svgz", "psd", "psb", "rpgmvp", "png_"
+        "heic", "heif", "avif", "apng", "svg", "svgz", "psd", "psb", "ipv", "rpgmvp", "png_"
     )
     private val videoExtensions = setOf(
         "mp4", "mkv", "mov", "webm", "avi", "3gp", "m4v"
@@ -328,6 +328,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     ByteArrayInputStream(PandoraRpgImage.thumbnail(file, keyValue)))
             }
             if (ext == "svg" || ext == "svgz") return PandoraSvgPreview.response(file)
+            if (ext == "ipv") return WebResourceResponse("image/png", null, ByteArrayInputStream(PandoraIpvPreview.png(file, 288)))
             if (ext == "psd" || ext == "psb") {
                 val bytes = PandoraPsdPreview.png(file, 288)
                 return WebResourceResponse(
@@ -354,6 +355,16 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         }
     }
 
+    internal fun layerDocumentResponse(key: String): WebResourceResponse? {
+        val file = mediaFiles[key] ?: return null
+        if (!mediaAllowed(file) || file.extension.lowercase() !in setOf("psd", "psb", "ipv")
+            || file.length() !in 1..(64L * 1024 * 1024)) return null
+        return try {
+            WebResourceResponse("application/octet-stream", null, 200, "OK",
+                mapOf("Content-Length" to file.length().toString(), "Cache-Control" to "no-store"), file.inputStream())
+        } catch (_: Exception) { null }
+    }
+
     internal fun mediaResponse(key: String, rangeHeader: String? = null): WebResourceResponse? {
         val file = mediaFiles[key] ?: return null
         if (!mediaAllowed(file) || (file.extension.lowercase() !in imageExtensions &&
@@ -361,6 +372,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         return try {
             val ext = file.extension.lowercase()
             if (ext == "svg" || ext == "svgz") return PandoraSvgPreview.response(file)
+            if (ext == "ipv") return WebResourceResponse("image/png", null, ByteArrayInputStream(PandoraIpvPreview.png(file, 3000)))
             if (ext == "psd" || ext == "psb") return WebResourceResponse(
                 "image/png", null,
                 ByteArrayInputStream(PandoraPsdPreview.png(file, 3000))

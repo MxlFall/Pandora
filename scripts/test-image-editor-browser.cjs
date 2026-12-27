@@ -1,6 +1,7 @@
 /** Optional real Chromium integration test. Install Playwright locally or set PLAYWRIGHT_MODULE. */
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
+const fixtures=require('./layer-fixtures.cjs');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const root=path.resolve(__dirname,'../web-preview/hatchable');
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.webmanifest':'application/manifest+json'};
@@ -33,6 +34,11 @@ const server=http.createServer((req,res)=>{
   const act=(name,value)=>page.locator('[data-action="'+name+'"]'+(value===undefined?'':'[data-value="'+value+'"]')).click();
   const settle=()=>page.waitForTimeout(80);
   const px=()=>page.evaluate(()=>{const c=document.querySelector('#peCanvas');return [...c.getContext('2d').getImageData(Math.floor(c.width/2),Math.floor(c.height/2),1,1).data]});
+  assert.equal(await page.locator('#pePanel').isVisible(),false);
+  await tool('crop');await act('ratio','1.777777778');await act('ratio-swap');
+  assert.equal(await page.locator('[data-action="ratio"][data-value="0.5625"]').getAttribute('aria-pressed'),'true');
+  await page.locator('#peCancelTool').click();assert.equal(await page.locator('#peSize').textContent(),'400 × 300');
+  await tool('crop');
   // Crop and rotate must change output geometry; undo must return the exact crop.
   await act('ratio','1');assert.equal(await page.locator('#peSize').textContent(),'300 × 300');
   await act('right');assert.equal(await page.locator('#peSize').textContent(),'300 × 300');
@@ -66,7 +72,27 @@ const server=http.createServer((req,res)=>{
   assert.equal(result.width,120);assert.equal(result.height,120);assert.equal(result.type,'image/png');assert.ok(result.size>100);assert.equal(result.name,'teste_editada.png');
   await page.locator('#peBack').click();assert.equal(await pe.isVisible(),false);
   assert.equal(await page.locator('#imageViewer').isVisible(),true);
+  // Open original synthetic PSD and IPV files through the same viewer.
+  async function layered(ext,bytes){
+   await page.evaluate(({ext,bytes})=>{openStandaloneImage(new File([Uint8Array.from(bytes)],'layers.'+ext));ivSetControls(true)},{ext,bytes:[...bytes]});
+   await page.waitForFunction(()=>document.querySelectorAll('#ivLayerList .iv-layer-row').length===2&&!document.querySelector('#ivLayerReset').disabled);
+   assert.equal(await page.locator('#ivLayerPanel').isVisible(),true);
+   assert.equal(await page.locator('.iv-layer-thumb img').count(),2);
+   const pixel=()=>page.evaluate(()=>{const im=document.querySelector('#imageViewerImage');if(!im.complete||!im.naturalWidth)return null;const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;const t=c.getContext('2d');t.drawImage(im,0,0);return [...t.getImageData(0,0,1,1).data]});
+   await page.waitForFunction(()=>{const i=document.querySelector('#imageViewerImage');return i.complete&&i.naturalWidth===2&&i.src.startsWith('blob:')});
+   assert.deepEqual(await pixel(),[0,0,255,255]);
+   await page.locator('.iv-layer-eye').first().click();
+   await page.waitForFunction(()=>{const im=document.querySelector('#imageViewerImage');if(!im.complete||!im.naturalWidth)return false;const c=document.createElement('canvas');c.width=2;c.height=2;const t=c.getContext('2d');t.drawImage(im,0,0);return t.getImageData(0,0,1,1).data[0]===255});
+   assert.deepEqual(await pixel(),[255,0,0,255]);
+   await page.locator('#ivLayerReset').click();
+   await page.waitForFunction(()=>{const im=document.querySelector('#imageViewerImage');if(!im.complete||!im.naturalWidth)return false;const c=document.createElement('canvas');c.width=2;c.height=2;const t=c.getContext('2d');t.drawImage(im,0,0);return t.getImageData(0,0,1,1).data[2]===255});
+   assert.deepEqual(await pixel(),[0,0,255,255]);
+   await page.locator('.iv-layer-pick').first().click();await page.locator('#ivLayerSolo').click();
+   await page.locator('#ivLayerClose').click();assert.equal(await page.locator('#ivLayerPanel').isVisible(),false);
+   await page.locator('#ivLayers').click();assert.equal(await page.locator('#ivLayerPanel').isVisible(),true);
+  }
+  await layered('psd',fixtures.psd());await layered('ipv',fixtures.ipv());
   assert.deepEqual(errors,[]);
-  console.log('Image editor Chromium: viewer integration, crop, history, filters, adjustments, focus, overlay, frame, text, sticker, brush, resize, real PNG export and back passed.');
+  console.log('Image editor Chromium: viewer integration, crop, history, filters, adjustments, focus, overlay, frame, text, sticker, brush, resize, real PNG export, back, PSD/IPV real layer visibility and restore passed.');
  }finally{await browser.close();server.close()}
 })().catch(err=>{console.error(err);server.close();process.exitCode=1});

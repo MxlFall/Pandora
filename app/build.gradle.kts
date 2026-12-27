@@ -75,7 +75,7 @@ tasks.register("syncPandoraVisual") {
         require(source.isDirectory) { "Hatchable visual snapshot not found." }
         require(target.isDirectory || target.mkdirs()) { "Cannot prepare Android visual assets." }
         val shared = listOf(
-            "app.js", "formats.js", "image-viewer.js", "image-editor-core.js", "image-editor.js", "image-editor.css",
+            "app.js", "formats.js", "image-viewer.js", "layer-document.js", "layer-viewer.js", "layer-viewer.css", "image-editor-core.js", "image-editor.js", "image-editor.css",
             "style.css", "manifest.webmanifest"
         )
         for (name in shared) {
@@ -85,13 +85,16 @@ tasks.register("syncPandoraVisual") {
         }
         val input = source.resolve("index.html")
         require(input.isFile) { "Missing visual HTML." }
-        val securedHead = """<head><meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><meta charset="""
+        val securedHead = """<head><meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: data:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><meta charset="""
         val html = input.readText()
             .replace("<head><meta charset=", securedHead)
             .replace("href=\"/style.css\"", "href=\"/pandora/style.css\"")
             .replace("src=\"/formats.js\"", "src=\"/pandora/formats.js\"")
             .replace("src=\"/app.js\"", "src=\"/pandora/app.js\"")
             .replace("src=\"/image-viewer.js\"", "src=\"/pandora/image-viewer.js\"")
+            .replace("src=\"/layer-document.js\"", "src=\"/pandora/layer-document.js\"")
+            .replace("src=\"/layer-viewer.js\"", "src=\"/pandora/layer-viewer.js\"")
+            .replace("href=\"/layer-viewer.css\"", "href=\"/pandora/layer-viewer.css\"")
             .replace("href=\"/image-editor.css\"", "href=\"/pandora/image-editor.css\"")
             .replace("src=\"/image-editor-core.js\"", "src=\"/pandora/image-editor-core.js\"")
             .replace("src=\"/image-editor.js\"", "src=\"/pandora/image-editor.js\"")

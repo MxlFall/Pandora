@@ -8,12 +8,12 @@
  el.innerHTML='<header class="pe-head"><button id="peBack" class="pe-icon" aria-label="Fechar editor">‹</button><div class="pe-heading"><strong>Editar imagem</strong><span id="peFilename"></span></div><button id="peSave" class="pe-primary">Salvar cópia</button></header>'+
  '<div class="pe-action-bar"><button id="peUndo" aria-label="Desfazer">↶ <span>Desfazer</span></button><button id="peRedo" aria-label="Refazer">↷ <span>Refazer</span></button><button id="peCompare" aria-pressed="false">Comparar</button><span id="peSize"></span></div>'+
  '<main id="peStage" class="pe-stage"><div id="peFrame" class="pe-preview"><canvas id="peCanvas" aria-label="Prévia da edição"></canvas><div id="peCrop" class="pe-crop hidden"><i data-handle="nw"></i><i data-handle="ne"></i><i data-handle="sw"></i><i data-handle="se"></i></div><div id="peLayerMarker" class="pe-layer-marker hidden"></div></div><div id="peLoading" class="pe-loading">Carregando imagem…</div></main>'+
- '<section class="pe-workbench"><nav id="peTools" class="pe-tools" aria-label="Ferramentas"></nav><div id="pePanel" class="pe-panel"></div></section>'+
+ '<section class="pe-workbench"><nav id="peTools" class="pe-tools" aria-label="Ferramentas"></nav><div id="pePanel" class="pe-panel hidden"></div><div id="peToolActions" class="pe-tool-actions hidden"><button id="peCancelTool">Cancelar ajuste</button><button id="peApplyTool" class="pe-primary">Aplicar</button></div></section>'+
  '<p id="peStatus" class="pe-status" role="status"></p><div id="peDialog" class="pe-dialog hidden"><div class="pe-dialog-card" id="peDialogCard"></div></div><input type="file" id="peStickerFile" accept="image/png,image/jpeg,image/webp" hidden>';
  document.getElementById('app').append(el);
  const $e=id=>document.getElementById(id);
  const stage=$e('peStage'),canvas=$e('peCanvas'),frame=$e('peFrame'),panel=$e('pePanel'),cropBox=$e('peCrop'),marker=$e('peLayerMarker'),dialog=$e('peDialog'),card=$e('peDialogCard');
- const tools=[['crop','Composição','squarecrop'],['adjust','Luz e cor','settings'],['filters','Filtros','image'],['focus','Foco','eye'],['layers','Elementos','edit'],['brush','Pincel','edit'],['overlay','Texturas','image'],['frame','Moldura','squarecrop'],['resize','Tamanho','size']];
+ const tools=[['crop','Recortar','squarecrop'],['filters','Filtros','image'],['adjust','Ajustar','settings'],['focus','Foco','eye'],['stickers','Adesivos','image'],['text','Texto','edit'],['overlay','Texturas','image'],['brush','Pincel','edit'],['layers','Camadas','layers'],['frame','Moldura','squarecrop'],['resize','Tamanho','size']];
  const labels={brightness:'Brilho',exposure:'Exposição',contrast:'Contraste',saturation:'Saturação',temperature:'Temperatura',tint:'Matiz verde/magenta',gamma:'Gama',shadows:'Sombras',highlights:'Realces',whites:'Brancos',blacks:'Pretos',clarity:'Claridade',sharpness:'Nitidez',vignette:'Vinheta'};
  const overlays={none:'Sem textura',warm:'Luz dourada',cool:'Luz fria',paper:'Papel',grain:'Grão',rain:'Chuva',fade:'Desbotado'};
  const blendModes={'normal':'Normal','multiply':'Multiplicar','screen':'Clarear','soft-light':'Luz suave','overlay':'Sobrepor','darken':'Escurecer','lighten':'Clarear áreas'};
@@ -158,10 +158,21 @@
  function commit(){if(!e)return;e.history.commit(e.s);sync()}
  function change(fn,redrawPanel=false,live=false){if(!canWork())return;fn(e.s);e.compare=false;sync();schedule();if(!live)commit();if(redrawPanel)renderPanel()}
  function historyStep(way){if(!canWork())return;commit();if(e.history[way]()){e.s=C.copy(e.history.read());e.compare=false;if(!selectedLayer())e.selected=null;renderPanel();sync();schedule()}}
+ function toolChrome(){
+  const home=e.tool==='home';panel.classList.toggle('hidden',home);$e('peToolActions').classList.toggle('hidden',home);
+  el.classList.toggle('pe-home',home);$e('peTools').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tool===e.activeTool)));
+ }
+ function finishTool(cancel=false){
+  if(!e||!canWork())return;
+  if(cancel&&e.toolSnapshot){e.history.restore(e.toolSnapshot);e.s=C.copy(e.history.read());e.ratio='free';if(!selectedLayer())e.selected=null}
+  else commit();
+  e.tool='home';e.activeTool='home';e.toolSnapshot=null;e.compare=false;toolChrome();renderPanel();sync();schedule();
+ }
  function selectTool(tool){
-  if(!canWork())return;commit();e.tool=tool;e.compare=false;
-  $e('peTools').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tool===tool)));
-  renderPanel();schedule();
+  if(!canWork())return;
+  if(e.tool!=='home')finishTool(false);
+  commit();e.toolSnapshot=e.history.snapshot();e.activeTool=tool;e.tool=(tool==='text'||tool==='stickers')?'layers':tool;e.compare=false;
+  toolChrome();renderPanel();if(tool==='text'&&selectedLayer()?.type!=='text')addLayer('text',{text:'Seu texto',size:8});schedule();
  }
  function drawButtons(items,action,selected){return '<div class="pe-chips">'+items.map(([key,name])=>'<button data-action="'+action+'" data-value="'+escapeText(key)+'" aria-pressed="'+(String(key)===String(selected))+'">'+escapeText(name)+'</button>').join('')+'</div>'}
  function slider(path,label,v,min,max,step=1,suffix=''){
@@ -204,10 +215,11 @@
  function renderPanel(){
   if(!e?.image){panel.innerHTML='';return}
   const s=e.s,g=dims();
+  if(e.tool==='home'){panel.innerHTML='';return}
   if(e.tool==='crop'){
    panel.innerHTML=title('Recorte e transformação',action('reset-geometry','Redefinir'))+
-    drawButtons([['free','Livre'],['1','1:1'],['1.333333333','4:3'],['1.5','3:2'],['1.777777778','16:9'],['0.8','4:5'],['0.5625','9:16']],'ratio',e.ratio)+
-    '<div class="pe-chips">'+action('left','↶ 90°')+action('right','↷ 90°')+action('flip-x','Espelhar H')+action('flip-y','Espelhar V')+'</div>'+
+    drawButtons([['free','Livre'],['1','1:1'],['1.333333333','4:3'],['1.5','3:2'],['1.777777778','16:9'],['0.8','4:5'],['0.5625','9:16'],['0.75','3:4'],['0.666666667','2:3'],['1.25','5:4']],'ratio',e.ratio)+
+    '<div class="pe-chips">'+action('left','↶ 90°')+action('right','↷ 90°')+action('flip-x','Espelhar H')+action('flip-y','Espelhar V')+action('ratio-swap','Alternar orientação')+'</div>'+
     slider('straighten','Endireitar',s.straighten,-45,45,1,'°')+
     '<p class="pe-note">Arraste o quadro ou seus cantos. O recorte é aplicado na exportação.</p>';
   }else if(e.tool==='adjust'){
@@ -292,7 +304,7 @@
    }else{
     const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);status('Download da cópia iniciado.');
    }
-   model.saved=JSON.stringify(model.s);model.busy=false;dialogHide();
+   model.saved=JSON.stringify(model.s);model.busy=false;dialogHide();finishTool(false);
   }catch(err){status(err.message||'Falha ao exportar.',true);if($e('peSaveProgress'))$e('peSaveProgress').textContent=err.message||'Falha ao exportar.';card.querySelectorAll('button,input,select').forEach(x=>x.disabled=false);if($e('peQuality'))$e('peQuality').disabled=ext==='png'}
   finally{freeCanvas(base);freeCanvas(result);model.busy=false;sync()}
  }
@@ -305,6 +317,7 @@
   if(!e)return false;
   if(e.busy){status('Aguarde o salvamento terminar.');return true}
   if(!dialog.classList.contains('hidden')){dialogHide();return true}
+  if(e.image&&e.tool!=='home'){finishTool(true);return true}
   if(e.image&&JSON.stringify(e.s)!==e.saved){dialogShow('<h2>Sair da edição?</h2><p>Há alterações que ainda não foram salvas nesta sessão.</p><div class="pe-dialog-actions"><button data-dialog="cancel">Continuar</button><button data-dialog="discard">Descartar</button><button class="pe-primary" data-dialog="save">Salvar cópia</button></div>')}
   else closeNow();return true;
  }
@@ -313,22 +326,22 @@
   const ext=String(file.name||'').split('.').pop().toLowerCase();
   // Native PSD and RPG Maker previews may be rasterized/scaled; do not silently
   // treat them as editable originals. Animated images export a single frame.
-  if(['psd','psb','svg','svgz','rpgmvp','png_'].includes(ext)){
+  if(['psd','psb','ipv','svg','svgz','rpgmvp','png_'].includes(ext)){
    (typeof ivToast==='function'&&typeof imageViewerState!=='undefined'&&imageViewerState?ivToast:toast)('Este formato ainda não tem edição raster de resolução original.');return false;
   }
   let src=source;
   try{if(!src)src=typeof ivSrc==='function'?ivSrc(file):null}catch(err){}
   if(!src){(typeof imageViewerState!=='undefined'&&imageViewerState?ivToast:toast)('Não foi possível acessar a imagem original.');return false}
   const initial=C.state(),token=++sequence;
-  e={file:{...file,path:[...(file.path||[])]},image:null,s:initial,saved:JSON.stringify(initial),history:C.newHistory(initial),tool:'crop',ratio:'free',aspect:true,compare:false,busy:false,selected:null,brush:{color:'#f8c66c',size:2,hardness:100,opacity:100}};
+  e={file:{...file,path:[...(file.path||[])]},image:null,s:initial,saved:JSON.stringify(initial),history:C.newHistory(initial),tool:'home',activeTool:'home',toolSnapshot:null,ratio:'free',aspect:true,compare:false,busy:false,selected:null,brush:{color:'#f8c66c',size:2,hardness:100,opacity:100}};
   $e('peFilename').textContent=file.name||'Imagem';$e('peLoading').textContent='Carregando imagem original…';$e('peLoading').classList.remove('hidden');frame.classList.add('hidden');el.classList.remove('hidden');
   if(typeof imageViewerState!=='undefined'&&imageViewerState){$('ivMenu').classList.add('hidden')}
-  status('');sync();$e('peTools').innerHTML=tools.map(([id,label,glyph])=>'<button data-tool="'+id+'" aria-pressed="'+(id==='crop')+'">'+iconForEditor(glyph)+'<span>'+label+'</span></button>').join('');
+  status('');sync();$e('peTools').innerHTML=tools.map(([id,label,glyph])=>'<button data-tool="'+id+'" aria-pressed="'+false+'">'+iconForEditor(glyph)+'<span>'+label+'</span></button>').join('');
   try{
    const image=new Image();image.decoding='async';image.src=src;await image.decode();
    if(token!==sequence||!e)return false;
    if(!image.naturalWidth||!image.naturalHeight)throw Error('Imagem inválida.');
-   e.image=image;$e('peLoading').classList.add('hidden');frame.classList.remove('hidden');renderPanel();sync();schedule();
+   e.image=image;$e('peLoading').classList.add('hidden');frame.classList.remove('hidden');toolChrome();renderPanel();sync();schedule();
    if(['gif','apng'].includes(ext))status('Imagem animada: a cópia será um quadro estático.');
    else if(!C.safeSize(image.naturalWidth,image.naturalHeight))status('Imagem grande: ajuste as dimensões antes de salvar.');
    return true;
@@ -338,6 +351,10 @@
   if(!canWork())return;const s=e.s,l=selectedLayer(),g=dims();
   if(id==='ratio'){
    e.ratio=value;change(x=>{x.crop=value==='free'?x.crop:C.ratioCrop(x.crop,g.box.width,g.box.height,Number(value));x.resize=null},true);
+  }else if(id==='ratio-swap'){
+   const old=e.ratio==='free'?g.naturalWidth/g.naturalHeight:Number(e.ratio);const next=1/old;
+   const ratios=['1','1.333333333','1.5','1.777777778','0.8','0.5625','0.75','0.666666667','1.25'];const nearest=ratios.find(r=>Math.abs(Number(r)-next)<.00001)||String(next);
+   e.ratio=nearest;change(x=>{x.crop=C.ratioCrop(x.crop,g.box.width,g.box.height,Number(nearest));x.resize=null},true);
   }else if(id==='left'||id==='right'){change(()=>{e.s=C.rotate(e.s,id==='left'?-90:90);e.ratio='free'},true)}
   else if(id==='flip-x'||id==='flip-y'){change(()=>{e.s=C.flip(e.s,id.at(-1))},true)}
   else if(id==='reset-geometry')change(x=>{Object.assign(x,{rotation:0,straighten:0,flipX:false,flipY:false,crop:C.emptyCrop(),resize:null});e.ratio='free'},true);
@@ -428,7 +445,7 @@
  for(const [event,fn] of [['pointerdown',down],['pointermove',move],['pointerup',up],['pointercancel',up]])frame.addEventListener(event,fn);
  $e('peBack').onclick=back;$e('peUndo').onclick=()=>historyStep('undo');$e('peRedo').onclick=()=>historyStep('redo');
  $e('peCompare').onclick=()=>{if(!canWork())return;commit();e.compare=!e.compare;sync();schedule()};
- $e('peSave').onclick=exportDialog;
+ $e('peSave').onclick=exportDialog;$e('peApplyTool').onclick=()=>finishTool(false);$e('peCancelTool').onclick=()=>finishTool(true);
  card.addEventListener('click',ev=>{const a=ev.target.closest('[data-dialog]')?.dataset.dialog;if(!a||!e||e.busy)return;if(a==='discard')closeNow();else if(a==='cancel')dialogHide();else if(a==='save')exportDialog();else if(a==='export')exportImage()});
  card.addEventListener('change',ev=>{if(ev.target.id==='peOutputFormat'){$e('peOutputName').value=outputName($e('peOutputName').value,ev.target.value);$e('peQuality').disabled=ev.target.value==='png'}});
  card.addEventListener('input',ev=>{if(ev.target.id==='peQuality')$e('peQualityValue').textContent=ev.target.value+'%'});

@@ -59,3 +59,15 @@
 .pe-filter-grid button img{width:100%;height:58px;object-fit:cover;border-radius:5px;background:#8f8577}
 .pe-filter-grid button span{font-size:10px;line-height:1.15;min-height:23px;display:grid;place-items:center}
 .pe-root .pe-filter-grid button[aria-pressed=true]{border-color:#ddbc84;background:#654c30;color:#fff7e7}
+
+/* Overview starts with a large unobstructed image; controls open on demand. */
+.pe-root.pe-home .pe-stage{min-height:150px}
+.pe-root.pe-home .pe-workbench{max-height:none}
+.pe-root.pe-home .pe-tools{border-bottom:0;padding-block:9px}
+.pe-tool-actions{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--pe-edge);padding:6px 12px max(6px,env(safe-area-inset-bottom))}
+.pe-tool-actions button{min-height:33px;padding:5px 12px}
+.pe-tool-actions .pe-primary{min-height:34px}
+.pe-root:not(.pe-home) .pe-workbench{max-height:47%}
+.pe-root .pe-tools button{min-width:66px}
+.pe-root.pe-home .pe-tools button{min-height:60px}
+@media(min-width:840px) and (min-height:460px){.pe-root.pe-home{grid-template-columns:1fr;grid-template-rows:auto auto minmax(0,1fr) auto auto}.pe-root.pe-home .pe-workbench{grid-column:1;grid-row:4;border-left:0;border-top:1px solid var(--pe-edge)}.pe-root.pe-home .pe-tools{display:flex;overflow-x:auto}.pe-root.pe-home .pe-status{grid-row:5}.pe-root:not(.pe-home) .pe-workbench{max-height:none}.pe-root .pe-tools button{min-width:0}}

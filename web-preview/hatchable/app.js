@@ -132,6 +132,8 @@ camera:'<path d="M4 7h4l2-3h4l2 3h4v13H4z"/><circle cx="12" cy="13" r="4"/>',fil
  date:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2m-8 3h2"/>',
  asc:'<path d="M8 20V4m-5 5 5-5 5 5M15 6h6m-6 5h4m-4 5h2"/>',desc:'<path d="M8 4v16m-5-5 5 5 5-5M15 6h2m-2 5h4m-4 5h6"/>',
  sort:'<path d="M7 4v16m-4-4 4 4 4-4M17 20V4m-4 4 4-4 4 4"/>',
+ layers:'<path d="M3 8.5 12 3l9 5.5-9 5.5-9-5.5ZM3 12.5 12 18l9-5.5M3 16.5 12 22l9-5.5"/>',
+ eyeoff:'<path d="M3 3l18 18M10 5.2c.7-.1 1.3-.2 2-.2 6 0 10 7 10 7a16 16 0 0 1-3 3.8M6.2 6.2C3.5 8.3 2 12 2 12s4 7 10 7c1.7 0 3.2-.5 4.5-1.2M10 10a3 3 0 0 0 4 4"/>',
  eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
  check:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m7 12 3 3 7-7"/>',unchecked:'<rect x="3" y="3" width="18" height="18" rx="2"/>',
  copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',

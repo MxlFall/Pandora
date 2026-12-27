@@ -171,6 +171,9 @@
   window.PandoraFullImageSource = (file) => isNativeFolder(file.path)
     ? (android.mediaUrl(JSON.stringify(filePath(file.path,file.name))) || '')
     : browserPreview(file);
+  window.PandoraLayerSource = (file) => isNativeFolder(file.path)
+    ? (android.mediaUrl(JSON.stringify(filePath(file.path,file.name))) || '').replace('/media/','/layerdoc/')
+    : '';
   window.PandoraVideoRotate = () => android.rotateVideoScreen();
   window.PandoraVideoAutoRotate = (enabled) => android.setVideoAutoRotate(Boolean(enabled));
   window.PandoraSaveVideoFrame = (name,png,notify) => {
@@ -763,6 +766,7 @@
     });
   window.pandoraAndroidBack = function() {
     if(window.PandoraImageEditor?.isOpen())return window.PandoraImageEditor.back();
+    if(window.PandoraLayerViewer?.back())return true;
     if(typeof videoViewerState!=='undefined'&&videoViewerState){
       vpBack();return true;
     }

@@ -87,6 +87,10 @@ const PandoraFormats=(()=>{
     "description": "Photoshop Large Document"
    },
    {
+    "ext": "ipv",
+    "description": "ibisPaint — documento com camadas"
+   },
+   {
     "ext": "rpgmvp",
     "description": "RPG Maker MV — imagem protegida (requer chave do projeto)"
    },
