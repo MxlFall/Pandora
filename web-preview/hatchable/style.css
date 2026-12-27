@@ -654,3 +654,5 @@
 .pe-adjust input{flex:1;min-width:0;accent-color:#e8c878}
 
 .pe-history{display:flex;justify-content:flex-end;gap:8px;padding:5px 12px 0}.pe-history button{background:transparent;border:1px solid #5b4a2d;color:#e8c878;border-radius:6px;font-size:11px;padding:5px 10px;min-height:30px}
+
+.pe-adjustments{display:flex;gap:12px;overflow-x:auto;overscroll-behavior-x:contain;padding:4px 10px;scrollbar-width:thin}.pe-adjustments .pe-adjust{flex:0 0 190px;display:flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap}.pe-adjustments .pe-adjust input{min-width:50px;flex:1;accent-color:#d9ad53}.pe-adjustments .pe-adjust span{font-variant-numeric:tabular-nums;min-width:36px;text-align:right}
