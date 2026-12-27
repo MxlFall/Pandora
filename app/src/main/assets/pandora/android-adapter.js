@@ -295,6 +295,18 @@
     if(signature===mediaSignature)return;
     mediaSignature=signature;
     indexedMedia=normalizeMedia(rows);
+    // Keep selection consistent with the refreshed native catalogue.
+    // Never silently clear selections on a partial snapshot: the remaining
+    // selected files may simply not have been indexed yet.
+    if(!response.partial){
+      for(const tab of tabs){
+        if(tab.kind!=='gallery'||!tab.selected?.size)continue;
+        const available=new Set(indexedMedia.map(f=>galleryFileKey(f)));
+        for(const selected of tab.selected){
+          if(!available.has(selected))tab.selected.delete(selected);
+        }
+      }
+    }
     galleryRevision++;
     galleryCache.clear();
     // Paint the first snapshot promptly. Subsequent partial/full responses
