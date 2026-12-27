@@ -297,12 +297,10 @@
     indexedMedia=normalizeMedia(rows);
     galleryRevision++;
     galleryCache.clear();
-    // MediaStore can return a quick partial snapshot followed by the full
-    // listing. Coalesce these changes into a single paint when possible.
-    // The first successful snapshot remains immediate for a fast first view.
+    // Paint the first snapshot promptly. Subsequent partial/full responses
+    // are batched so the grid is not torn down multiple times in succession.
     if(current()?.kind==='gallery'){
-      if(!galleryHasPainted || !response.partial){
-        if(galleryRenderTimer){clearTimeout(galleryRenderTimer);galleryRenderTimer=null;}
+      if(!galleryHasPainted){
         galleryHasPainted=true;
         render();
       }else{
@@ -310,7 +308,7 @@
         galleryRenderTimer=setTimeout(()=>{
           galleryRenderTimer=null;
           if(current()?.kind==='gallery')render();
-        },350);
+        },250);
       }
     }
   }
