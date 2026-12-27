@@ -56,6 +56,112 @@ internal object PandoraPsdPreview {
         return out
     }
 
+    /**
+     * Layer metadata from the PSD/PSB layer records. This does not decode
+     * individual layer pixels or imply support for editing layer effects.
+     */
+    data class LayerInfo(
+        val name: String,
+        val top: Int,
+        val left: Int,
+        val bottom: Int,
+        val right: Int,
+        val visible: Boolean,
+        val opacity: Int,
+        val blendMode: String
+    )
+
+    fun layers(file: File): List<LayerInfo> = RandomAccessFile(file, "r").use { raf ->
+        require(raf.readInt() == 0x38425053) { "Assinatura PSD inválida." }
+        val version = raf.readUnsignedShort()
+        require(version == 1 || version == 2) { "Versão Photoshop incompatível." }
+        skip(raf, 6)
+        val channels = raf.readUnsignedShort()
+        val height = raf.readInt()
+        val width = raf.readInt()
+        val bits = raf.readUnsignedShort()
+        val colorMode = raf.readUnsignedShort()
+        require(channels in 1..MAX_CHANNELS && height in 1..30000 &&
+            width in 1..30000 && bits in setOf(1, 8, 16, 32) &&
+            colorMode in 0..9) { "Cabeçalho Photoshop inválido." }
+        skip(raf, raf.readInt().toLong() and 0xffffffffL)
+        skip(raf, raf.readInt().toLong() and 0xffffffffL)
+        val sectionSize = if (version == 2) raf.readLong()
+            else raf.readInt().toLong() and 0xffffffffL
+        require(sectionSize >= 0 && sectionSize <= raf.length() - raf.filePointer) {
+            "Seção de camadas Photoshop inválida."
+        }
+        val sectionEnd = raf.filePointer + sectionSize
+        if (sectionSize == 0L) return@use emptyList()
+        val infoSize = if (version == 2) raf.readLong()
+            else raf.readInt().toLong() and 0xffffffffL
+        require(infoSize >= 0 && infoSize <= sectionEnd - raf.filePointer) {
+            "Dados de camadas Photoshop truncados."
+        }
+        if (infoSize == 0L) return@use emptyList()
+        val infoEnd = raf.filePointer + infoSize
+        val signedCount = raf.readShort().toInt()
+        val count = kotlin.math.abs(signedCount)
+        require(count <= 2048) { "Quantidade de camadas acima do limite." }
+        val result = ArrayList<LayerInfo>(count)
+        repeat(count) { index ->
+            require(infoEnd - raf.filePointer >= 18) { "Registro de camada truncado." }
+            val top = raf.readInt()
+            val left = raf.readInt()
+            val bottom = raf.readInt()
+            val right = raf.readInt()
+            val channelCount = raf.readUnsignedShort()
+            require(channelCount <= 64 && bottom >= top && right >= left) {
+                "Dimensões ou canais de camada inválidos."
+            }
+            skip(raf, channelCount.toLong() * if (version == 2) 10 else 6)
+            require(raf.readInt() == 0x3842494d) { "Assinatura de camada inválida." }
+            val blend = ByteArray(4).also { raf.readFully(it) }.toString(Charsets.US_ASCII)
+            val opacity = raf.readUnsignedByte()
+            raf.readUnsignedByte() // clipping
+            val flags = raf.readUnsignedByte()
+            raf.readUnsignedByte() // filler
+            val extraSize = raf.readInt().toLong() and 0xffffffffL
+            require(extraSize <= infoEnd - raf.filePointer) { "Metadados de camada truncados." }
+            val extraEnd = raf.filePointer + extraSize
+            require(extraEnd - raf.filePointer >= 4) { "Máscara de camada truncada." }
+            skip(raf, raf.readInt().toLong() and 0xffffffffL)
+            require(extraEnd - raf.filePointer >= 4) { "Mistura de camada truncada." }
+            skip(raf, raf.readInt().toLong() and 0xffffffffL)
+            require(raf.filePointer < extraEnd) { "Nome de camada ausente." }
+            val nameLength = raf.readUnsignedByte()
+            require(nameLength <= extraEnd - raf.filePointer) { "Nome de camada truncado." }
+            val nameBytes = ByteArray(nameLength).also { raf.readFully(it) }
+            val padded = ((nameLength + 1 + 3) / 4) * 4
+            skip(raf, (padded - 1 - nameLength).toLong())
+            var name = nameBytes.toString(Charsets.ISO_8859_1)
+            // Unicode layer name ('luni') is preferred when present.
+            while (extraEnd - raf.filePointer >= 12) {
+                val signature = raf.readInt()
+                val key = raf.readInt()
+                val length = if (version == 2 && key in setOf(0x4c723136, 0x4c723332, 0x4c61796f))
+                    raf.readLong() else (raf.readInt().toLong() and 0xffffffffL)
+                require(length >= 0 && length <= extraEnd - raf.filePointer) {
+                    "Bloco adicional de camada inválido."
+                }
+                val blockEnd = raf.filePointer + length
+                if (signature == 0x3842494d && key == 0x6c756e69 && length >= 4) {
+                    val chars = raf.readInt()
+                    if (chars in 0..1024 && chars.toLong() * 2 <= blockEnd - raf.filePointer) {
+                        val unicode = CharArray(chars) { raf.readUnsignedShort().toChar() }
+                        name = String(unicode).trimEnd('\u0000')
+                    }
+                }
+                raf.seek(blockEnd)
+                if (raf.filePointer < extraEnd && (length and 1L) != 0L) skip(raf, 1)
+            }
+            raf.seek(extraEnd)
+            result.add(LayerInfo(name.ifBlank { "Camada ${index + 1}" },
+                top, left, bottom, right, flags and 2 == 0, opacity, blend))
+        }
+        result
+    }
+
     fun png(file: File, maxSide: Int = 3000): ByteArray {
         require(maxSide in 64..4096) { "Tamanho de visualização inválido." }
         return RandomAccessFile(file, "r").use { raf ->
