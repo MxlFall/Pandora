@@ -173,6 +173,10 @@
     : browserPreview(file);
   window.PandoraVideoRotate = () => android.rotateVideoScreen();
   window.PandoraVideoAutoRotate = (enabled) => android.setVideoAutoRotate(Boolean(enabled));
+  window.PandoraSaveEditedImage = (name,png,notify) => {
+    if(working){notify(false,'Uma operação está em andamento.');return}
+    perform('saveEditedImage',{name,png},r=>notify(Boolean(r.ok),r.message||'Não foi possível salvar a imagem.'));
+  };
   window.PandoraSaveVideoFrame = (name,png,notify) => {
     if(working){notify('Uma operação está em andamento.');return}
     perform('saveVideoFrame',{name,png},r=>notify(r.message||'Não foi possível salvar a captura.'));
