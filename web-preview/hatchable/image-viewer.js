@@ -373,20 +373,21 @@ function peTool(tool){
  peOverlay();
 }
 function peSave(){
- const s=pandoraEdit;if(!s)return;
- let source;try{source=peCanvas()}catch(e){ivToast('Não foi possível processar esta imagem.');return}const r=s.rect,applyCrop=s.ratio!==0||r.w<1||r.h<1;
+ const s=pandoraEdit;if(!s||s.saving)return;s.saving=true;const saveButton=s.root.querySelector('[data-pe="save"]');if(saveButton)saveButton.disabled=true;
+ const fail=message=>{s.saving=false;if(saveButton)saveButton.disabled=false;ivToast(message)};
+ let source;try{source=peCanvas()}catch(e){fail('Não foi possível processar esta imagem.');return}const r=s.rect,applyCrop=s.ratio!==0||r.w<1||r.h<1;
  const x=applyCrop?Math.round(r.x*source.width):0,y=applyCrop?Math.round(r.y*source.height):0;
  const w=applyCrop?Math.max(1,Math.min(source.width-x,Math.round(r.w*source.width))):source.width;
  const h=applyCrop?Math.max(1,Math.min(source.height-y,Math.round(r.h*source.height))):source.height;
  const result=document.createElement('canvas');result.width=w;result.height=h;
- result.getContext('2d').drawImage(source,x,y,w,h,0,0,w,h);
+ try{const ctx=result.getContext('2d');if(!ctx)throw Error('Canvas indisponível');ctx.drawImage(source,x,y,w,h,0,0,w,h)}catch(e){fail('Não foi possível preparar a imagem para exportação.');return}
  try{result.toBlob(blob=>{
-  if(!blob){ivToast('Falha ao exportar imagem.');return}
+  if(!blob){fail('Falha ao exportar imagem.');return}
   const url=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=url;a.download=(ivCurrent()?.name||'imagem').replace(/\.[^.]+$/,'')+'-editado.png';
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
   peClose();
- },'image/png')}catch(e){ivToast('Não foi possível exportar esta imagem. Verifique o formato ou a origem do arquivo.')}
+ },'image/png')}catch(e){fail('Não foi possível exportar esta imagem. Verifique o formato ou a origem do arquivo.')}
 }
 function peClick(e){
  const b=e.target.closest('button');if(!b||!pandoraEdit)return;
