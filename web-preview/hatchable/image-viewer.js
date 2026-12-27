@@ -271,7 +271,7 @@ function peOpen(){
    '<div class="pe-stage"><div class="pe-image-wrap"><canvas class="pe-canvas"></canvas><div class="pe-shade pe-top"></div><div class="pe-shade pe-bottom"></div><div class="pe-shade pe-left"></div><div class="pe-shade pe-right"></div><div class="pe-crop"><div class="pe-grid"></div></div></div></div>'+
    '<div class="pe-controls"><div class="pe-specific"></div><nav class="pe-tools" aria-label="Ferramentas"><button data-pe-tool="crop">Recortar</button><button data-pe-tool="rotate">Girar</button><button data-pe-tool="adjust">Ajustar</button></nav></div>';
   document.body.append(root);
-  pandoraEdit={root,image,angle:0,brightness:100,ratio:0,tool:'crop',rect:{x:0,y:0,w:1,h:1}};
+  pandoraEdit={root,image,angle:0,brightness:100,ratio:0,ratioLabel:'Livre',tool:'crop',rect:{x:0,y:0,w:1,h:1}};
   root.addEventListener('click',peClick);
   const wrap=root.querySelector('.pe-image-wrap');
   let drag=null;
@@ -359,7 +359,7 @@ function peTool(tool){
  const s=pandoraEdit;if(!s)return;s.tool=tool;
  s.root.querySelectorAll('[data-pe-tool]').forEach(b=>b.classList.toggle('active',b.dataset.peTool===tool));
  const area=s.root.querySelector('.pe-specific');
- if(tool==='crop')area.innerHTML='<div class="pe-ratios"><button data-pe-ratio="0">Livre</button><button data-pe-ratio="1">1:1</button><button data-pe-ratio="1.333333">4:3</button><button data-pe-ratio="1.7777778">16:9</button><button data-pe-ratio="0.5625">9:16</button></div>';
+ if(tool==='crop')area.innerHTML='<div class="pe-ratios">'+[['Livre',0],['Original',-1],['1:1',1],['4:3',4/3],['3:2',3/2],['5:4',5/4],['16:9',16/9],['21:9',21/9],['9:16',9/16],['2:3',2/3]].map(([label,value])=>'<button data-pe-ratio="'+value+'" data-pe-label="'+label+'">'+label+'</button>').join('')+'</div>';
  else if(tool==='rotate')area.innerHTML='<div class="pe-ratios"><button data-pe-rotate="-90">↶ 90°</button><button data-pe-rotate="90">↷ 90°</button></div>';
  else area.innerHTML='<label class="pe-adjust">Brilho <input type="range" min="20" max="200" value="'+s.brightness+'" data-pe-brightness> <span>'+s.brightness+'%</span></label>';
  area.querySelector('[data-pe-brightness]')?.addEventListener('input',e=>{s.brightness=Number(e.target.value);area.querySelector('span').textContent=s.brightness+'%';peDraw()});
@@ -386,7 +386,7 @@ function peClick(e){
  if(b.dataset.pe==='close')peClose();
  else if(b.dataset.pe==='save')peSave();
  else if(b.dataset.peTool)peTool(b.dataset.peTool);
- else if(b.dataset.peRatio!==undefined){peRatio(Number(b.dataset.peRatio));pandoraEdit.root.querySelectorAll('[data-pe-ratio]').forEach(x=>x.classList.toggle('active',x===b))}
+ else if(b.dataset.peRatio!==undefined){const s=pandoraEdit,label=b.dataset.peLabel;let ratio=Number(b.dataset.peRatio);if(ratio===-1)ratio=s.image.naturalWidth/s.image.naturalHeight;if(s.ratioLabel===label&&ratio>0&&label!=='1:1'&&label!=='Original'){ratio=1/s.ratio;b.textContent=label.split(':').reverse().join(':')}else{s.root.querySelectorAll('[data-pe-ratio]').forEach(x=>{x.textContent=x.dataset.peLabel});}s.ratioLabel=label;peRatio(ratio);s.root.querySelectorAll('[data-pe-ratio]').forEach(x=>x.classList.toggle('active',x===b))}
  else if(b.dataset.peRotate){pandoraEdit.angle=(pandoraEdit.angle+Number(b.dataset.peRotate)+360)%360;peDraw()}
 }
 (function peInstall(){
