@@ -429,6 +429,30 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 activity, rootFiles, ::registerThumbnail,
                 request.optBoolean("force", false)
             )
+            "saveEditedImage" -> {
+                val name = checkName(request.getString("name"))
+                require(name.matches(Regex("[A-Za-z0-9_ -]{1,100}\\.png"))) { "Nome da imagem inválido." }
+                val encoded = request.getString("png")
+                require(encoded.length in 12..(64 * 1024 * 1024)) { "Imagem muito grande ou vazia." }
+                val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+                val signature = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
+                require(bytes.size > 8 && bytes.copyOfRange(0, 8).contentEquals(signature)) { "Imagem PNG inválida." }
+                val documents = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS).canonicalFile
+                val folder = File(documents, "Pandora/Imagens editadas").canonicalFile
+                require(folder.path.startsWith(documents.path + File.separator)) { "Destino inválido." }
+                require((folder.isDirectory || folder.mkdirs()) && folder.canWrite()) { "Sem acesso à pasta de imagens editadas." }
+                var target = File(folder, name)
+                var suffix = 1
+                val base = name.removeSuffix(".png")
+                while (target.exists() && suffix <= 999) {
+                    target = File(folder, "${base}_${suffix++}.png")
+                }
+                require(!target.exists()) { "Não foi possível gerar um nome disponível." }
+                require(target.createNewFile()) { "Não foi possível criar a imagem." }
+                try { target.writeBytes(bytes) } catch (error: Exception) { target.delete(); throw error }
+                android.media.MediaScannerConnection.scanFile(activity, arrayOf(target.absolutePath), arrayOf("image/png"), null)
+                success("Imagem salva em Documents/Pandora/Imagens editadas.")
+            }
             "saveVideoFrame" -> {
                 val name = checkName(request.getString("name"))
                 require(name.matches(Regex("Quadro_[A-Za-z0-9_-]+\\.png"))) { "Nome da captura inválido." }
