@@ -256,3 +256,108 @@ $('imageViewer').addEventListener('click',e=>{const b=e.target.closest('[data-iv
 $('imageViewerStage').addEventListener('pointerdown',ivPointerDown);$('imageViewerStage').addEventListener('pointermove',ivPointerMove);for(const event of ['pointerup','pointercancel'])$('imageViewerStage').addEventListener(event,ivPointerUp);
 $('imageViewerStage').addEventListener('wheel',e=>{if(!imageViewerState)return;e.preventDefault();const s=imageViewerState,c=ivCenter(),old=s.scale;s.scale=ivClamp(old*Math.exp(-e.deltaY*.002),.05,ivMaxZoom());const ratio=s.scale/old;s.x=e.clientX-c.x-(e.clientX-c.x-s.x)*ratio;s.y=e.clientY-c.y-(e.clientY-c.y-s.y)*ratio;ivApply()},{passive:false});
 window.addEventListener('resize',()=>{if(imageViewerState){ivFit();ivApply()}});
+
+/* Non-destructive image editor: crop/rotate/brightness, export as a new PNG.
+ * The image remains the primary viewport; controls occupy a compact footer. */
+let pandoraEdit=null;
+function peOpen(){
+ const f=ivCurrent(),src=f&&ivSrc(f);
+ if(!src)return;
+ const image=new Image();
+ image.onload=()=>{
+  if(pandoraEdit)return;
+  const root=document.createElement('section');root.className='pe-root';root.setAttribute('aria-label','Editor de imagens');
+  root.innerHTML='<header class="pe-header"><button data-pe="close" aria-label="Voltar">✕</button><span>EDITOR DE IMAGENS</span><button data-pe="save" aria-label="Salvar cópia">✓</button></header>'+
+   '<div class="pe-stage"><div class="pe-image-wrap"><canvas class="pe-canvas"></canvas><div class="pe-shade pe-top"></div><div class="pe-shade pe-bottom"></div><div class="pe-shade pe-left"></div><div class="pe-shade pe-right"></div><div class="pe-crop"><div class="pe-grid"></div></div></div></div>'+
+   '<div class="pe-controls"><div class="pe-specific"></div><nav class="pe-tools" aria-label="Ferramentas"><button data-pe-tool="crop">Recortar</button><button data-pe-tool="rotate">Girar</button><button data-pe-tool="adjust">Ajustar</button></nav></div>';
+  document.body.append(root);
+  pandoraEdit={root,image,angle:0,brightness:100,ratio:0,tool:'crop',rect:{x:0,y:0,w:1,h:1}};
+  root.addEventListener('click',peClick);
+  peTool('crop');peDraw();
+  window.addEventListener('resize',peDraw);
+ };
+ image.onerror=()=>ivToast('Não foi possível abrir esta imagem para edição.');
+ image.src=src;
+}
+function peClose(){
+ if(!pandoraEdit)return;
+ pandoraEdit.root.remove();pandoraEdit=null;window.removeEventListener('resize',peDraw);
+}
+function peCanvas(){
+ const s=pandoraEdit,canvas=s.root.querySelector('.pe-canvas');
+ const rotated=s.angle%180!==0,w=rotated?s.image.naturalHeight:s.image.naturalWidth,h=rotated?s.image.naturalWidth:s.image.naturalHeight;
+ const limit=4096,scale=Math.min(1,limit/Math.max(w,h));
+ canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
+ const ctx=canvas.getContext('2d');ctx.save();ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(s.angle*Math.PI/180);
+ ctx.filter='brightness('+s.brightness+'%)';
+ const iw=s.image.naturalWidth*scale,ih=s.image.naturalHeight*scale;
+ ctx.drawImage(s.image,-iw/2,-ih/2,iw,ih);ctx.restore();
+ return canvas;
+}
+function peDraw(){
+ const s=pandoraEdit;if(!s)return;
+ const canvas=peCanvas(),wrap=s.root.querySelector('.pe-image-wrap');
+ const stage=s.root.querySelector('.pe-stage');
+ const scale=Math.min((stage.clientWidth-16)/canvas.width,(stage.clientHeight-16)/canvas.height);
+ wrap.style.width=Math.max(1,canvas.width*scale)+'px';wrap.style.height=Math.max(1,canvas.height*scale)+'px';
+ peOverlay();
+}
+function peOverlay(){
+ const s=pandoraEdit;if(!s)return;
+ const r=s.rect,root=s.root;
+ const crop=root.querySelector('.pe-crop');
+ crop.style.left=r.x*100+'%';crop.style.top=r.y*100+'%';crop.style.width=r.w*100+'%';crop.style.height=r.h*100+'%';
+ crop.style.display=s.tool==='crop'?'block':'none';
+ for(const [cls,css] of [['top',{left:0,top:0,width:100,height:r.y*100}],['bottom',{left:0,top:(r.y+r.h)*100,width:100,height:(1-r.y-r.h)*100}],['left',{left:0,top:r.y*100,width:r.x*100,height:r.h*100}],['right',{left:(r.x+r.w)*100,top:r.y*100,width:(1-r.x-r.w)*100,height:r.h*100}]]){
+  const el=root.querySelector('.pe-'+cls);el.style.left=css.left+'%';el.style.top=css.top+'%';el.style.width=css.width+'%';el.style.height=css.height+'%';el.style.display=s.tool==='crop'?'block':'none';
+ }
+}
+function peRatio(value){
+ const s=pandoraEdit;if(!s)return;
+ s.ratio=value;const canvas=s.root.querySelector('.pe-canvas');
+ if(!value){s.rect={x:0,y:0,w:1,h:1};peOverlay();return}
+ const imageRatio=canvas.width/canvas.height;
+ let w=1,h=imageRatio/value;
+ if(h>1){h=1;w=value/imageRatio}
+ s.rect={x:(1-w)/2,y:(1-h)/2,w,h};peOverlay();
+}
+function peTool(tool){
+ const s=pandoraEdit;if(!s)return;s.tool=tool;
+ s.root.querySelectorAll('[data-pe-tool]').forEach(b=>b.classList.toggle('active',b.dataset.peTool===tool));
+ const area=s.root.querySelector('.pe-specific');
+ if(tool==='crop')area.innerHTML='<div class="pe-ratios"><button data-pe-ratio="0">Livre</button><button data-pe-ratio="1">1:1</button><button data-pe-ratio="1.333333">4:3</button><button data-pe-ratio="1.7777778">16:9</button><button data-pe-ratio="0.5625">9:16</button></div>';
+ else if(tool==='rotate')area.innerHTML='<div class="pe-ratios"><button data-pe-rotate="-90">↶ 90°</button><button data-pe-rotate="90">↷ 90°</button></div>';
+ else area.innerHTML='<label class="pe-adjust">Brilho <input type="range" min="20" max="200" value="'+s.brightness+'" data-pe-brightness> <span>'+s.brightness+'%</span></label>';
+ area.querySelector('[data-pe-brightness]')?.addEventListener('input',e=>{s.brightness=Number(e.target.value);area.querySelector('span').textContent=s.brightness+'%';peDraw()});
+ peOverlay();
+}
+function peSave(){
+ const s=pandoraEdit;if(!s)return;
+ const source=peCanvas(),r=s.rect,applyCrop=s.ratio!==0||r.w<1||r.h<1;
+ const x=applyCrop?Math.round(r.x*source.width):0,y=applyCrop?Math.round(r.y*source.height):0;
+ const w=applyCrop?Math.max(1,Math.min(source.width-x,Math.round(r.w*source.width))):source.width;
+ const h=applyCrop?Math.max(1,Math.min(source.height-y,Math.round(r.h*source.height))):source.height;
+ const result=document.createElement('canvas');result.width=w;result.height=h;
+ result.getContext('2d').drawImage(source,x,y,w,h,0,0,w,h);
+ result.toBlob(blob=>{
+  if(!blob){ivToast('Falha ao exportar imagem.');return}
+  const url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=(ivCurrent()?.name||'imagem').replace(/\.[^.]+$/,'')+'-editado.png';
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  peClose();
+ },'image/png');
+}
+function peClick(e){
+ const b=e.target.closest('button');if(!b||!pandoraEdit)return;
+ if(b.dataset.pe==='close')peClose();
+ else if(b.dataset.pe==='save')peSave();
+ else if(b.dataset.peTool)peTool(b.dataset.peTool);
+ else if(b.dataset.peRatio!==undefined){peRatio(Number(b.dataset.peRatio));pandoraEdit.root.querySelectorAll('[data-pe-ratio]').forEach(x=>x.classList.toggle('active',x===b))}
+ else if(b.dataset.peRotate){pandoraEdit.angle=(pandoraEdit.angle+Number(b.dataset.peRotate)+360)%360;peDraw()}
+}
+(function peInstall(){
+ const header=$('imageViewerHeader');if(!header)return;
+ const button=document.createElement('button');button.className='icon-button';button.id='ivEdit';button.setAttribute('aria-label','Editar imagem');button.title='Editar imagem';
+ button.innerHTML=icon('edit');button.addEventListener('click',peOpen);
+ header.insertBefore(button,$('ivMore'));
+})();
