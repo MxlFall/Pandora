@@ -377,11 +377,11 @@
   };
   $('pages').addEventListener('click', event => {
     if (event.target.closest('[data-gallery-rescan]')) {
-      mediaStatus='loading';
-      indexedMedia=[];
-      galleryCache.clear();
+      // A manual rescan must keep existing tiles visible while Android scans.
+      // Clearing the index here made the entire gallery flash to a loading page.
+      if(!indexedMedia.length)mediaStatus='loading';
       requestMediaIndex(true);
-      render();
+      if(!indexedMedia.length)render();
     }
   });
   // Open directly from the indexed location (without re-reading the folder).
