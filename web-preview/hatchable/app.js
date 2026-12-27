@@ -23,6 +23,40 @@ const DEMO = {
  'Nuvens':[],
  'Aplicativos':[['Aplicativo de exemplo.apk','app'],['Ferramenta.apk','app']]
 };
+// Appearance preferences: the original Pandora identity is black and gold.
+const PANDORA_THEMES=[
+ ['padrao','Padrão · Preto e dourado'],
+ ['sirena','Sirena'],['claro','Claro'],['grafite','Grafite'],
+ ['oceano','Oceano'],['floresta','Floresta'],['vibe','Vibe preto e dourado']
+];
+const PANDORA_THEME_KEY='pandora.appearance.theme.v1';
+function selectedPandoraTheme(){
+ try{
+  const id=localStorage.getItem(PANDORA_THEME_KEY)||'padrao';
+  return PANDORA_THEMES.some(t=>t[0]===id)?id:'padrao';
+ }catch(_){return 'padrao'}
+}
+function applyPandoraTheme(id){
+ if(!PANDORA_THEMES.some(t=>t[0]===id))return;
+ document.documentElement.dataset.pandoraTheme=id;
+ try{localStorage.setItem(PANDORA_THEME_KEY,id)}catch(_){}
+ const meta=document.querySelector('meta[name="theme-color"]');
+ if(meta)meta.content=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()||'#101010';
+}
+function pandoraAppearanceHTML(){
+ const chosen=selectedPandoraTheme();
+ return '<section class="pd-appearance"><h3>Aparência</h3><p>Escolha um tema. O padrão do Pandora é preto e dourado.</p><div class="pd-theme-grid">'+
+ PANDORA_THEMES.map(([id,label])=>'<button type="button" class="pd-theme-option" data-pandora-theme="'+id+'" aria-pressed="'+(id===chosen)+'"><span class="pd-theme-swatch pd-theme-swatch-'+id+'" aria-hidden="true"></span><span>'+label+'</span></button>').join('')+
+ '</div></section>';
+}
+applyPandoraTheme(selectedPandoraTheme());
+document.addEventListener('click',event=>{
+ const button=event.target.closest('[data-pandora-theme]');
+ if(!button)return;
+ applyPandoraTheme(button.dataset.pandoraTheme);
+ document.querySelectorAll('[data-pandora-theme]').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
+});
+
 let tabs=[{id:1,title:'Início',path:[],kind:'home',selected:new Set(),sort:'Nome',ascending:true,list:false}];
 let active=1, next=2, selectionMode=false, toastTimer, swStart=null;
 const current=()=>tabs.find(t=>t.id===active);
@@ -819,6 +853,7 @@ return '<div class="home-storage">'+DEMO_STORAGE.slice(0,2).map(storageCard).joi
 function browserHTML(t){
  const all=itemList(t),p=prefs(t),selecting=selectionMode&&t.id===active;
  if(t.kind==='favorites')return favoriteHTML();
+ if(t.kind==='tool'&&t.title==='Configurações')return '<div class="tool-page"><h2>Configurações</h2>'+pandoraAppearanceHTML()+'</div>';
  if(t.kind==='tool'&&t.title==='Utilidades')return utilitiesHTML();
  if(t.kind==='tool'&&t.title==='Compactar / Descompactar')return '<div class="tool-page utilities-page"><h2>'+iconLabel('archive','Compactar / Descompactar')+'</h2><p>Selecione arquivos ou pastas no Explorador e escolha Compactar. Para extrair, selecione um arquivo ZIP e escolha Extrair, ou toque no ZIP para ver o conteúdo.</p><div class="utility-actions"><button data-archive-browse>'+iconLabel('folder','Abrir armazenamento')+'</button></div></div>';
  if(t.kind==='tool')return '<div class="tool-page"><h2>'+iconLabel(labelIcon(t.title),esc(t.title))+'</h2><p>'+esc(toolDescriptions[t.title]||'')+'</p></div>';
