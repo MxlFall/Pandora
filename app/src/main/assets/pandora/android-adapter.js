@@ -267,6 +267,8 @@
   }).filter(Boolean);
   const galleryCache=new Map();
   let mediaSignature='';
+  let galleryRenderTimer=null;
+  let galleryHasPainted=false;
   function mediaRowsSignature(rows) {
     // Keep memory bounded: do not retain a second JSON copy of the entire
     // MediaStore listing just to detect unchanged scans.
@@ -295,7 +297,22 @@
     indexedMedia=normalizeMedia(rows);
     galleryRevision++;
     galleryCache.clear();
-    if(current()?.kind==='gallery')render();
+    // MediaStore can return a quick partial snapshot followed by the full
+    // listing. Coalesce these changes into a single paint when possible.
+    // The first successful snapshot remains immediate for a fast first view.
+    if(current()?.kind==='gallery'){
+      if(!galleryHasPainted || !response.partial){
+        if(galleryRenderTimer){clearTimeout(galleryRenderTimer);galleryRenderTimer=null;}
+        galleryHasPainted=true;
+        render();
+      }else{
+        if(galleryRenderTimer)clearTimeout(galleryRenderTimer);
+        galleryRenderTimer=setTimeout(()=>{
+          galleryRenderTimer=null;
+          if(current()?.kind==='gallery')render();
+        },350);
+      }
+    }
   }
   function requestFullMediaIndex(force=false){
     if(fullRefreshPending)return;
