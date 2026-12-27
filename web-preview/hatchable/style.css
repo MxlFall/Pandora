@@ -552,3 +552,50 @@
 @media(prefers-reduced-motion:reduce){
  :where(.file-item,.storage-tile,.shortcut,.tab){transition:none}
 }
+
+
+/* Viewer chrome: the image and video environments share one visual language. */
+:where(.iv-header,.video-header){
+ box-sizing:border-box;
+ min-height:48px;
+ padding: max(4px,env(safe-area-inset-top)) 8px 4px;
+ gap:4px;
+ background:rgba(43,36,30,.96);
+ border-bottom:1px solid var(--pd-border);
+ color:var(--ink);
+}
+:where(.iv-header #ivName,.video-header #videoViewerName){
+ font:500 13px/1.35 system-ui,-apple-system,'Segoe UI',sans-serif;
+ max-height:none;
+ padding:4px 6px;
+}
+:where(.iv-header .icon-button,.video-header .icon-button){
+ width:40px;
+ height:40px;
+ flex:0 0 40px;
+ border-radius:var(--pd-radius-sm);
+}
+:where(.iv-header .icon-button,.video-header .icon-button):active{
+ background:rgba(240,223,191,.12);
+}
+:where(.iv-menu,.vp-panel){
+ background:var(--pd-surface-raised);
+ border:1px solid var(--pd-border);
+ border-radius:var(--pd-radius-md);
+ padding:6px;
+}
+:where(.iv-menu button,.vp-panel button){
+ border-radius:var(--pd-radius-sm);
+ min-height:38px;
+}
+:where(.iv-dialog-card,.modal-card){
+ background:var(--pd-surface-raised);
+ border:1px solid var(--pd-border);
+}
+@media(max-width:360px){
+ :where(.iv-header,.video-header){gap:1px;padding-left:3px;padding-right:3px}
+ :where(.iv-header .icon-button,.video-header .icon-button){
+  flex-basis:34px;width:34px;height:38px;
+ }
+ :where(.iv-header #ivName,.video-header #videoViewerName){font-size:12px;padding-left:2px;padding-right:2px}
+}
