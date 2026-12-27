@@ -486,6 +486,11 @@ function galleryOpenMedia(full){
 }
 function galleryCapture(file){
  if(!file)return;
+ // A camera/import picker can return unexpected file types on some Android providers.
+ // Reject them before registering a gallery item; never reinterpret bytes as JPEG.
+ const format=PandoraFormats.identify(file.name||'', 'file');
+ const isImage=String(file.type||'').startsWith('image/')||format.type==='image';
+ if(!isImage){toast('Selecione um arquivo de imagem válido.');return}
  const root=['Armazenamento interno','DCIM','Camera'],folder=mutableFolder({path:root});
  const name=nextConflictNameIfNeeded(file.name||'Foto.jpg','image',folder);
  folder.push([name,'image']);galleryLocalFiles.set(pathKey([...root,name]),file);measureGalleryImage(file,pathKey([...root,name]));render();openImageViewer(name,root)
