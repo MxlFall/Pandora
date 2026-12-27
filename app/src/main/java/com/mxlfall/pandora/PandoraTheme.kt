@@ -18,18 +18,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
  * WebView design tokens rather than styling each screen independently.
  */
 private val colors = darkColorScheme(
-    primary = Color(0xFFE5D2B3),
-    onPrimary = Color(0xFF29241F),
-    secondary = Color(0xFFD5C5AD),
-    onSecondary = Color(0xFF29241F),
-    background = Color(0xFF2D2722),
-    onBackground = Color(0xFFF1E4D1),
-    surface = Color(0xFF494036),
-    onSurface = Color(0xFFF1E4D1),
-    surfaceVariant = Color(0xFF40382F),
-    onSurfaceVariant = Color(0xFFCEBFA8),
-    outline = Color(0xFF716658),
-    outlineVariant = Color(0xFF5B5146),
+    primary = Color(0xFFE8C878),
+    onPrimary = Color(0xFF101010),
+    secondary = Color(0xFFD4B562),
+    onSecondary = Color(0xFF101010),
+    background = Color(0xFF101010),
+    onBackground = Color(0xFFF2E5C2),
+    surface = Color(0xFF1C1C1C),
+    onSurface = Color(0xFFF2E5C2),
+    surfaceVariant = Color(0xFF252525),
+    onSurfaceVariant = Color(0xFFB9A777),
+    outline = Color(0xFF65542B),
+    outlineVariant = Color(0xFF443A23),
     surfaceTint = Color.Transparent
 )
 
