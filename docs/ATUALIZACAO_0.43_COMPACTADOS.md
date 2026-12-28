@@ -18,3 +18,9 @@ Nenhum APK assinado intermediário. UDF-only, CHD, ZSO, CSO v2 e formatos reconh
 
 ## Validação
 Testes locais JS e Java: ISO, multi-extent, CSO misto com alinhamento, PBP, RPA 2/3 e rejeição de entradas inválidas. Foram acrescentados testes instrumentados de listagem, materialização, extração parcial e completa, comparação de bytes, preservação dos originais, colisões e falha sem publicação. As fixtures são sintéticas e a ISO convencional é construída no CI; nenhum jogo ou arquivo de terceiros foi usado. A matriz API 29/35 também executa Biblioteca, Música e as prévias PSP PMF/AT3 já existentes.
+
+### Resultado verificado
+- Commit de implementação: `bb7e6465c04543751c4bfa097895551ee8a60257`.
+- Reconstruction Checks: aprovado — https://github.com/MxlFall/Pandora/actions/runs/52357021753
+- Android 10 (API 29) e Android 15 (API 35): ambos aprovados, logs `OK (9 tests)` por API, incluindo abertura/extração integral e parcial de 12 amostras, colisões, CSO inválido e prévias PSP. Biblioteca e Música também passaram — https://github.com/MxlFall/Pandora/actions/runs/52357021736
+- Pendente: arquivos particulares do usuário, teste visual no Moto E7, volumes grandes e escrita física no cartão SD por SAF. Nenhum APK assinado intermediário.
