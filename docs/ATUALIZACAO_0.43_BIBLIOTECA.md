@@ -17,3 +17,10 @@ A nova branch de trabalho é correcoes/pandora-0.43. Ainda não há alteração 
 - Testes JVM acrescentados para FB2 compactado (texto e capa declarada, caminhos/ambiguidade), fila, chave/estado de leitura e abertura externa; a compilação Kotlin/JVM é responsabilidade do CI.
 - Teste instrumentado biblioteca: arquivos sintéticos originais, leitura e fila de volumes CBZ, progresso de dupla, histórico multivolume, capa de FB2 compactado e retomada em TXT. Workflow dedicado nas APIs 29 e 35, sem artefato APK de distribuição. Verificar resultado nos runs da branch.
 - Pendente: uso em aparelho físico (Moto E7), amostras variadas e desempenho da Biblioteca extensa. Leitura de EPUB/DOCX/FB2 é refluída como texto, sem prometer renderização integral de CSS, imagens ou DRM. A nova versão assinada fica para a conclusão dos demais módulos.
+
+## Resultado da validação desta etapa
+
+- Fonte validada: commit ee0abe5842bada61e17dce3db8524912ae7e0fb5.
+- [Pandora Reconstruction Checks — 52348992878](https://github.com/MxlFall/Pandora/actions/runs/52348992878): aprovado, incluindo JS, contêineres, compilação Kotlin e testes JVM.
+- [Pandora Library Runtime — 52348993043](https://github.com/MxlFall/Pandora/actions/runs/52348993043): **3/3 testes em cada API 29 e 35**. Leitura CBZ/múltiplos volumes, progresso/histórico, posição de texto e capa FB2.ZIP validados com arquivos sintéticos originais. Nenhuma falha.
+- Ainda não validado no aparelho físico nem com uma coleção real extensa. EPUB/DOCX/FB2 com layouts avançados e formatos sem motor próprio continuam limitados. Sem alteração de versão, assinatura ou distribuição. A etapa seguinte pode começar sobre esta branch.
