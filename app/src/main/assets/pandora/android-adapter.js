@@ -3367,7 +3367,7 @@
       ((r.obb||[]).length?'<p class="package-warning">Contém '+r.obb.length+' arquivo(s) OBB. A instalação automática dos dados OBB não está disponível; use Descompactar. Instalar somente os APKs pode deixar o aplicativo incompleto.</p>':'')+
       ((r.skipped||[]).length?'<p class="module-note">Módulos de arquitetura não selecionados: '+esc(r.skipped.join(', '))+'</p>':'')+
       '<details><summary>APKs internos ('+(r.entries||[]).length+')</summary>'+ (r.entries||[]).map(p=>'<div class="package-part"><strong>'+esc(p.name)+'</strong><small>'+esc(p.split||'Principal')+' · '+esc(compactBytes(Number(p.size)||0))+'</small></div>').join('')+'</details>'+
-      ((r.signatures||[]).length?'<details><summary>Assinatura SHA-256 do APK</summary>'+r.signatures.map(x=>'<p class="package-part">'+esc(x)+'</p>').join('')+'</details>':'')+
+      ((r.signatures||[]).length?'<details><summary>Certificado SHA-256 do APK</summary>'+(r.signatureSource==='declared'?'<p class="module-note">Certificado declarado no bloco de assinatura; não é uma verificação de integridade. O Android verificará o pacote na instalação.</p>':'')+r.signatures.map(x=>'<p class="package-part">'+esc(x)+'</p>').join('')+'</details>':'')+
       ((r.permissions||[]).length?'<details><summary>Permissões declaradas ('+r.permissions.length+')</summary>'+r.permissions.map(x=>'<p class="package-part">'+esc(x)+'</p>').join('')+'</details>':'');
   }
   function packageDetailsDialog(name,request,install=false){

@@ -123,6 +123,7 @@ internal object PandoraAppPackages {
             return output
         }finally{stage.delete()}
     }
+    @Suppress("DEPRECATION")
     fun packageDetails(context:Context,file:File):JSONObject{
         val plan=PandoraPackagePlan.inspect(file,context.cacheDir)
         val data=plan.json()
@@ -130,17 +131,23 @@ internal object PandoraAppPackages {
         if(installed!=null)data.put("installedVersion",installed.versionName.orEmpty()).put("installedCode",installed.longVersionCode)
         if(file.extension.equals("apk",true)){
             val pm=context.packageManager
-            val archive=runCatching{pm.getPackageArchiveInfo(file.absolutePath,PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_PERMISSIONS)}.getOrNull()
+            // Older Android package-archive parsers may collect certificates only
+            // when the legacy GET_SIGNATURES flag is explicitly requested.
+            val archive=runCatching{pm.getPackageArchiveInfo(file.absolutePath,PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES or PackageManager.GET_PERMISSIONS)}.getOrNull()
+                ?:runCatching{pm.getPackageArchiveInfo(file.absolutePath,PackageManager.GET_SIGNATURES or PackageManager.GET_PERMISSIONS)}.getOrNull()
             archive?.applicationInfo?.let{app->
                 app.sourceDir=file.absolutePath;app.publicSourceDir=file.absolutePath
                 runCatching{data.put("name",pm.getApplicationLabel(app).toString())}
             }
-            if(archive!=null){
-                data.put("permissions",JSONArray(archive.requestedPermissions.orEmpty().toList()))
-                data.put("signatures",JSONArray(archive.signingInfo?.apkContentsSigners.orEmpty().map{s->
-                    java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString(":"){"%02X".format(it.toInt() and 255)}
-                }))
+            if(archive!=null)data.put("permissions",JSONArray(archive.requestedPermissions.orEmpty().toList()))
+            val signers=archive?.signingInfo?.apkContentsSigners.orEmpty().let{if(it.isNotEmpty())it else archive?.signatures.orEmpty()}
+            val fallback=if(signers.isEmpty())runCatching{pm.getPackageArchiveInfo(file.absolutePath,PackageManager.GET_SIGNATURES)?.signatures.orEmpty()}.getOrDefault(emptyArray())else signers
+            val reported=fallback.map{s->
+                java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString(":"){"%02X".format(it.toInt() and 255)}
             }
+            val declared=if(reported.isEmpty())PandoraApkCertificates.declaredFingerprints(file)else emptyList()
+            data.put("signatures",JSONArray(if(reported.isNotEmpty())reported else declared))
+                .put("signatureSource",if(reported.isNotEmpty())"android" else if(declared.isNotEmpty())"declared" else "unavailable")
         }
         data.put("fileSize",file.length())
         return data

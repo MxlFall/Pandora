@@ -37,7 +37,12 @@ class PandoraPackageRuntimeTest {
         val context=instrumentation.targetContext
         val direct=PandoraAppPackages.packageDetails(context,apk)
         assertEquals(context.packageName,direct.getString("package"))
-        assertTrue(direct.getJSONArray("signatures").length()>0)
+        val signatures=direct.getJSONArray("signatures")
+        assertTrue(signatures.length()>0)
+        val installed= context.packageManager.getPackageInfo(context.packageName,android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+        val fingerprint=java.security.MessageDigest.getInstance("SHA-256").digest(installed.signingInfo!!.apkContentsSigners.first().toByteArray()).joinToString(":"){"%02X".format(it.toInt() and 255)}
+        assertTrue((0 until signatures.length()).any{signatures.getString(it)==fingerprint})
+        assertTrue(PandoraApkCertificates.declaredFingerprints(apk).contains(fingerprint))
         assertTrue(direct.getInt("minSdk")<=Build.VERSION.SDK_INT)
         val xapk=bundle(File(root,"original.xapk"),apk)
         val plan=PandoraPackagePlan.inspect(xapk,root)
