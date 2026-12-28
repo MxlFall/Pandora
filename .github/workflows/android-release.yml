@@ -3,9 +3,10 @@ name: Pandora Signed Release
 on:
   workflow_dispatch:
   push:
-    branches: [main, feat/native-media-v014, reconstrucao/pandora-0.39, correcoes/pandora-0.41]
+    branches: [main, feat/native-media-v014, reconstrucao/pandora-0.39, correcoes/pandora-0.41, correcoes/pandora-0.42]
     paths:
       - 'app/build.gradle.kts'
+      - '.github/release/pandora-0.42-approved.json'
 
 concurrency:
   group: pandora-release-${{ github.ref }}
@@ -17,6 +18,7 @@ permissions:
 
 jobs:
   assemble-release:
+    if: github.ref_name != 'correcoes/pandora-0.42' || github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release Pandora 0.42:')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -24,6 +26,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 10
+      - name: Verify approved 0.42 source and tests
+        if: github.ref_name == 'correcoes/pandora-0.42'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/verify-release-042.py
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -83,6 +93,7 @@ jobs:
             grep -F "versionCode='86' versionName='0.40'" "$RUNNER_TEMP/badging.txt"
           elif [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.42 ]]; then
             grep -F "versionCode='88' versionName='0.42'" "$RUNNER_TEMP/badging.txt"
+            unzip -l "$apk" | grep -F 'assets/licenses/FFmpegKit-NOTICE.txt'
           elif [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.41 ]]; then
             grep -F "versionCode='87' versionName='0.41'" "$RUNNER_TEMP/badging.txt"
           fi
