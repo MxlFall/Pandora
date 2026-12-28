@@ -1648,8 +1648,8 @@
   const zipMenuBase=mainMenu;
   mainMenu=function(){
     if(!archiveTab(current()))return zipMenuBase();
-    if(selectionMode){const files=zipSelected(current());const options=[['Extrair','zip:extract'],['Copiar','zip:copy']];if(zipWritable(current())){options.push(['Cortar','zip:cut'],['Apagar','zip:delete']);if(files.length===1)options.push(['Renomear','zip:rename']);}if(files.length===1&&files[0].name.toLowerCase().endsWith('.apk'))options.unshift(['Instalar','zip:install']);showMenu([[rangeLabel(current()),'selectrange'],...(files.length?options:[])],'Opções de seleção');return}
-    showMenu([['Visualização　›','visual'],['Selecionar','select'],['Selecionar por intervalo','selectrange'],...(zipWritable(current())?[['Nova pasta','zip:mkdir']]:[]),...(/\.zip$/i.test(current().archive.name)?[['Definir caracteres','zip:encoding']]:[]),...(current().archive.encrypted?[['Informar senha','zip:unlock']]:[]),...(canZipPaste(current())?[['Colar no ZIP','zip:paste']]:[]),['Propriedades','zip:properties'],['Pesquisar em subpastas','zip:search'],['Verificar integridade','zip:verify'],['Atualizar','zip:refresh'],['Fechar janela','zip:close']]);
+    if(selectionMode){const files=zipSelected(current());const options=[['Extrair','zip:extract'],['Copiar','zip:copy']];if(zipWritable(current())){options.push(['Cortar','zip:cut'],['Apagar','zip:delete']);if(files.length===1)options.push(['Renomear','zip:rename']);}if(files.length===1&&isPackageContainer(files[0].name))options.unshift(['Instalar','zip:install']);showMenu([[rangeLabel(current()),'selectrange'],...(files.length?options:[])],'Opções de seleção');return}
+    showMenu([...(isPackageContainer(current().archive.name)?[['Instalar pacote','zip:package-install'],['Informações do pacote','zip:package-info'],['Descompactar pacote','zip:package-extract']]:[]),['Visualização　›','visual'],['Selecionar','select'],['Selecionar por intervalo','selectrange'],...(zipWritable(current())?[['Nova pasta','zip:mkdir']]:[]),...(/\.zip$/i.test(current().archive.name)?[['Definir caracteres','zip:encoding']]:[]),...(current().archive.encrypted?[['Informar senha','zip:unlock']]:[]),...(canZipPaste(current())?[['Colar no ZIP','zip:paste']]:[]),['Propriedades','zip:properties'],['Pesquisar em subpastas','zip:search'],['Verificar integridade','zip:verify'],['Atualizar','zip:refresh'],['Fechar janela','zip:close']]);
   };
   const zipCommandBase=command;
   command=function(action){
@@ -1684,7 +1684,11 @@
     if(action==='zip:verify'){hideMenu();perform('archiveVerify',{path:[...t.archive.path]},r=>{if(current()===t)modal('Integridade do ZIP','<p>'+esc(r.message||'Não foi possível verificar.')+'</p>'+(r.ok?'<p>'+esc(compactBytes(r.bytes||0))+' verificados · '+Number(r.entries||0)+' entradas</p>':'')+'<button class="action" data-modal-action="close">OK</button>');else toast(r.message||'Verificação concluída.')});return}
     if(action==='zip:mkdir'){zipEditDialog(t,'mkdir');return}
     if(action==='zip:paste'){hideMenu();startPaste(t);return}
-    if(action==='zip:install'){const files=zipSelected(t);hideMenu();if(files.length===1&&/\.apk$/i.test(files[0].name))installArchiveApk(t,files[0]);return}
+    if(action==='zip:install'){const files=zipSelected(t);hideMenu();if(files.length===1&&isPackageContainer(files[0].name))packageInstallDialog(files[0].name,{path:t.archive.path,entry:files[0].path,revision:t.archive.revision||''});return}
+    if(['zip:package-install','zip:package-info','zip:package-extract'].includes(action)){
+      hideMenu();const request={path:t.archive.path,revision:t.archive.revision||''},name=t.archive.name;
+      if(action==='zip:package-install')packageInstallDialog(name,request);else if(action==='zip:package-info')packageDetailsDialog(name,request);else packageExtractDialog(name,request);return
+    }
     if(action==='zip:refresh'){hideMenu();archiveLoad(t,t.archive.folder,true);return}
     if(action==='zip:close'){hideMenu();if(externalArchiveRoot(t))android.closeExternalArchive();else closeTab(t.id);return}
     if(action==='visual'||action==='main')return zipCommandBase(action);

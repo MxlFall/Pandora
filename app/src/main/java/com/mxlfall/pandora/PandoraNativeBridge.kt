@@ -1673,8 +1673,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             "packageDetails","packageInstall"->{
                 val source=archiveFile(request.getJSONArray("path"))
+                checkArchiveRevision(source,request.optString("revision",""))
                 val file=if(request.has("entry")){
-                    checkArchiveRevision(source,request.optString("revision",""))
                     PandoraArchiveAccess.materialize(activity.cacheDir,source,request.getString("entry"))
                 }else source
                 require(file.isFile&&file.canRead()&&file.extension.lowercase() in setOf("apk","xapk","apks")){"Pacote indisponível."}

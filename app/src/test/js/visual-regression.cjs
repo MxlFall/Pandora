@@ -180,6 +180,8 @@ actions['[data-package-inspect]'].onclick();
 assert.deepEqual(calls.slice(1),[['close'],['inspect','bundle.apks',{path:['Interno','bundle.apks']}]]);
 assert.ok(adapter.includes("perform('packageDetails',request"));
 assert.ok(adapter.includes("apkOnly:Boolean(ack&&ack.checked)"));
+assert.ok(adapter.includes("zip:package-install"));
+assert.ok(!adapter.includes("installArchiveApk("));
 assert.match(adapter,/function zipWritable\(t\)\{return archiveTab\(t\)&&\/\\\.zip\$\/i\.test/);
 
 const grantedArchiveStart=adapter.indexOf('  let externalArchiveRootKey=null;'),grantedArchiveEnd=adapter.indexOf('  function openZipTab(',grantedArchiveStart);

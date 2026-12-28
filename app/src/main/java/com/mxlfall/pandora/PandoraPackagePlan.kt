@@ -76,8 +76,10 @@ internal object PandoraPackagePlan {
         val splits=parts.mapNotNull{it.manifest.split}
         require(splits.distinct().size==splits.size){"Módulos APK duplicados; pacote com variantes incompatíveis."}
         val allAbis=parts.flatMap{it.abis}.toSet()
-        val chosen=deviceAbis.firstOrNull{candidate->candidate in allAbis&&parts.filter{it.abis.isNotEmpty()&&it.manifest.split==null}.all{candidate in it.abis}}
         fun abiConfig(p:Part)=p.manifest.split?.let{it.startsWith("config.")||it.contains(".config.")||p.manifest.configFor!=null}==true
+        val nativeRequired=parts.filter{it.abis.isNotEmpty()&&!abiConfig(it)}
+        val configGroups=parts.filter{it.abis.isNotEmpty()&&abiConfig(it)}.groupBy{it.manifest.configFor?:""}.values
+        val chosen=deviceAbis.firstOrNull{candidate->candidate in allAbis&&nativeRequired.all{candidate in it.abis}&&configGroups.all{group->group.any{candidate in it.abis}}}
         val selected=parts.filter{it.abis.isEmpty()||!abiConfig(it)||(chosen!=null&&chosen in it.abis)}
         val selectedNames=selected.mapNotNull{it.manifest.split}.toSet()
         val missing=selected.flatMap{listOfNotNull(it.manifest.configFor)+it.manifest.required}.filter{it !in selectedNames}.distinct()
