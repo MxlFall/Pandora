@@ -11,6 +11,7 @@ on:
       - 'app/src/main/java/com/mxlfall/pandora/PandoraContainers.java'
       - 'app/src/main/java/com/mxlfall/pandora/PandoraArchiveFormats.kt'
       - 'tools/generate-pandora-runtime-fixtures.py'
+      - 'tools/fixtures/synthetic-psmf.b64'
       - 'app/build.gradle.kts'
       - '.github/workflows/android-image-editor.yml'
       - '.github/scripts/test-image-editor.sh'
@@ -45,7 +46,6 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq genisoimage
-          command -v ffmpeg
           python3 tools/generate-pandora-runtime-fixtures.py app/src/androidTest/assets/format-fixtures
       - name: Build debug and instrumentation APKs
         run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon

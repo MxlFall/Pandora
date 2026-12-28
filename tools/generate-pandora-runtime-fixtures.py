@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Original, tiny fixtures only: no game assets, recordings or external downloads."""
-import pathlib, sys, struct, pickle, zlib, subprocess, tempfile, shutil
+import pathlib, sys, struct, pickle, zlib, subprocess, tempfile, shutil, base64, hashlib
 
 dest=pathlib.Path(sys.argv[1]); dest.mkdir(parents=True, exist_ok=True)
 def put(name,data): (dest/name).write_bytes(data)
@@ -12,12 +12,12 @@ fmt=struct.pack('<HHIIHHH',0x270,2,44100,44100*align//1024,align,0,14)+struct.pa
 data=(bytes([0xa0])+bytes(191))*2*12
 body=b'WAVE'+chunk(b'fmt ',fmt)+chunk(b'data',data)
 put('SND0.AT3',b'RIFF'+struct.pack('<I',len(body))+body)
-with tempfile.TemporaryDirectory() as tmp:
-    ps=pathlib.Path(tmp)/'fixture.ps'
-    subprocess.run(['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-y','-f','lavfi','-i','testsrc2=size=144x96:rate=25','-t','0.5','-an','-c:v','libx264','-threads','1','-f','mpeg',str(ps)],check=True)
-    raw=ps.read_bytes()
-    put('ICON1.PMF',b'PSMF0015'+struct.pack('>II',2048,len(raw))+bytes(2048-16)+raw)
-    # Validate real ATRAC3 decoder and synthetic PSMF on the host before Android runs.
+# Original 144x96 testsrc2 pattern generated offline with FFmpeg/libx264;
+# checked in as base64 so CI does not need a host FFmpeg installation.
+raw=base64.b64decode((pathlib.Path(__file__).resolve().parent/'fixtures/synthetic-psmf.b64').read_bytes())
+assert raw.startswith(b'PSMF0015') and hashlib.sha256(raw).hexdigest()=='c147e6971f41f2ac400cc16a773007452210053bcb5e5676c772c0b156c6ea8a'
+put('ICON1.PMF',raw)
+if shutil.which('ffmpeg'):
     for name in ('SND0.AT3','ICON1.PMF'):
         subprocess.run(['ffmpeg','-nostdin','-v','error','-xerror','-i',str(dest/name),'-f','null','-'],check=True)
 title=b'Pandora fixture\0'; keys=b'TITLE\0\0\0'
