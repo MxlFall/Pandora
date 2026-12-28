@@ -91,6 +91,24 @@ class PandoraImageViewerRuntimeTest {
         }finally{tile.recycle()}
     }
 
+    @Test fun svgZoomRendersVectorNotScaledRaster(){
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val f=File.createTempFile("vector",".svg",context.cacheDir)
+        try{
+            f.writeText("""<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect width="16" height="16" fill="white"/><rect x="7.25" width="0.25" height="16" fill="black"/></svg>""")
+            val vector=PandoraSvgDrawable.open(f,256.0)
+            assertEquals(16,vector.intrinsicWidth)
+            val bmp=Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888)
+            try{
+                val canvas=android.graphics.Canvas(bmp)
+                vector.setBounds(0,0,16,16);canvas.scale(16f,16f);vector.draw(canvas)
+                assertEquals(android.graphics.Color.WHITE,bmp.getPixel(112,128))
+                assertEquals(android.graphics.Color.BLACK,bmp.getPixel(118,128))
+                assertEquals(android.graphics.Color.WHITE,bmp.getPixel(124,128))
+            }finally{bmp.recycle()}
+        }finally{f.delete()}
+    }
+
     @Test fun pinchIsContinuousAndKeepsTheTouchedPoint(){
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync{

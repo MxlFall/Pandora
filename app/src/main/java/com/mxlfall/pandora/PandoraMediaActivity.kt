@@ -30,7 +30,6 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import com.caverock.androidsvg.SVG
 import pl.droidsonroids.gif.GifDrawable
 import org.json.JSONArray
 import java.io.File
@@ -667,17 +666,8 @@ class PandoraMediaActivity:ComponentActivity(){
             }
         }
         if(ext in setOf("svg","svgz")){
-            val svg=SVG.getFromInputStream(PandoraSvgPreview.sanitized(f).inputStream())
-            var w=svg.documentWidth;var h=svg.documentHeight
-            if(!w.isFinite()||w<=0||!h.isFinite()||h<=0){
-                val box=svg.documentViewBox;w=box?.width()?:1024f;h=box?.height()?:1024f
-            }
             val pixels=PandoraMediaBudget.imagePixels(mediaMemory.memoryClass,mediaMemory.isLowRamDevice)
-            val factor=min(1f,min(3072f/max(1f,max(w,h)),sqrt(pixels/(w.toDouble()*h)).toFloat()))
-            val width=max(1,(w*factor).toInt());val height=max(1,(h*factor).toInt())
-            val bitmap=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
-            Canvas(bitmap).drawPicture(svg.renderToPicture(width,height))
-            return BitmapDrawable(resources,bitmap)
+            return PandoraSvgDrawable.open(f,pixels)
         }
         val src=when(ext){
             "psd","psb"->ImageDecoder.createSource(java.nio.ByteBuffer.wrap(PandoraPsdPreview.png(f,3000)))
@@ -688,8 +678,9 @@ class PandoraMediaActivity:ComponentActivity(){
         return ImageDecoder.decodeDrawable(src){decoder,metadata,_->
             if(!metadata.isAnimated)decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
             val w=metadata.size.width;val h=metadata.size.height
-            val limit=if(metadata.isAnimated)1920 else 4096
-            val pixels=PandoraMediaBudget.imagePixels(mediaMemory.memoryClass,mediaMemory.isLowRamDevice)
+            val limit=4096
+            val heapPixels=PandoraMediaBudget.imagePixels(mediaMemory.memoryClass,mediaMemory.isLowRamDevice)
+            val pixels=if(metadata.isAnimated)minOf(heapPixels,4_000_000.0)else heapPixels
             val factor=min(1.0,min(limit.toDouble()/max(w,h),sqrt(pixels/(w.toDouble()*h))))
             if(factor<1.0)decoder.setTargetSize(max(1,(w*factor).toInt()),max(1,(h*factor).toInt()))
         }
@@ -2679,7 +2670,9 @@ internal class MediaZoomView(context:android.content.Context):ImageView(context)
         val pixelScale=min(w.toFloat()/d.intrinsicWidth.coerceAtLeast(1),h.toFloat()/d.intrinsicHeight.coerceAtLeast(1))
         return (pixelScale/fitScale()).coerceIn(.001f,128f)
     }
-    fun originalSizeLabel():String?=sourceSize?.let{it.width.toString()+" × "+it.height}?:drawable?.let{it.intrinsicWidth.toString()+" × "+it.intrinsicHeight+" (prévia)"}
+    fun originalSizeLabel():String?=sourceSize?.let{it.width.toString()+" × "+it.height}?:drawable?.let{
+        if(it is PictureDrawable)"Vetorial" else it.intrinsicWidth.toString()+" × "+it.intrinsicHeight+" (prévia)"
+    }
     fun zoomOneToOne(){
         if(drawable==null||width<=0||height<=0)return
         oneToOne=true;zoom=oneToOneFactor();dx=0f;dy=0f;applyMatrix()
