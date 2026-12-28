@@ -15,3 +15,9 @@ Referência funcional: Music Player & MP3 Player 4.6.0 fornecido no projeto (inv
 - Testes JS: listas automáticas, datas reais, ordenação, validação do backup e merge sem sobrescrever, além das regressões anteriores.
 - Teste instrumentado: ExoPlayer com duas faixas WAV silenciosas geradas como fixtures, história ao reproduzir, não contar pausa/seek e reanexação, troca de faixa, disparo/cancelamento do timer. Workflow API 29 e 35 inclui os testes completos da Biblioteca.
 - Versão e assinatura do APK de distribuição não alteradas. A execução em aparelhos físicos, controles Bluetooth e equalizador dependente do dispositivo devem ser avaliados em teste manual.
+
+### Resultado verificado
+- Commit de implementação: `5364efd14aa3a3db130bbd8f4264d5a21900d8c5`.
+- Reconstruction Checks: aprovado — https://github.com/MxlFall/Pandora/actions/runs/52352487098
+- Biblioteca e Música (Android 10/API 29 e Android 15/API 35): ambos aprovados; logs `OK (4 tests)` por API, incluindo `PandoraMusicRuntimeTest.playbackHistoryAndSleepTimerUseRealPlayer` — https://github.com/MxlFall/Pandora/actions/runs/52352487216
+- A etapa não gerou APK de distribuição. Testes físicos e revisão visual interativa permanecem pendentes.
