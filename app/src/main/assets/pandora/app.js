@@ -1294,13 +1294,18 @@ function watchGalleryContinuation(){
 function galleryCanAppend(previous,next){return !!previous&&!!next&&previous.prefix===next.prefix&&next.cards.length>previous.cards.length&&previous.cards.every((card,index)=>card===next.cards[index])}
 // Reconcile bounded gallery cards by their stable markup. Move existing DOM
 // nodes rather than recreating decoded images, even when sort order changes.
+function galleryCardIdentity(markup){return markup.replace(/(<small class="gallery-count">)[^<]*(<\/small>)/,'$1$2');}
 function galleryReconcile(section,grid,previous,next){
  if(!previous||!next||previous.prefix!==next.prefix||grid.children.length!==previous.cards.length)return false;
  const old=new Map(),nodes=Array.from(grid.children);
- previous.cards.forEach((markup,i)=>old.set(markup,nodes[i]));
+ previous.cards.forEach((markup,i)=>old.set(galleryCardIdentity(markup),{node:nodes[i],markup}));
  const wanted=new Set();
  for(let i=0;i<next.cards.length;i++){
-  const markup=next.cards[i];let node=old.get(markup);
+  const markup=next.cards[i],match=old.get(galleryCardIdentity(markup));let node=match&&match.node;
+  if(node&&match.markup!==markup){
+   const count=node.querySelector('.gallery-count'),value=markup.match(/<small class="gallery-count">([^<]*)<\/small>/);
+   if(count&&value)count.textContent=value[1];
+  }
   if(!node){const template=document.createElement('template');template.innerHTML=markup;node=template.content.firstElementChild;if(!node)return false;}
   wanted.add(node);
   if(grid.children[i]!==node)grid.insertBefore(node,grid.children[i]||null);

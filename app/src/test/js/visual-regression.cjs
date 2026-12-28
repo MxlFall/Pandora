@@ -606,3 +606,11 @@ const editorDialog=fs.readFileSync(path.join(__dirname,'../../main/java/com/mxlf
 assert.match(editorDialog,/private fun buildRequest\(spec:PandoraImageEditSpec\):JSONObject\{/);
 assert.match(editorDialog,/val requestSpec=editor\.spec;?\s*save\(buildRequest\(requestSpec\)\)\{file->[\s\S]*?savedSpec=if\(file!=null\)requestSpec else savedSpec/);
 console.log('Pandora image editor save snapshot source contract checks OK');
+
+// Count-only changes must preserve the same live album thumbnail element.
+const cardIdentityStart=source.indexOf('function galleryCardIdentity('),cardIdentityEnd=source.indexOf('function galleryReconcile(',cardIdentityStart);
+const cardIdentity=new Function(source.slice(cardIdentityStart,cardIdentityEnd)+';return galleryCardIdentity')();
+const albumCard='<button data-gallery-album="A"><span class="gallery-cover"><img src="a.jpg"></span><small class="gallery-count">2</small></button>';
+assert.equal(cardIdentity(albumCard),cardIdentity(albumCard.replace('>2<','>35<')));
+assert.notEqual(cardIdentity(albumCard),cardIdentity(albumCard.replace('a.jpg','b.jpg')));
+console.log('Pandora gallery count-only thumbnail retention checks OK');

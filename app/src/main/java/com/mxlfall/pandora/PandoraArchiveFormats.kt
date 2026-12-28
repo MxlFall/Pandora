@@ -118,14 +118,14 @@ internal object PandoraArchiveFormats {
                     val header=Archive.readNextHeader(reader)
                     if(header==0L)break
                     require((Archive.format(reader) and Archive.FORMAT_BASE_MASK)==(if(iso)Archive.FORMAT_ISO9660 else Archive.FORMAT_RAR_V5)){"Formato inválido."}
-                    require(!ArchiveEntry.hardlinkIsSet(header)&&ArchiveEntry.symlink(header)==null){"RAR contém link interno não permitido."}
+                    require(!ArchiveEntry.hardlinkIsSet(header)&&ArchiveEntry.symlink(header)==null){"Contêiner contém link interno não permitido."}
                     val type=ArchiveEntry.filetype(header)
-                    require(type==ArchiveEntry.AE_IFREG||type==ArchiveEntry.AE_IFDIR){"RAR contém entrada especial não suportada."}
+                    require(type==ArchiveEntry.AE_IFREG||type==ArchiveEntry.AE_IFDIR){"Contêiner contém entrada especial não suportada."}
                     require(!ArchiveEntry.isEncrypted(header)){"RAR com senha não suportado."}
                     val raw=ArchiveEntry.pathnameUtf8(header)?:ArchiveEntry.pathname(header)?.let{Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(it)).toString()}?:error("Nome interno inválido.")
                     val path=normalized(raw,!iso)?:continue
                     val size=if(ArchiveEntry.sizeIsSet(header))ArchiveEntry.size(header)else -1L
-                    require(size>=0){"Tamanho RAR desconhecido."}
+                    require(size>=0){"Tamanho de entrada desconhecido."}
                     emit(Entry(path,type==ArchiveEntry.AE_IFDIR,size)){out->
                         val bytes=ByteArray(65536);val buffer=ByteBuffer.wrap(bytes);var written=0L
                         while(true){
@@ -134,7 +134,7 @@ internal object PandoraArchiveFormats {
                             written+=n;require(written<=size&&written<=MAX_ONE){"Tamanho interno excedido."}
                             out.write(bytes,0,n)
                         }
-                        require(written==size){"Entrada RAR incompleta."}
+                        require(written==size){"Entrada incompleta."}
                     }
                 }
                 Archive.readClose(reader)

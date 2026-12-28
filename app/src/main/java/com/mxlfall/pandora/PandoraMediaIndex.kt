@@ -21,6 +21,7 @@ internal object PandoraMediaIndex {
     private const val PREVIEW_RESULTS = 260
     private const val MAX_AGE_MS = 10 * 60 * 1000L
     private const val CACHE_FILE = "pandora-media-index-v4.json"
+    private const val PREVIEW_CACHE_FILE = "pandora-media-preview-v1.json"
 
     // Progressive scans hand rows to the bridge snapshot; do not retain a second catalogue.
     private class IndexRows(retain: Boolean, private val publish: (JSONArray)->Unit) {
@@ -109,7 +110,9 @@ internal object PandoraMediaIndex {
 
     fun cachedPreview(context:Context, roots:Map<String,File>,
                       thumbnailUrl:(File,Long,Long)->String):String {
-        val stored=cached(context) ?: return JSONObject().put("ok",true).put("items",JSONArray()).toString()
+        val previewFile=File(context.cacheDir,PREVIEW_CACHE_FILE)
+        val stored=runCatching{if(previewFile.isFile&&previewFile.length()<=1024*1024)JSONObject(previewFile.readText())else null}.getOrNull()
+            ?: return JSONObject().put("ok",true).put("items",JSONArray()).toString()
         val all=stored.getJSONArray("items")
         val rows=JSONArray()
         for(i in 0 until minOf(all.length(),PREVIEW_RESULTS))rows.put(all.getJSONArray(i))
@@ -118,24 +121,24 @@ internal object PandoraMediaIndex {
 
     fun progressive(context: Context, roots: Map<String,File>,
                     thumbnailUrl: (File,Long,Long)->String, publish:(JSONArray)->Unit):String {
-        // Build the on-disk snapshot as a stream; the in-memory progressive
-        // index remains owned by the bridge. Commit only a completed scan.
-        val existing=File(context.cacheDir,CACHE_FILE)
-        val temp=File(context.cacheDir,"$CACHE_FILE-"+java.util.UUID.randomUUID()+".tmp")
+        // Persist only a bounded startup preview; the complete progressive
+        // index stays in the bridge, with no artificial file-count cap.
+        val existing=File(context.cacheDir,PREVIEW_CACHE_FILE)
+        val temp=File(context.cacheDir,"$PREVIEW_CACHE_FILE-"+java.util.UUID.randomUUID()+".tmp")
         var cacheWriter:java.io.BufferedWriter?=runCatching{temp.bufferedWriter()}.getOrNull()
-        var first=true
+        var cachedRows=0
         fun disableCache(){runCatching{cacheWriter?.close()};cacheWriter=null;temp.delete()}
         try {
             runCatching{cacheWriter?.write("{\"items\":[")}.onFailure{disableCache()}
-            val result=scan(context,roots,thumbnailUrl,MAX_RESULTS,save=true,publish={row->
+            val result=scan(context,roots,thumbnailUrl,Int.MAX_VALUE,save=true,publish={row->
                 publish(row)
                 try{
-                    cacheWriter?.let{writer->
-                        if(!first)writer.write(",")
+                    cacheWriter?.takeIf{cachedRows<PREVIEW_RESULTS}?.let{writer->
+                        if(cachedRows>0)writer.write(",")
                         // Persist root-relative identity only, not ephemeral thumbnail tokens.
                         writer.write(JSONArray().put(row.getJSONArray(0)).put(row.getString(1))
                             .put(row.getLong(2)).put(row.getLong(3)).toString())
-                        first=false
+                        cachedRows++
                     }
                 }catch(_:Exception){disableCache()}
             },quick=true)
@@ -143,7 +146,10 @@ internal object PandoraMediaIndex {
                 try{
                     cacheWriter?.write("],\"savedAt\":"+System.currentTimeMillis()+",\"truncated\":"+result.optBoolean("truncated")+"}")
                     cacheWriter?.close();cacheWriter=null
-                    if(temp.length()<=48L*1024*1024)java.nio.file.Files.move(temp.toPath(),existing.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    if(temp.length()<=1024*1024){
+                        try{java.nio.file.Files.move(temp.toPath(),existing.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING)}
+                        catch(_:java.nio.file.AtomicMoveNotSupportedException){java.nio.file.Files.move(temp.toPath(),existing.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING)}
+                    }
                 }catch(_:Exception){disableCache()}
             }
             return JSONObject().put("ok",true).put("count",result.getInt("count"))
@@ -183,7 +189,7 @@ internal object PandoraMediaIndex {
             queue.addLast(root to 0)
         }
         var directoriesVisited = 0
-        val complete = limit >= MAX_RESULTS && !quick
+        val complete = limit == Int.MAX_VALUE && !quick
         val maxDirectories = if (quick) 40 else if (complete) Int.MAX_VALUE else if (limit <= PREVIEW_RESULTS) 350 else 16000
         val deadline = if (complete) Long.MAX_VALUE else android.os.SystemClock.elapsedRealtime() + if(quick) 900L else 30000L
         while (queue.isNotEmpty() && output.count < limit &&
@@ -262,7 +268,7 @@ internal object PandoraMediaIndex {
             if (limit != Int.MAX_VALUE) putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
         }
         var truncated = false
-        val providerDeadline=if(limit>=MAX_RESULTS) Long.MAX_VALUE else android.os.SystemClock.elapsedRealtime()+30000L
+        val providerDeadline=if(limit==Int.MAX_VALUE) Long.MAX_VALUE else android.os.SystemClock.elapsedRealtime()+30000L
         // Some OEM MediaProviders reject the structured query arguments.
         // Fall back to an ordinary sorted query without losing the Gallery.
         val cursorResult = try {
