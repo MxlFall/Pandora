@@ -44,9 +44,16 @@ collect_diagnostics(){
     exit "$status"
 }
 trap collect_diagnostics EXIT
-old="$RUNNER_TEMP/previous.apk"
-curl --fail --location --retry 3 --silent --show-error https://github.com/MxlFall/Pandora/releases/download/apk-retention-run-48094207685-1/Pandora-v0.38-build84.apk -o "$old"
-echo "2f18dd1463f80c66b7b095b8ac33d86114b2e5975c68cd6f2fa76faa047d500d  $old" | sha256sum -c -
+if [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.42 ]]; then
+    old="$RUNNER_TEMP/previous-041/app-release.apk"
+    echo "24b87de59b5c3a9616daf82d7e8ea16ab9a7c476eab25549da0587842731ac94  $old" | sha256sum -c -
+    baseline=87
+else
+    old="$RUNNER_TEMP/previous.apk"
+    curl --fail --location --retry 3 --silent --show-error https://github.com/MxlFall/Pandora/releases/download/apk-retention-run-48094207685-1/Pandora-v0.38-build84.apk -o "$old"
+    echo "2f18dd1463f80c66b7b095b8ac33d86114b2e5975c68cd6f2fa76faa047d500d  $old" | sha256sum -c -
+    baseline=84
+fi
 adb start-server
 for i in {1..90}; do
     if ! kill -0 "$emu" 2>/dev/null; then tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; fi
@@ -63,7 +70,7 @@ version(){
     adb shell dumpsys package "$package" > "$RUNNER_TEMP/package.txt"
     grep -F "versionCode=$1 " "$RUNNER_TEMP/package.txt"
 }
-version 84
+version "$baseline"
 if [[ "$API" == 35 ]]; then adb shell appops set --uid "$package" MANAGE_EXTERNAL_STORAGE allow; fi
 launch(){
     adb shell am start -W -n "$package/.PandoraWebActivity"
@@ -72,8 +79,8 @@ launch(){
 launch
 adb shell am force-stop "$package"
 adb install -r -g "$RUNNER_TEMP/signed/app-release.apk"
-if [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.41 ]]; then version 87; else version 86; fi
-echo "Instalação sobre o build 84 aprovada na API $API" >> "$GITHUB_STEP_SUMMARY"
+if [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.42 ]]; then version 88; elif [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.41 ]]; then version 87; else version 86; fi
+echo "Instalação sobre o build $baseline aprovada na API $API" >> "$GITHUB_STEP_SUMMARY"
 launch
 adb shell pidof "$package" || { adb logcat -d -b crash -t 30; exit 1; }
 adb shell settings put secure show_ime_with_hard_keyboard 0

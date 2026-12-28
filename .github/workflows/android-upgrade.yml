@@ -3,6 +3,7 @@ on:
   workflow_call:
 permissions:
   contents: read
+  actions: read
 jobs:
   check-upgrade:
     runs-on: ubuntu-latest
@@ -19,6 +20,14 @@ jobs:
         with:
           name: Pandora-signed-release
           path: ${{ runner.temp }}/signed
+      - name: Download verified Pandora 0.41 baseline
+        if: github.ref_name == 'correcoes/pandora-0.42'
+        uses: actions/download-artifact@v4
+        with:
+          name: Pandora-signed-release
+          run-id: 52163160395
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/previous-041
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'

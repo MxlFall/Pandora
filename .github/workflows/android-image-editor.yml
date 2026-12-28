@@ -6,6 +6,11 @@ on:
     paths:
       - 'app/src/main/java/com/mxlfall/pandora/PandoraImageEditor*.kt'
       - 'app/src/androidTest/java/com/mxlfall/pandora/PandoraImageEditor*.kt'
+      - 'app/src/androidTest/java/com/mxlfall/pandora/PandoraFormatsRuntimeTest.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraPspMedia.kt'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraContainers.java'
+      - 'app/src/main/java/com/mxlfall/pandora/PandoraArchiveFormats.kt'
+      - 'tools/generate-pandora-runtime-fixtures.py'
       - 'app/build.gradle.kts'
       - '.github/workflows/android-image-editor.yml'
       - '.github/scripts/test-image-editor.sh'
@@ -36,9 +41,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Generate original format fixtures
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq genisoimage
+          command -v ffmpeg
+          python3 tools/generate-pandora-runtime-fixtures.py app/src/androidTest/assets/format-fixtures
       - name: Build debug and instrumentation APKs
         run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
-      - name: Run editor tests on API 29 emulator
+      - name: Run editor and new-format tests on API 29 emulator
         env:
           PANDORA_APK: app/build/outputs/apk/debug/app-debug.apk
           PANDORA_TEST_APK: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk

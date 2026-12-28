@@ -16,3 +16,9 @@ A assinatura/release permanece manual nesta branch até validação. Nenhum APK 
 - python3 tools/test-pandora-containers.py
 - CI: Pandora Reconstruction Checks, Pandora Image Editor Runtime e Android Debug APK.
 - Antes de assinar: confirmar compilação, instrumentação de editor, abertura de arquivos reais RPA/ISO, vídeo PMF e áudio AT3, e regressão visual no Android com PSD/IPV de várias camadas e galeria extensa. Os testes sintéticos não substituem esses testes no aparelho.
+
+## Validação suplementar e distribuição
+- Fixtures próprios (sem arquivos de jogos): RPA2/3, ISO9660, Joliet, Rock Ridge, SFO, PRX, BIN, ATRAC3 de silêncio e vídeo H.264 sintético encapsulado em PSMF.
+- `tools/generate-pandora-runtime-fixtures.py` prepara essas fixtures; o teste Android `PandoraFormatsRuntimeTest` usa o explorador real e o leitor multimídia, verificando também a integridade dos originais e a limpeza do cache.
+- A atualização assinada deve instalar a 0.42/build 88 sobre o build 87 da 0.41 nas APIs 29 e 35. O APK de origem é o artefato oficial da execução 52163160395, conferido por SHA-256.
+- Os avisos e textos de licença do FFmpegKit Min (LGPL-3.0) estão incluídos em `app/src/main/assets/licenses/`, com as referências à versão fixa e ao código-fonte. O teste de mídia utiliza amostras produzidas localmente; não promete reprodução universal de arquivos de jogos reais.

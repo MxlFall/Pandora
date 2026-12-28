@@ -1,0 +1,27 @@
+Pandora — third-party media component
+
+FFmpegKit Min 8.1.7 (dev.ffmpegkit-maintained:ffmpeg-kit-min:8.1.7).
+This is the unmodified non-GPL Maven distribution, licensed under GNU
+Lesser General Public License version 3. See FFmpegKit-LGPL-3.0.txt and
+GPL-3.0.txt in this directory.
+
+Copyright belongs to FFmpegKit's original and current contributors and
+the FFmpeg contributors. Pandora uses the library's public Java API
+and packages the library's shared objects from the published AAR.
+
+Release, library source and build instructions:
+https://github.com/ffmpegkit-maintained/ffmpeg/releases/tag/v8.1.7
+https://github.com/ffmpegkit-maintained/ffmpeg/tree/62b07bf097baf26b416c815aea514e05c9ad6d63
+https://github.com/FFmpeg/FFmpeg/tree/n8.1.2
+https://central.sonatype.com/artifact/dev.ffmpegkit-maintained/ffmpeg-kit-min/8.1.7
+
+Pandora application source and Gradle build configuration:
+https://github.com/MxlFall/Pandora/tree/correcoes/pandora-0.42
+The app can be rebuilt with modified, interface-compatible library
+binaries by replacing the pinned Maven implementation in app/build.gradle.kts
+with a local rebuilt AAR and building a development APK. Nothing in
+Pandora's terms restricts modification of this library or reverse
+engineering for debugging modifications to the library as permitted
+by the LGPL. A locally signed rebuild cannot overwrite an APK signed
+by another key; it can be installed separately on a test profile or
+after uninstalling that profile's app.
