@@ -69,6 +69,10 @@
                 <data android:mimeType="application/x-7z-compressed" />
                 <data android:mimeType="application/x-tar" />
                 <data android:mimeType="application/x-iso9660-image" />
+                <data android:mimeType="application/x-cso" />
+                <data android:mimeType="application/x-psp-pbp" />
+                <data android:mimeType="application/x-lzma" />
+                <data android:mimeType="application/java-archive" />
                 <data android:mimeType="application/x-renpy-archive" />
                 <data android:mimeType="audio/atrac3" />
                 <data android:mimeType="video/x-psmf" />

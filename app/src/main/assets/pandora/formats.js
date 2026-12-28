@@ -794,6 +794,22 @@ const PandoraFormats=(()=>{
    {
     "ext": "iso",
     "description": "Imagem ISO 9660 / Joliet / Rock Ridge"
+   },
+   {
+    "ext": "cso",
+    "description": "Imagem PSP comprimida CISO v1"
+   },
+   {
+    "ext": "pbp",
+    "description": "Pacote PSP EBOOT (seções)"
+   },
+   {
+    "ext": "tar.lzma",
+    "description": "TAR + LZMA"
+   },
+   {
+    "ext": "tlz",
+    "description": "TAR + LZMA"
    }
   ]
  },

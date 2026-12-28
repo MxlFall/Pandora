@@ -417,29 +417,42 @@ new Function('window',resumeScript)({PandoraResumeReading:()=>readingResumes++})
 assert.equal(readingResumes,1);
 console.log('Pandora WebView resume callback compatibility checks OK');
 
+const archiveHelperStart=source.indexOf('function supportedArchive('),archiveHelperEnd=source.indexOf('function selectionActions(',archiveHelperStart);
+const archiveHelpers=new Function(source.slice(archiveHelperStart,archiveHelperEnd)+';return {supportedArchive,archiveOutputName}')();
+for(const name of ['game.ISO','game.cso','EBOOT.PBP','archive.rpa','code.jar','site.war','data.lzma','backup.v1.tar.lzma'])assert.ok(archiveHelpers.supportedArchive(name),name);
+for(const name of ['bad.zst','bad.cab','bad.img','bad.chd','bad.zso','fake.iso.exe'])assert.ok(!archiveHelpers.supportedArchive(name),name);
+assert.equal(archiveHelpers.archiveOutputName('backup.v1.tar.lzma'),'backup.v1');
+assert.equal(archiveHelpers.archiveOutputName('game.v1.cso'),'game.v1');
 const moduleExtractStart=adapter.indexOf('  function moduleExtractDialog('),moduleExtractEnd=adapter.indexOf('  function moduleOpen(',moduleExtractStart);
 assert.ok(moduleExtractStart>=0&&moduleExtractEnd>moduleExtractStart);
 let extractDialogBody='';
-const moduleExtractDialog=new Function('modal','esc',adapter.slice(moduleExtractStart,moduleExtractEnd)+';return moduleExtractDialog')((title,body)=>{extractDialogBody=body},String);
+const moduleExtractDialog=new Function('modal','esc','archiveOutputName',adapter.slice(moduleExtractStart,moduleExtractEnd)+';return moduleExtractDialog')((title,body)=>{extractDialogBody=body},String,archiveHelpers.archiveOutputName);
 moduleExtractDialog({id:42,name:'Arquivo.zip'});
 assert.match(extractDialogBody,/data-module-confirm-extract="42"/);
 assert.match(extractDialogBody,/moduleTrashOriginal/);
 const moduleOptionsStart=adapter.indexOf('  function moduleOptionsDialog('),moduleOptionsEnd=adapter.indexOf('  function conversionBatch(',moduleOptionsStart);
 assert.ok(moduleOptionsStart>=0&&moduleOptionsEnd>moduleOptionsStart);
 let moduleOptionsBody='';
-const moduleOptionsDialog=new Function('modal','esc','iconLabel','icon','moduleFavoriteLabel','moduleMode','current',adapter.slice(moduleOptionsStart,moduleOptionsEnd)+';return moduleOptionsDialog')(
- (title,body)=>{moduleOptionsBody=body},String,(name,label)=>name+label,()=>'',()=> 'Adicionar',()=> 'Todos',()=>({})
+const moduleOptionsDialog=new Function('modal','esc','iconLabel','icon','moduleFavoriteLabel','moduleMode','current','supportedArchive',adapter.slice(moduleOptionsStart,moduleOptionsEnd)+';return moduleOptionsDialog')(
+ (title,body)=>{moduleOptionsBody=body},String,(name,label)=>name+label,()=>'',()=> 'Adicionar',()=> 'Todos',()=>({}),archiveHelpers.supportedArchive
 );
 moduleOptionsDialog({id:42,name:'Arquivo.zip',kind:'archive',ext:'zip',path:['root','Arquivo.zip']});
 assert.match(moduleOptionsBody,/data-module-confirm-extract="42" data-module-extract-dialog/);
+for(const ext of ['iso','cso','pbp','rpa','jar','war','lzma']){
+ moduleOptionsDialog({id:42,name:'Arquivo.'+ext,kind:'archive',ext,path:['root','Arquivo.'+ext]});
+ assert.match(moduleOptionsBody,/data-module-confirm-extract="42" data-module-extract-dialog/);
+}
+moduleOptionsDialog({id:42,name:'Arquivo.cab',kind:'archive',ext:'cab',path:['root','Arquivo.cab']});
+assert.doesNotMatch(moduleOptionsBody,/data-module-confirm-extract/);
+
 assert.match(adapter,/d\.moduleExtractDialog!==undefined\)\{moduleExtractDialog\(r\);return\}/);
 console.log('Pandora archive module extraction action checks OK');
 
 const moduleOpenStart=adapter.indexOf('  function moduleOpen('),moduleOpenEnd=adapter.indexOf('  function moduleFavoriteLabel(',moduleOpenStart);
 assert.ok(moduleOpenStart>=0&&moduleOpenEnd>moduleOpenStart);
 const archiveOpens=[];
-const moduleOpen=new Function('moduleDialogRow','openZipTab','modal',adapter.slice(moduleOpenStart,moduleOpenEnd)+';return moduleOpen')(
- null,(path,name)=>archiveOpens.push([path,name]),()=>{throw Error('formato suportado foi recusado')}
+const moduleOpen=new Function('moduleDialogRow','openZipTab','modal','supportedArchive',adapter.slice(moduleOpenStart,moduleOpenEnd)+';return moduleOpen')(
+ null,(path,name)=>archiveOpens.push([path,name]),()=>{throw Error('formato suportado foi recusado')},archiveHelpers.supportedArchive
 );
 for(const ext of ['cbz','cbr','cb7','cbt']){
  const name='historia.'+ext,path=['root',name];
@@ -454,8 +467,8 @@ assert.deepEqual(archiveOpens,[
 const internalOpenStart=adapter.indexOf('  openInternalFile = function'),internalOpenEnd=adapter.indexOf('  /* The original action handlers',internalOpenStart);
 assert.ok(internalOpenStart>=0&&internalOpenEnd>internalOpenStart);
 const internalArchiveOpens=[];
-const internalOpen=new Function('isPackageContainer','isNativeFolder','nativeArchiveList','PandoraFormats','openDocument','perform','toast','filePath','trashNativePath','itemList',adapter.slice(internalOpenStart,internalOpenEnd)+';return openInternalFile')(
- ()=>false,()=>true,(path,name)=>internalArchiveOpens.push([path,name]),{},()=>false,()=>{},()=>{},()=>{},()=>{},()=>[]
+const internalOpen=new Function('isPackageContainer','isNativeFolder','nativeArchiveList','PandoraFormats','openDocument','perform','toast','filePath','trashNativePath','itemList','supportedArchive',adapter.slice(internalOpenStart,internalOpenEnd)+';return openInternalFile')(
+ ()=>false,()=>true,(path,name)=>internalArchiveOpens.push([path,name]),{},()=>false,()=>{},()=>{},()=>{},()=>{},()=>[],archiveHelpers.supportedArchive
 );
 for(const ext of ['cbz','cbr','cb7','cbt'])internalOpen('historia.'+ext,'archive',['root']);
 assert.deepEqual(internalArchiveOpens,[
@@ -556,13 +569,13 @@ assert.deepEqual(failingTagTools.tagsFor(['root','a']),['antiga']);
 console.log('Pandora local file tags persistence and remapping checks OK');
 
 const selectionTab={kind:'folder',path:['root'],selected:new Set(['a'])};
-const selectionActions=new Function('current','chosenItems','uniformSelection','PandoraFormats','allChosenFavorites','isTrash',extract('function selectionActions(','function displayPath(')+';return selectionActions')(
+const selectionActions=new Function('current','chosenItems','uniformSelection','PandoraFormats','allChosenFavorites','isTrash','supportedArchive',extract('function selectionActions(','function displayPath(')+';return selectionActions')(
  ()=>selectionTab,
  t=>t.selected.has('a')?[['a','image']]:[],
  ()=>false,
  {identify:()=>({installable:false})},
  ()=>false,
- t=>t.path[0]==='Lixeira'
+ t=>t.path[0]==='Lixeira',archiveHelpers.supportedArchive
 );
 assert.ok(selectionActions().some(item=>item[1]==='tags'));
 selectionTab.kind='gallery';assert.ok(!selectionActions().some(item=>item[1]==='tags'));

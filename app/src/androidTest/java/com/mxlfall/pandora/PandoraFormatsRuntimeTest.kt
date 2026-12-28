@@ -53,6 +53,53 @@ class PandoraFormatsRuntimeTest {
             }
         }
     }
+    @Test fun isoCsoPbpAndRpaFullAndSelectedExtraction()=exercise{root->
+        val cases=listOf(
+            Triple("psp.iso","PSP_GAME/DATA.BIN",File(root,"DATA.BIN").readBytes()),
+            Triple("joliet.iso","PSP_GAME/DATA.BIN",File(root,"DATA.BIN").readBytes()),
+            Triple("rock-ridge.iso","PSP_GAME/DATA.BIN",File(root,"DATA.BIN").readBytes()),
+            Triple("psp.cso","PSP_GAME/DATA.BIN",File(root,"DATA.BIN").readBytes()),
+            Triple("EBOOT.PBP","DATA.PSAR","original synthetic PSAR".toByteArray()),
+            Triple("fixture2.rpa","script/test.txt","ello Pandora!".toByteArray()),
+            Triple("fixture3.rpa","script/test.txt","Hello Pandora!".toByteArray()),
+            Triple("split.rpa","split/test.txt","Hellworld".toByteArray()),
+            Triple("sample.jar","META-INF/fixture.txt","Pandora ZIP package".toByteArray()),
+            Triple("sample.war","META-INF/fixture.txt","Pandora ZIP package".toByteArray()),
+            Triple("note.txt.lzma","note.txt","Pandora LZMA fixture".toByteArray()),
+            Triple("sample.v1.tar.lzma","dir/note.txt","Pandora TAR LZMA fixture".toByteArray())
+        )
+        for((i,item) in cases.withIndex()){
+            val (name,entry,expected)=item
+            val input=File(root,name);val original=input.readBytes()
+            assertTrue(PandoraArchiveFormats.supportsName(name))
+            val parent=entry.substringBeforeLast('/',"")
+            val leaf=entry.substringAfterLast('/')
+            val list=PandoraArchiveBrowser.directory(input,parent,0).getJSONArray("items")
+            assertTrue("Conteúdo interno de $name",(0 until list.length()).any{list.getJSONArray(it).getString(0)==leaf})
+            assertArrayEquals(name,expected,PandoraArchiveAccess.materialize(root,input,entry).readBytes())
+            val selection=File(root,"selected-$i").apply{mkdir()}
+            val files=PandoraArchiveAccess.stageSelection(input,parent,listOf(leaf),selection)
+            assertArrayEquals(name,expected,files.single().readBytes())
+            val destination=File(root,"full-$i").apply{mkdir()}
+            val result=PandoraZipOperations.extract(listOf(input),destination,true)
+            assertTrue(result.toString(),result.getBoolean("ok"))
+            val extracted=File(File(destination,PandoraArchiveFormats.outputName(input)),entry)
+            assertArrayEquals(name,expected,extracted.readBytes())
+            assertArrayEquals("Original alterado: $name",original,input.readBytes())
+            // Collision must never overwrite the previously extracted bytes.
+            assertTrue(runCatching{PandoraZipOperations.extract(listOf(input),destination,true)}.isFailure)
+            assertArrayEquals(name,expected,extracted.readBytes())
+            assertTrue(destination.listFiles().orEmpty().none{it.name.startsWith(".pandora-")})
+        }
+    }
+    @Test fun malformedCsoFailsWithoutPublishingOrChangingSource()=exercise{root->
+        val source=File(root,"bad.cso");val original=source.readBytes()
+        val destination=File(root,"bad-output").apply{mkdir()}
+        assertTrue(runCatching{PandoraArchiveBrowser.directory(source,"",0)}.isFailure)
+        assertTrue(runCatching{PandoraZipOperations.extract(listOf(source),destination,true)}.isFailure)
+        assertTrue(destination.listFiles().orEmpty().isEmpty())
+        assertArrayEquals(original,source.readBytes())
+    }
     private fun assertPlayable(file:File,mime:String){
         val extractor=MediaExtractor()
         try{

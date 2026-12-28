@@ -43,8 +43,15 @@ internal object PandoraArchiveFormats {
     }
     fun special(file:File)=!file.extension.equals("zip",true)||encrypted(file)
     fun revision(file:File)=PandoraArchiveEncoding.revision(file)+if(encrypted(file))":"+unlocked(file) else ""
+    private val extensions=setOf("cb7","cbt","cbr","cbz","zip","rar","tar","gz","tgz","7z","bz2","tbz2","xz","txz","lzma","tlz","jar","war","apk","xapk","apks","rpa","iso","cso","pbp")
+    fun supportsName(name:String):Boolean=name.substringAfterLast('.',"").lowercase(java.util.Locale.ROOT) in extensions
+    fun outputName(file:File):String{
+        val lower=file.name.lowercase(java.util.Locale.ROOT)
+        val compound=listOf(".tar.gz",".tar.bz2",".tar.xz",".tar.lzma").firstOrNull{lower.endsWith(it)}
+        return PandoraPathPolicy.validateSegment(if(compound!=null)file.name.dropLast(compound.length)else file.nameWithoutExtension)
+    }
     private fun supported(file:File){
-        require(file.isFile&&file.canRead()&&file.extension.lowercase() in setOf("cb7","cbt","cbr","cbz","zip","rar","tar","gz","tgz","7z","bz2","tbz2","xz","txz","apk","xapk","apks","rpa","iso")){"Compactado indisponível."}
+        require(file.isFile&&file.canRead()&&supportsName(file.name)){"Formato não suportado pelo leitor interno ou arquivo inacessível."}
     }
     @Synchronized private fun password(file:File)=passwords[key(file)]?.chars?.copyOf()
     @Synchronized fun unlocked(file:File)=passwords.containsKey(key(file))
@@ -165,6 +172,7 @@ internal object PandoraArchiveFormats {
         val lower=when(file.extension.lowercase()){ "cbr" -> "comic.rar"; "cb7" -> "comic.7z"; "cbt" -> "comic.tar"; "cbz" -> "comic.zip"; else -> file.name.lowercase() }
         when{
             file.extension.equals("iso",true)&&PandoraContainers.hasRockRidge(file)->visitNative(file,true,stop,::emit)
+            file.extension.equals("cso",true)&&PandoraContainers.hasRockRidge(file)->error("CSO com extensões Rock Ridge não suportado; use uma ISO 9660/Joliet.")
             PandoraContainers.supports(file)->{
                 val stamp=key(file)
                 for(item in containerEntries(file)){
@@ -176,8 +184,8 @@ internal object PandoraArchiveFormats {
                     }
                 }
             }
-            file.extension.lowercase() in setOf("apk","xapk","apks")->{
-                // Android packages are read-only ZIP containers. CRC is
+            file.extension.lowercase() in setOf("apk","xapk","apks","jar","war")->{
+                // Application/Java packages are read-only ZIP containers. CRC is
                 // checked without installing or interpreting executable data.
                 java.util.zip.ZipFile(file).use{zip->
                     require(zip.size()<=MAX_ENTRIES){"Pacote contém itens demais."}
@@ -256,12 +264,13 @@ internal object PandoraArchiveFormats {
                     }
                 }
             }
-            lower.endsWith(".tar")||lower.endsWith(".tar.gz")||lower.endsWith(".tgz")||lower.endsWith(".tar.bz2")||lower.endsWith(".tbz2")||lower.endsWith(".tar.xz")||lower.endsWith(".txz")->{
+            lower.endsWith(".tar")||lower.endsWith(".tar.gz")||lower.endsWith(".tgz")||lower.endsWith(".tar.bz2")||lower.endsWith(".tbz2")||lower.endsWith(".tar.xz")||lower.endsWith(".txz")||lower.endsWith(".tar.lzma")||lower.endsWith(".tlz")->{
                 file.inputStream().buffered().use{raw->
                     val decoded=when{
                         lower.endsWith(".tar")->raw
                         lower.endsWith(".bz2")||lower.endsWith(".tbz2")->org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream(raw,true)
                         lower.endsWith(".xz")||lower.endsWith(".txz")->org.tukaani.xz.XZInputStream(raw,65536)
+                        lower.endsWith(".lzma")||lower.endsWith(".tlz")->org.tukaani.xz.LZMAInputStream(raw,65536)
                         else->GZIPInputStream(raw,65536)
                     }
                     val limited=object:FilterInputStream(decoded){
@@ -285,12 +294,15 @@ internal object PandoraArchiveFormats {
                 val path=normalized(file.name.dropLast(3))?:error("Nome GZ inválido.")
                 emit(Entry(path,false,-1)){out->GZIPInputStream(file.inputStream().buffered(),65536).use{copyStream(it,out,-1,MAX_ONE,false)}}
             }
-            lower.endsWith(".bz2")||lower.endsWith(".xz")->{
+            lower.endsWith(".bz2")||lower.endsWith(".xz")||lower.endsWith(".lzma")->{
                 val path=normalized(file.name.substringBeforeLast('.'))?:error("Nome inválido.")
                 emit(Entry(path,false,-1)){out->
                     file.inputStream().buffered().use{raw->
-                        val input=if(lower.endsWith(".bz2"))org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream(raw,true)
-                            else org.tukaani.xz.XZInputStream(raw,65536)
+                        val input=when{
+                            lower.endsWith(".bz2")->org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream(raw,true)
+                            lower.endsWith(".lzma")->org.tukaani.xz.LZMAInputStream(raw,65536)
+                            else->org.tukaani.xz.XZInputStream(raw,65536)
+                        }
                         input.use{copyStream(it,out,-1,MAX_ONE,false)}
                     }
                 }

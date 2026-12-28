@@ -1370,7 +1370,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             "archiveExtract"->{
                 val sources=selected(request);val destination=folder("destination")
-                sources.map{it.canonicalPath}+(if(request.optBoolean("separate",true))sources.map{File(destination,it.nameWithoutExtension).canonicalPath}else listOf(destination.canonicalPath))
+                sources.map{it.canonicalPath}+(if(request.optBoolean("separate",true))sources.map{File(destination,PandoraArchiveFormats.outputName(it)).canonicalPath}else listOf(destination.canonicalPath))
             }
             "folderCounts"->{val items=request.getJSONArray("paths");require(items.length() in 1..16){"Quantidade inválida."};(0 until items.length()).map{readFile(items.getJSONArray(it)).canonicalPath}}
             "archiveBrowse","archivePreview","archiveDirectory","archiveThumbnails","archiveOpen","archiveNested","archiveEncoding","archiveUnlock","archiveProperties","archiveSearch"->listOf(archiveFile(request.getJSONArray("path")).canonicalPath)
@@ -1406,7 +1406,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             "moduleConvert"->conversionInputs(request).map{it.canonicalPath}+moduleFolder("Cópia de Conversão").canonicalPath
             "moduleExtract"->{
                 val source=resolve(request.getJSONArray("path"))
-                listOf(source.canonicalPath,File(moduleFolder("Compactados"),source.nameWithoutExtension).canonicalPath)
+                listOf(source.canonicalPath,File(moduleFolder("Compactados"),PandoraArchiveFormats.outputName(source)).canonicalPath)
             }
             "trash"->deleteSources(request).map{it.canonicalPath}
             "restore","erase"->trashPaths(listOf(request.getString("id")))
@@ -1649,7 +1649,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             "moduleExtract"->{
                 val source=resolve(request.getJSONArray("path"))
-                require(source.isFile&&source.extension.equals("zip",true)){"Extração interna disponível para ZIP nesta versão."}
+                require(source.isFile&&source.canRead()&&PandoraArchiveFormats.supportsName(source.name)){"Formato indisponível para extração interna."}
                 val remove=request.optBoolean("trashOriginal",false)
                 val viaSaf=if(remove)saf.useSaf(source.parentFile?:error("Origem inválida."))else false
                 val dest=prepareModuleFolder("Compactados")
@@ -1875,7 +1875,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val source=archiveFile(path)
                 checkArchiveRevision(source,request.optString("revision",""))
                 val entry=request.getString("entry")
-                require(entry.substringAfterLast('.').lowercase() in setOf("zip","rar","tar","gz","tgz","7z","bz2","tbz2","xz","txz","apk","xapk","apks","rpa","iso")){"Selecione um compactado ou pacote interno."}
+                require(PandoraArchiveFormats.supportsName(entry)){"Selecione um compactado ou pacote interno."}
                 require(nestedZips.size<24){"Limite de ZIPs internos nesta sessão. Reinicie o aplicativo para liberar."}
                 val file=PandoraArchiveAccess.materialize(activity.cacheDir,source,entry)
                 // Verify the central directory before exposing the handle.

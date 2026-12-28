@@ -15,7 +15,7 @@ internal object PandoraModuleIndex {
     private const val MAX_ITEMS=60000
     private const val MAX_PER_KIND=25000
     private val bookExtensions=setOf("pdf","docx","epub","fb2","txt")
-    private val archiveExtensions=setOf("zip","rar","7z","tar","gz","bz2","xz","zst","tgz","tbz2","txz","cbz","cbr","cb7","cbt","rpa","iso")
+    private val archiveExtensions=setOf("zip","rar","7z","tar","gz","bz2","xz","zst","tgz","tbz2","txz","cbz","cbr","cb7","cbt","rpa","iso","cso","pbp","jar","war","lzma","tlz")
     private val conversionExtensions by lazy { PandoraModuleConversion.conversions.values.flatten().toSet() }
     private val documentConversionExtensions=setOf("pdf","cbz","cbr")
     private val audioThumbExtensions=setOf("mp3","m4a","flac","ogg","opus")

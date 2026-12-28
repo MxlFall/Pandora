@@ -130,7 +130,7 @@ internal object PandoraZipOperations {
     private fun extractFormats(files:List<File>,target:File,separate:Boolean):JSONObject{
         val selections=files.map{file->
             require(file.isFile&&file.canRead()){"Compactado indisponível."}
-            if(separate)PandoraPathPolicy.validateSegment(file.nameWithoutExtension)
+            if(separate)PandoraArchiveFormats.outputName(file)
             val items=PandoraArchiveBrowser.allItems(file)
             require(items.isNotEmpty()){"Compactado vazio."}
             Triple(file,items.filter{!it.path.contains('/')}.map{it.name},items)
@@ -156,7 +156,7 @@ internal object PandoraZipOperations {
                     }
                 }
                 if(separate){
-                    val dest=File(output,archive.nameWithoutExtension)
+                    val dest=File(output,PandoraArchiveFormats.outputName(archive))
                     require(!dest.exists()){"Nome de pasta duplicado na extração."}
                     Files.move(local.toPath(),dest.toPath())
                 }else for(root in roots){
@@ -187,7 +187,7 @@ internal object PandoraZipOperations {
                 file.extension.equals("zip", ignoreCase = true)) {
                 "Descompactação disponível atualmente para ZIP."
             }
-            if (separate) PandoraPathPolicy.validateSegment(file.nameWithoutExtension)
+            if (separate) PandoraArchiveFormats.outputName(file)
             ZipFile(file, PandoraArchiveEncoding.charset(file)).use { zip ->
                 val entries = zip.entries()
                 while (entries.hasMoreElements()) {
@@ -215,7 +215,7 @@ internal object PandoraZipOperations {
         val committed = mutableListOf<File>()
         try {
             for (archive in files) {
-                val prefix = if (separate) archive.nameWithoutExtension else ""
+                val prefix = if (separate) PandoraArchiveFormats.outputName(archive) else ""
                 ZipFile(archive, PandoraArchiveEncoding.charset(archive)).use { zip ->
                     val entries = zip.entries()
                     while (entries.hasMoreElements()) {

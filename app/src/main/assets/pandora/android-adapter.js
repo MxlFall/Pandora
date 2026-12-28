@@ -1014,7 +1014,7 @@
     if(/\.(pmf|at3)$/i.test(name)){pspOpenDialog(name,{path:filePath(path,name)},()=>openDocument(name,type,path,'hex'));return}
     if(isPackageContainer(name)){packageOpenDialog(name,filePath(path,name));return}
     if(/\.fb2\.zip$/i.test(name)){openDocument(name,type,path,'fb2');return}
-    if(/\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz|rpa|iso|cbz|cbr|cb7|cbt)$/i.test(name)) { nativeArchiveList(path,name);return; }
+    if(supportedArchive(name)) { nativeArchiveList(path,name);return; }
     const mediaType=PandoraFormats.identify(name,type).type;
     if(mediaType==='image'||mediaType==='video'){nativeFolderMedia(name,path,mediaType);return}
     if(openDocument(name,mediaType,path))return;
@@ -1750,7 +1750,7 @@
       }else openNestedArchive(tab,entry);
       return;
     }
-    if(/\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz|rpa|iso)$/i.test(entry.name)){openNestedArchive(tab,entry);return}
+    if(supportedArchive(entry.name)){openNestedArchive(tab,entry);return}
     if(['image','video'].includes(entry.type)){
       const queue=archiveItems(tab,searchQuery(tab)).filter(f=>['image','video'].includes(f.type));
       let index=queue.findIndex(f=>f.path===entry.path);
@@ -1781,7 +1781,7 @@
     const names=c.items.map(item=>item.name);
     const password=((()=>{var _$; return (_$ = $('extractPassword')) == null ? void 0 : _$.value})())||'';
     if(password){toast('Abra o ZIP, informe a senha em Opções e extraia os itens selecionados.');return}
-    if(names.some(n=>!/\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz|rpa|iso|cbz|cbr|cb7|cbt)$/i.test(n))){
+    if(names.some(n=>!supportedArchive(n))){
       toast('Selecione arquivos compactados compatíveis.');return;
     }
     const separate=Boolean(((()=>{var _$; return (_$ = $('extractFolders')) == null ? void 0 : _$.checked})()));
@@ -2110,7 +2110,7 @@
     'Vídeo':['Todos','Pastas','Filmes','Episódios','Curtos','Continuar','Histórico','Playlists','Formato','Resolução','Sem duração'],
     'Biblioteca':['Todos','Continuar','Histórico','Coleções','Não lidos','Concluídos','Documentos','Pastas','PDF','DOCX','E-books','Quadrinhos','TXT'],
     'Aplicativos':['Arquivos','Instalados'],
-    'Compactados':['Todos','ZIP','Outros'],
+    'Compactados':['Todos','ZIP','RAR','7Z','TAR','Discos / PSP','Ren’Py','Outros'],
     'Conversor':[]
   };
   const conversions=[
@@ -2276,7 +2276,7 @@
     try{localStorage.setItem(modulePrefKey,JSON.stringify(modulePrefs))}catch(_){}
   }
   function moduleMode(t){return t.moduleMode||((()=>{var _moduleOptions$t$titl; return (_moduleOptions$t$titl = moduleOptions[t.title]) == null ? void 0 : _moduleOptions$t$titl[0]})())||''}
-  const moduleCategoryIcons={'Recentes':'date','Mais ouvidas':'music','Adicionadas':'date','Modificadas':'date','Histórico':'date','Favoritos':'star','Playlists':'playlist','Documentos':'text','Coleções':'books','Não lidos':'books','Concluídos':'check','Continuar':'play','Todos':'list','Músicas':'music','Álbum':'album','Artista':'artist','Gênero':'genre','Outros':'file','Pastas':'folder','Filmes':'video','Episódios':'playlist','Curtos':'play','Sem duração':'info','PDF':'text','DOCX':'text','E-books':'books','Quadrinhos':'books','TXT':'text','Arquivos':'file','Instalados':'app','ZIP':'archive'};
+  const moduleCategoryIcons={'ZIP':'archive','RAR':'archive','7Z':'archive','TAR':'archive','Discos / PSP':'disc','Ren’Py':'archive','Recentes':'date','Mais ouvidas':'music','Adicionadas':'date','Modificadas':'date','Histórico':'date','Favoritos':'star','Playlists':'playlist','Documentos':'text','Coleções':'books','Não lidos':'books','Concluídos':'check','Continuar':'play','Todos':'list','Músicas':'music','Álbum':'album','Artista':'artist','Gênero':'genre','Outros':'file','Pastas':'folder','Filmes':'video','Episódios':'playlist','Curtos':'play','Sem duração':'info','PDF':'text','DOCX':'text','E-books':'books','Quadrinhos':'books','TXT':'text','Arquivos':'file','Instalados':'app','ZIP':'archive'};
   const moduleSortChoices=[['name','Nome','name'],['type','Tipo','type'],['size','Tamanho','size'],['date','Modificação','date'],['duration','Duração','info']];
   function moduleVisualMenu(t){
     if(current()!==t)return;
@@ -2586,6 +2586,15 @@
     }))closeModal();
   }
 
+  function archiveFamily(name){
+    if(/\.zip$/i.test(name))return 'ZIP';
+    if(/\.rar$/i.test(name))return 'RAR';
+    if(/\.7z$/i.test(name))return '7Z';
+    if(/\.(?:tar|tgz|tbz2|txz|tlz|tar\.(?:gz|bz2|xz|lzma))$/i.test(name))return 'TAR';
+    if(/\.(iso|cso|pbp)$/i.test(name))return 'Discos / PSP';
+    if(/\.rpa$/i.test(name))return 'Ren’Py';
+    return 'Outros';
+  }
   function moduleVisible(t,group=true,query=searchQuery(t)){
     const mode=moduleMode(t),kind=({'Música':'audio','Vídeo':'video','Biblioteca':'book','Aplicativos':'app','Compactados':'archive','Conversor':'convert'})[t.title];
     const cacheKey=JSON.stringify([mode==='Favoritos'?favorites:null,moduleDataRevision,rulesRevision,videoHistoryRevision,musicHistoryRevision,kind,mode,t.moduleHidden,t.showModuleExcluded,t.moduleSort,t.moduleAscending,query,t.conversion,group?t.moduleGroup:null]);
@@ -2614,7 +2623,7 @@
       if(mode==='Documentos')rows=rows.filter(r=>['pdf','docx','text'].includes(r.bookClass));
       const k=({'PDF':'pdf','DOCX':'docx','E-books':'ebook','Quadrinhos':'comic','TXT':'text'})[mode];if(k)rows=rows.filter(r=>r.bookClass===k);
     }
-    if(t.title==='Compactados'&&mode!=='Todos')rows=rows.filter(r=>mode==='ZIP'?r.ext==='zip':r.ext!=='zip');
+    if(t.title==='Compactados'&&mode!=='Todos')rows=rows.filter(r=>archiveFamily(r.name)===mode);
     if(t.title==='Conversor'){
       const c=conversions.find(c=>c.id===t.conversion);rows=rows.filter(r=>(c == null ? void 0 : c.ext.includes(r.ext)));
     }
@@ -2659,7 +2668,7 @@
     const extra=r.kind==='audio'?[cleanTag(r.artist,'Artista desconhecido'),cleanTag(r.album,'Sem álbum')].join(' · '):displayPath(r.folder);
     const list=t.moduleView==='list';
     const history=r.kind==='video'?historyFor(r):null;
-    const secondary=[showFormatBadge?'':String(r.ext||'').toUpperCase(),r.kind==='book'&&!libraryReaderKind(r.name)?'Leitor externo':'',fmtDuration(r.duration),r.kind==='audio'?String(r.year||''):'',r.kind==='audio'&&moduleMode(t)==='Mais ouvidas'&&listeningFor(r)?listeningFor(r).count+' reprodução(ões)':'',r.kind==='video'&&r.width>0&&r.height>0?r.width+' × '+r.height:'',history&&!history.completed&&history.position>=3000?'Visto '+Math.round(history.position/history.duration*100)+'%':''].filter(Boolean).join(' · ');
+    const secondary=[showFormatBadge?'':String(r.ext||'').toUpperCase(),r.kind==='book'&&!libraryReaderKind(r.name)?'Leitor externo':'',r.kind==='archive'&&!supportedArchive(r.name)?'Leitor externo':'',fmtDuration(r.duration),r.kind==='audio'?String(r.year||''):'',r.kind==='audio'&&moduleMode(t)==='Mais ouvidas'&&listeningFor(r)?listeningFor(r).count+' reprodução(ões)':'',r.kind==='video'&&r.width>0&&r.height>0?r.width+' × '+r.height:'',history&&!history.completed&&history.position>=3000?'Visto '+Math.round(history.position/history.duration*100)+'%':''].filter(Boolean).join(' · ');
     const details=r.kind==='book'&&r.page?progressBar(r):list&&r.kind!=='audio'?listDetailHTML({type:classifiedType(r.name,r.type),size:r.size,modified:r.modified},t,{view:'lista',size:t.moduleSize}):'';
     return '<article class="module-row '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button class="module-open" data-module-open="'+r.id+'" data-module-key="'+esc(pathKey(r.path))+'">'+moduleIcon(r)+'<span class="module-row-label"><strong>'+esc(title)+'</strong>'+fileTagBadge(r.path)+(t.moduleView==='compact'?'':'<small>'+esc(extra)+'</small>'+(secondary?'<small>'+esc(secondary)+'</small>':'')+'')+'</span>'+details+'</button><button class="module-more" data-module-more="'+r.id+'" aria-label="Opções de '+esc(r.name)+'">'+icon('more')+'</button></article>';
   }
@@ -2728,7 +2737,7 @@
     return html+'</div>';
   };
   function moduleExtractDialog(r){
-    modal('Descompactar','<p>'+esc(r.name)+'</p><p>Destino: Documents/Pandora/Compactados/'+esc(r.name.replace(/\.zip$/i,''))+'</p><label class="delete-check"><input id="moduleTrashOriginal" type="checkbox"> Enviar o original à Lixeira após extrair</label><button class="action" data-module-confirm-extract="'+r.id+'">Descompactar</button>');
+    modal('Descompactar','<p>'+esc(r.name)+'</p><p>Destino: Documents/Pandora/Compactados/'+esc(archiveOutputName(r.name))+'</p><label class="delete-check"><input id="moduleTrashOriginal" type="checkbox"> Enviar o original à Lixeira após extrair</label><button class="action" data-module-confirm-extract="'+r.id+'">Descompactar</button>');
   }
   function libraryReaderKind(name){
     const kind=documentKind(name,'doc');
@@ -2754,7 +2763,7 @@
     }
     if(t.title==='Compactados'){
       moduleDialogRow=r;
-      if(['zip','rar','7z','tar','gz','tgz','bz2','tbz2','xz','txz','tar.gz','tar.bz2','tar.xz','cbz','cbr','cb7','cbt','rpa','iso'].includes(r.ext)){openZipTab(r.path,r.name);return}
+      if(supportedArchive(r.name)){openZipTab(r.path,r.name);return}
       modal('Compactado','<p>'+esc(r.name)+'</p><p>Formato indisponível no leitor interno.</p><button class="action" data-module-external="'+r.id+'">Abrir com outro aplicativo</button>');return;
     }
     if(t.title==='Biblioteca'&&r.kind==='book'){
@@ -2776,7 +2785,7 @@
   function moduleFavoriteLabel(rows){return allFavoritePaths(rows.map(r=>r.path))?'Remover dos favoritos':'Adicionar aos favoritos'}
   function moduleOptionsDialog(r){
     if(!r)return;moduleDialogRow=r;
-    modal('Opções','<p>'+esc(r.name)+'</p><div class="module-dialog-actions">'+(r.kind==='book'?'<button class="action" data-book-collections>'+iconLabel('books','Coleções')+'</button>':'')+(r.kind==='audio'&&r.ext==='mp3'?'<button class="action" data-edit-mp3>'+iconLabel('edit','Editar tags e capa')+'</button>':'')+(r.kind==='audio'?'<button class="action secondary" data-music-rename>'+iconLabel('edit','Renomear por tags')+'</button>':'')+(r.kind==='archive'&&r.ext==='zip'?'<button class="action secondary" data-module-confirm-extract="'+r.id+'" data-module-extract-dialog>'+iconLabel('extract','Extrair ZIP')+'</button>':'')+'<button class="action secondary" data-module-delete="'+r.id+'">'+iconLabel('trash','Apagar')+'</button><button class="action secondary" data-module-locate="'+r.id+'">'+icon('folder')+' Localizar na pasta</button><button class="action secondary" data-module-favorite="'+r.id+'">'+icon('star')+' '+moduleFavoriteLabel([r])+'</button><button class="action secondary" data-module-tags="'+r.id+'">'+iconLabel('edit','Etiquetas')+'</button><button class="action secondary" data-module-hide="'+r.id+'">'+icon('eye')+' Esconder deste módulo</button><button class="action secondary" data-module-external="'+r.id+'">'+icon('open')+' Abrir com</button>'+(['video','audio'].includes(r.kind)?'<button class="action secondary" data-video-playlist-add>'+iconLabel('playlist','Adicionar à playlist')+'</button>'+(moduleMode(current())==='Playlists'&&current().moduleGroup?'<button class="action secondary" data-video-playlist-remove>'+iconLabel('trash','Remover da playlist')+'</button>':''):'')+'</div>');
+    modal('Opções','<p>'+esc(r.name)+'</p><div class="module-dialog-actions">'+(r.kind==='book'?'<button class="action" data-book-collections>'+iconLabel('books','Coleções')+'</button>':'')+(r.kind==='audio'&&r.ext==='mp3'?'<button class="action" data-edit-mp3>'+iconLabel('edit','Editar tags e capa')+'</button>':'')+(r.kind==='audio'?'<button class="action secondary" data-music-rename>'+iconLabel('edit','Renomear por tags')+'</button>':'')+(r.kind==='archive'&&supportedArchive(r.name)?'<button class="action secondary" data-module-confirm-extract="'+r.id+'" data-module-extract-dialog>'+iconLabel('extract','Descompactar')+'</button>':'')+'<button class="action secondary" data-module-delete="'+r.id+'">'+iconLabel('trash','Apagar')+'</button><button class="action secondary" data-module-locate="'+r.id+'">'+icon('folder')+' Localizar na pasta</button><button class="action secondary" data-module-favorite="'+r.id+'">'+icon('star')+' '+moduleFavoriteLabel([r])+'</button><button class="action secondary" data-module-tags="'+r.id+'">'+iconLabel('edit','Etiquetas')+'</button><button class="action secondary" data-module-hide="'+r.id+'">'+icon('eye')+' Esconder deste módulo</button><button class="action secondary" data-module-external="'+r.id+'">'+icon('open')+' Abrir com</button>'+(['video','audio'].includes(r.kind)?'<button class="action secondary" data-video-playlist-add>'+iconLabel('playlist','Adicionar à playlist')+'</button>'+(moduleMode(current())==='Playlists'&&current().moduleGroup?'<button class="action secondary" data-video-playlist-remove>'+iconLabel('trash','Remover da playlist')+'</button>':''):'')+'</div>');
     const t=current(),p=t.title==='Música'&&moduleMode(t)==='Playlists'?musicPlaylist(t):null;
     if(p&&r.kind==='audio'){
       const key=pathKey(r.path),i=p.paths.indexOf(key),container=$('modalBody').querySelector('.module-dialog-actions');

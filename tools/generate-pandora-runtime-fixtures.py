@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Original, tiny fixtures only: no game assets, recordings or external downloads."""
-import pathlib, sys, struct, pickle, zlib, subprocess, tempfile, shutil, base64, hashlib
+import pathlib, sys, struct, pickle, zlib, subprocess, tempfile, shutil, base64, hashlib, zipfile, lzma, tarfile, io
 
 dest=pathlib.Path(sys.argv[1]); dest.mkdir(parents=True, exist_ok=True)
 def put(name,data): (dest/name).write_bytes(data)
@@ -45,3 +45,39 @@ with tempfile.TemporaryDirectory() as tmp:
         if name=='joliet.iso': (game/'Nome com acento é.txt').write_text('Joliet test',encoding='utf-8')
         elif name=='rock-ridge.iso': (game/'Nome com acento é.txt').write_text('Rock Ridge test',encoding='utf-8')
         subprocess.run([exe,'-quiet','-input-charset','utf-8',*opts,'-o',str(dest/name),str(root)],check=True)
+
+# CISO v1 generated from a conventional PSP-style ISO, with raw and DEFLATE blocks.
+data=(dest/'psp.iso').read_bytes(); blocksize=2048; shift=2
+blocks=[data[i:i+blocksize] for i in range(0,len(data),blocksize)]
+header=struct.pack('<4sIQIBB2x',b'CISO',24,len(data),blocksize,1,shift)
+image=bytearray(header+bytes((len(blocks)+1)*4)); indexes=[]
+for i,block in enumerate(blocks):
+    image.extend(bytes((-len(image))%(1<<shift)))
+    raw=i%3==0; indexes.append((len(image)>>shift)|(0x80000000 if raw else 0))
+    encoder=zlib.compressobj(9,zlib.DEFLATED,-15)
+    image.extend(block if raw else encoder.compress(block)+encoder.flush())
+image.extend(bytes((-len(image))%(1<<shift)));indexes.append(len(image)>>shift)
+struct.pack_into('<'+'I'*len(indexes),image,24,*indexes)
+put('psp.cso',image)
+bad=bytearray(image);struct.pack_into('<I',bad,24+16*4,0);put('bad.cso',bad)
+# PBP: original SFO and opaque raw sections, no executables or copyrighted assets.
+sections=[(dest/'PARAM.SFO').read_bytes(),b'',b'',b'',b'',b'',b'',b'original synthetic PSAR']
+offsets=[];pos=40
+for payload in sections:offsets.append(pos);pos+=len(payload)
+put('EBOOT.PBP',struct.pack('<4sI8I',b'\0PBP',0x10000,*offsets)+b''.join(sections))
+# Java archive packages are ordinary ZIPs, never executed by Pandora.
+for ext in ('jar','war'):
+    with zipfile.ZipFile(dest/('sample.'+ext),'w',compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('META-INF/fixture.txt',b'Pandora ZIP package')
+put('note.txt.lzma',lzma.compress(b'Pandora LZMA fixture',format=lzma.FORMAT_ALONE))
+tar=io.BytesIO()
+with tarfile.open(fileobj=tar,mode='w') as archive:
+    payload=b'Pandora TAR LZMA fixture';info=tarfile.TarInfo('dir/note.txt');info.size=len(payload)
+    archive.addfile(info,io.BytesIO(payload))
+put('sample.v1.tar.lzma',lzma.compress(tar.getvalue(),format=lzma.FORMAT_ALONE))
+# RPA 3.0 with contiguous and split fragments, including an empty optional prefix.
+key=0x43215678
+def header(off):return f'RPA-3.0 {off:016x} {key:08x}\n'.encode()
+start=len(header(0)); payload=b'ellworld'
+index={'split/test.txt':[(start^key,3^key,b'H'),((start+3)^key,5^key,None)]}
+put('split.rpa',header(start+len(payload))+payload+zlib.compress(pickle.dumps(index,protocol=4)))

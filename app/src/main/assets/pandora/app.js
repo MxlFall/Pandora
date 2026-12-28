@@ -21,6 +21,8 @@ function folderSelection(){const a=chosenItems();return a.length>0&&a.every(x=>x
 function multipleFileSelection(){const a=chosenItems();return a.length>1&&a.every(x=>x[1]!=='folder')}
 function sharedSelectionOptions(){return chosenItems().length>0}
 function uniformSelection(type,minimum=1){const a=chosenItems();return a.length>=minimum&&a.every(x=>x[1]===type)}
+function supportedArchive(name){return /\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz|lzma|tlz|jar|war|rpa|iso|cso|pbp|cbz|cbr|cb7|cbt)$/i.test(String(name||''))}
+function archiveOutputName(name){return String(name).replace(/(?:\.tar\.(?:gz|bz2|xz|lzma)|\.[^.]+)$/i,'')}
 function selectionActions(t=current()){
  const items=chosenItems(t);if(!items.length)return [];
  const singleFile=items.length===1&&items[0][1]!=='folder',options=[];
@@ -32,7 +34,7 @@ function selectionActions(t=current()){
  options.push(['Compartilhar','share']);
  if(items.length)options.push(allChosenFavorites()?['Remover dos favoritos','favoriteRemove']:['Adicionar aos favoritos','favorite']);
  options.push(['Compactar','archiveSelection']);
- if(uniformSelection('archive')){options.push(['Extrair','extract']);if(singleFile)options.push(['Abrir','openarchive'])}
+ if(items.every(([name,type])=>type!=='folder'&&supportedArchive(name))){options.push(['Extrair','extract']);if(singleFile)options.push(['Abrir','openarchive'])}
  if(t.kind==='folder'&&!isTrash(t))options.push(['Etiquetas','tags']);
  options.push(['Esconder do módulo　›','modulehide'],['Propriedades','properties']);return options
 }
@@ -1223,7 +1225,7 @@ function browserHTML(t){
  if(t.kind==='tool'&&t.title==='Utilidades')return utilitiesHTML();
  if(t.kind==='tool'&&t.title==='Backup')return '<div class="tool-page utilities-page"><div class="utility-actions"><button data-app-backups>'+iconLabel('app','Escolher aplicativo instalado')+'</button><button data-backup-dir>'+iconLabel('folder','Backup de Aplicativos')+'</button></div><p class="note">Abra as informações do aplicativo para guardar os APKs. O backup não inclui dados de contas.</p></div>';
  if(t.kind==='tool'&&t.title==='Nuvem')return '<div class="tool-page utilities-page"><div class="utility-actions"><button data-action="localfile">'+iconLabel('cloud','Abrir pelo seletor do Android')+'</button></div><p class="note">Os serviços disponíveis dependem dos provedores de arquivos configurados no dispositivo.</p></div>';
- if(t.kind==='tool'&&t.title==='Compactar / Descompactar')return '<div class="tool-page utilities-page"><h2>'+iconLabel('archive','Compactar / Descompactar')+'</h2><p>Selecione arquivos ou pastas no Explorador e escolha Compactar. Para extrair, selecione um arquivo ZIP e escolha Extrair, ou toque no ZIP para ver o conteúdo.</p><div class="utility-actions"><button data-archive-browse>'+iconLabel('folder','Abrir armazenamento')+'</button></div></div>';
+ if(t.kind==='tool'&&t.title==='Compactar / Descompactar')return '<div class="tool-page utilities-page"><h2>'+iconLabel('archive','Compactar / Descompactar')+'</h2><p>Selecione arquivos ou pastas no Explorador e escolha Compactar. Para extrair, selecione um arquivo compactado compatível e escolha Extrair, ou toque no ZIP para ver o conteúdo.</p><div class="utility-actions"><button data-archive-browse>'+iconLabel('folder','Abrir armazenamento')+'</button></div></div>';
  if(t.kind==='tool')return '<div class="tool-page"><h2>'+iconLabel(labelIcon(t.title),esc(t.title))+'</h2><p>'+esc(toolDescriptions[t.title]||'')+'</p></div>';
  return explorerGridHTML(t,all,p,false)
 }

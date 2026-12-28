@@ -1,4 +1,4 @@
-name: Pandora Library and Music Runtime
+name: Pandora Library, Music and Archive Runtime
 
 on:
   push:
@@ -7,6 +7,7 @@ on:
       - 'app/**'
       - '.github/scripts/test-image-editor.sh'
       - '.github/workflows/android-library.yml'
+      - 'tools/generate-pandora-runtime-fixtures.py'
   workflow_dispatch:
 
 permissions:
@@ -38,12 +39,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Generate original archive and media fixtures
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq genisoimage
+          python3 tools/generate-pandora-runtime-fixtures.py app/src/androidTest/assets/format-fixtures
       - name: Build instrumentation APKs for internal tests only
         run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
-      - name: Test real library reader and music playback
+      - name: Test library, music and archive extraction
         env:
           PANDORA_TEST_API: ${{ matrix.api }}
-          PANDORA_TEST_CLASS: com.mxlfall.pandora.PandoraLibraryRuntimeTest,com.mxlfall.pandora.PandoraMusicRuntimeTest
+          PANDORA_TEST_CLASS: com.mxlfall.pandora.PandoraLibraryRuntimeTest,com.mxlfall.pandora.PandoraMusicRuntimeTest,com.mxlfall.pandora.PandoraFormatsRuntimeTest
           PANDORA_APK: app/build/outputs/apk/debug/app-debug.apk
           PANDORA_TEST_APK: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
         run: bash .github/scripts/test-image-editor.sh

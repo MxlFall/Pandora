@@ -14,7 +14,7 @@ internal object PandoraExternalFormats {
     data class Target(val name:String,val route:Route)
     private val images="jpg jpeg jpe png webp gif bmp heic heif avif apng svg svgz psd psb rpgmvp png_ ipv".split(' ').toSet()
     private val videos="mp4 mkv mov webm avi 3gp m4v ogv ts m2ts mts mpeg mpg".split(' ').toSet()
-    private val archives="zip rar 7z tar gz tgz bz2 tbz2 xz txz apk xapk apks rpa iso".split(' ').toSet()
+    private val archives="zip rar 7z tar gz tgz bz2 tbz2 xz txz lzma tlz jar war apk xapk apks rpa iso cso pbp".split(' ').toSet()
     private val mimeExtensions=mapOf(
         "image/jpeg" to "jpg","image/png" to "png","image/webp" to "webp","image/gif" to "gif",
         "image/bmp" to "bmp","image/heic" to "heic","image/heif" to "heif","image/avif" to "avif",
@@ -30,7 +30,8 @@ internal object PandoraExternalFormats {
         "application/vnd.comicbook+zip" to "cbz","application/x-cbz" to "cbz",
         "application/vnd.comicbook-rar" to "cbr","application/x-cbr" to "cbr",
         "application/x-cb7" to "cb7","application/x-cbt" to "cbt",
-        "application/x-iso9660-image" to "iso","application/x-renpy-archive" to "rpa","application/zip" to "zip","application/x-zip-compressed" to "zip",
+        "application/x-iso9660-image" to "iso","application/x-cso" to "cso","application/x-psp-pbp" to "pbp","application/x-renpy-archive" to "rpa",
+        "application/x-lzma" to "lzma","application/java-archive" to "jar","application/zip" to "zip","application/x-zip-compressed" to "zip",
         "application/vnd.rar" to "rar","application/x-rar-compressed" to "rar","application/x-rar" to "rar",
         "application/x-7z-compressed" to "7z","application/x-tar" to "tar",
         "application/gzip" to "gz","application/x-gzip" to "gz","application/x-bzip2" to "bz2","application/x-xz" to "xz",
