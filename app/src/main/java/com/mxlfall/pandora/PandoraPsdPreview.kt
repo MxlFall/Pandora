@@ -57,98 +57,88 @@ internal object PandoraPsdPreview {
         return out
     }
 
-    fun png(file: File, maxSide: Int = 3000): ByteArray {
-        require(maxSide in 64..4096) { "Tamanho de visualização inválido." }
-        return RandomAccessFile(file, "r").use { raf ->
-            require(raf.readInt() == 0x38425053) { "Assinatura PSD inválida." } // 8BPS
-            val version = raf.readUnsignedShort()
-            require(version == 1 || version == 2) { "Versão Photoshop incompatível." }
-            skip(raf, 6)
-            val channels = raf.readUnsignedShort()
-            val height = raf.readInt()
-            val width = raf.readInt()
-            val bits = raf.readUnsignedShort()
-            val colorMode = raf.readUnsignedShort()
-            require(channels in 1..MAX_CHANNELS && width in 1..30000 &&
-                height in 1..30000 && width.toLong() * height <= MAX_PIXELS) {
-                "Documento Photoshop grande demais para a prévia integrada."
-            }
-            require(bits == 8 && (colorMode == 3 || colorMode == 1)) {
-                "Prévia disponível para PSD/PSB RGB ou tons de cinza de 8 bits."
-            }
-            require(channels >= if (colorMode == 3) 3 else 1) {
-                "Canais de imagem insuficientes."
-            }
-            skip(raf, raf.readInt().toLong() and 0xffffffffL) // color-mode section
-            skip(raf, raf.readInt().toLong() and 0xffffffffL) // image resources
-            skip(raf, if (version == 2) raf.readLong() else
-                raf.readInt().toLong() and 0xffffffffL) // layer/mask section
-            val compression = raf.readUnsignedShort()
-            require(compression in 0..1) {
-                "Método de compressão Photoshop ainda não suportado."
-            }
-            val lengths: LongArray = if (compression == 1) {
-                val n = channels * height
-                LongArray(n) {
-                    if (version == 2) raf.readInt().toLong() and 0xffffffffL
-                    else raf.readUnsignedShort().toLong()
-                }
-            } else LongArray(0)
+    private data class Composite(val width:Int,val height:Int,val channels:Int,val color:Int,
+        val compression:Int,val offsets:LongArray)
 
-            val scale = minOf(1.0,maxSide.toDouble()/max(width,height),kotlin.math.sqrt(MAX_PREVIEW_PIXELS/(width.toDouble()*height)))
-            val outW=max(1,(width*scale).toInt());val outH=max(1,(height*scale).toInt())
-            val pixels=IntArray(outW*outH){0xff000000.toInt()}
-            val sampleX=IntArray(outW){(it.toLong()*width/outW).toInt()}
-            for (channel in 0 until channels) {
-                var nextRow=0
-                for (row in 0 until height) {
-                    val needed=nextRow<outH&&(nextRow.toLong()*height/outH).toInt()==row
-                    if(!needed){
-                        skip(raf,if(compression==0)width.toLong()else lengths[channel*height+row])
-                        continue
+    private fun header(raf:RandomAccessFile):Composite {
+        require(raf.readInt()==0x38425053) { "Assinatura PSD inválida." }
+        val version=raf.readUnsignedShort()
+        require(version in 1..2)
+        skip(raf,6)
+        val channels=raf.readUnsignedShort();val height=raf.readInt();val width=raf.readInt()
+        val bits=raf.readUnsignedShort();val color=raf.readUnsignedShort()
+        require(channels in 1..MAX_CHANNELS&&width in 1..30000&&height in 1..30000&&width.toLong()*height<=MAX_PIXELS)
+        require(bits==8&&color in setOf(1,3)&&channels>=(if(color==3)3 else 1)) {
+            "Prévia disponível para PSD/PSB RGB ou tons de cinza de 8 bits."
+        }
+        repeat(2){skip(raf,raf.readInt().toLong() and 0xffffffffL)}
+        skip(raf,if(version==2)raf.readLong() else raf.readInt().toLong() and 0xffffffffL)
+        val compression=raf.readUnsignedShort()
+        require(compression in 0..1){"Método de compressão Photoshop ainda não suportado."}
+        val count=channels*height
+        val offsets=LongArray(count+1)
+        if(compression==1){
+            for(i in 0 until count)offsets[i+1]=if(version==2)raf.readInt().toLong() and 0xffffffffL else raf.readUnsignedShort().toLong()
+        }else for(i in 0 until count)offsets[i+1]=width.toLong()
+        offsets[0]=raf.filePointer
+        for(i in 0 until count){
+            require(offsets[i+1] in 1..(width.toLong()*2+1024))
+            offsets[i+1]+=offsets[i]
+            require(offsets[i+1]<=raf.length()){"Arquivo Photoshop truncado."}
+        }
+        return Composite(width,height,channels,color,compression,offsets)
+    }
+
+    fun size(file:File):android.util.Size=RandomAccessFile(file,"r").use{
+        val h=header(it);android.util.Size(h.width,h.height)
+    }
+
+    private fun bitmap(raf:RandomAccessFile,h:Composite,xs:IntArray,ys:IntArray):Bitmap {
+        val w=xs.size;val rows=ys.size
+        require(w>0&&rows>0&&w.toLong()*rows<=MAX_PREVIEW_PIXELS)
+        val pixels=IntArray(w*rows){0xff000000.toInt()}
+        for(channel in 0 until minOf(h.channels,if(h.color==3)4 else 2)){
+            for(y in ys.indices){
+                if(Thread.currentThread().isInterrupted)throw java.io.InterruptedIOException()
+                val index=channel*h.height+ys[y]
+                raf.seek(h.offsets[index])
+                val encoded=ByteArray((h.offsets[index+1]-h.offsets[index]).toInt()).also{raf.readFully(it)}
+                val data=if(h.compression==0)encoded else packbits(encoded,h.width)
+                for(x in xs.indices){
+                    val i=y*w+x;val value=data[xs[x]].toInt() and 255;val p=pixels[i]
+                    pixels[i]=if(h.color==1){
+                        if(channel==0)(p and -0x1000000) or (value shl 16) or (value shl 8) or value
+                        else (p and 0xffffff) or (value shl 24)
+                    }else when(channel){
+                        0->(p and 0xff00ffff.toInt()) or (value shl 16)
+                        1->(p and 0xffff00ff.toInt()) or (value shl 8)
+                        2->(p and 0xffffff00.toInt()) or value
+                        else->(p and 0xffffff) or (value shl 24)
                     }
-                    val data = if (compression == 0) {
-                        ByteArray(width).also { raf.readFully(it) }
-                    } else {
-                        val count = lengths[channel * height + row]
-                        require(count >= 0 && count <= width.toLong() * 2 + 1024 &&
-                            count <= raf.length() - raf.filePointer
-                        ) { "Linha Photoshop compactada inválida." }
-                        packbits(ByteArray(count.toInt()).also { raf.readFully(it) }, width)
-                    }
-                    for (x in 0 until outW) {
-                        val idx = nextRow * outW + x
-                        val value = data[sampleX[x]].toInt() and 255
-                        val pixel = pixels[idx]
-                        pixels[idx] = if (colorMode == 1) {
-                            when (channel) {
-                                0 -> (pixel and -0x1000000) or
-                                    (value shl 16) or (value shl 8) or value
-                                1 -> (pixel and 0x00ffffff) or (value shl 24)
-                                else -> pixel
-                            }
-                        } else {
-                            when (channel) {
-                                0 -> (pixel and 0xff00ffff.toInt()) or (value shl 16)
-                                1 -> (pixel and 0xffff00ff.toInt()) or (value shl 8)
-                                2 -> (pixel and 0xffffff00.toInt()) or value
-                                3 -> (pixel and 0x00ffffff) or (value shl 24)
-                                else -> pixel
-                            }
-                        }
-                    }
-                    nextRow++
                 }
-            }
-            val bitmap = Bitmap.createBitmap(pixels, outW, outH, Bitmap.Config.ARGB_8888)
-            try {
-                ByteArrayOutputStream().use { stream ->
-                    require(bitmap.compress(Bitmap.CompressFormat.PNG,100,stream)){"Não foi possível renderizar Photoshop."}
-                    stream.toByteArray()
-                }
-            } finally {
-                bitmap.recycle()
             }
         }
+        return Bitmap.createBitmap(pixels,w,rows,Bitmap.Config.ARGB_8888)
+    }
+
+    /** Read only the source rows needed by the visible rectangle. */
+    fun region(file:File,rect:android.graphics.Rect,sample:Int):Bitmap=RandomAccessFile(file,"r").use{raf->
+        val h=header(raf)
+        require(sample>=1&&rect.left>=0&&rect.top>=0&&rect.right<=h.width&&rect.bottom<=h.height&&rect.width()>0&&rect.height()>0)
+        val w=(rect.width()-1)/sample+1;val rows=(rect.height()-1)/sample+1
+        require(w.toLong()*rows<=MAX_PREVIEW_PIXELS)
+        bitmap(raf,h,IntArray(w){rect.left+it*sample},IntArray(rows){rect.top+it*sample})
+    }
+
+    fun png(file:File,maxSide:Int=3000):ByteArray=RandomAccessFile(file,"r").use{raf->
+        require(maxSide in 64..4096)
+        val h=header(raf)
+        val scale=minOf(1.0,maxSide.toDouble()/max(h.width,h.height),kotlin.math.sqrt(MAX_PREVIEW_PIXELS/(h.width.toDouble()*h.height)))
+        val w=max(1,(h.width*scale).toInt());val rows=max(1,(h.height*scale).toInt())
+        val bitmap=bitmap(raf,h,IntArray(w){(it.toLong()*h.width/w).toInt()},IntArray(rows){(it.toLong()*h.height/rows).toInt()})
+        try{ByteArrayOutputStream().use{stream->
+            require(bitmap.compress(Bitmap.CompressFormat.PNG,100,stream))
+            stream.toByteArray()
+        }}finally{bitmap.recycle()}
     }
 }

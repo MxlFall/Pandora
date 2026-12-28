@@ -113,6 +113,8 @@ class PandoraPsdLayersTest {
             val strips=mutableListOf<Int>()
             PandoraPsdLayers.renderBands(doc,setOf(0),true,4,4,4){_,_,pixels->strips.addAll(pixels.toList())}
             assertArrayEquals(full,strips.toIntArray())
+            assertArrayEquals(intArrayOf(full[5],full[6],full[9],full[10]),PandoraPsdLayers.renderRegion(doc,setOf(0),true,1,1,3,3,1))
+            assertArrayEquals(intArrayOf(full[0],full[2],full[8],full[10]),PandoraPsdLayers.renderRegion(doc,setOf(0),true,0,0,4,4,2))
             assertEquals(0xffff0000.toInt(),full[5]);assertEquals(0,full[6])
             assertEquals(0x400000ff,full[9]);assertEquals(0x7fffffff,full[10]);assertEquals(0,full[0])
         }finally{f.delete()}

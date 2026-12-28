@@ -49,7 +49,7 @@ jobs:
       - name: Test library, music and archive extraction
         env:
           PANDORA_TEST_API: ${{ matrix.api }}
-          PANDORA_TEST_CLASS: com.mxlfall.pandora.PandoraLibraryRuntimeTest,com.mxlfall.pandora.PandoraMusicRuntimeTest,com.mxlfall.pandora.PandoraFormatsRuntimeTest
+          PANDORA_TEST_CLASS: com.mxlfall.pandora.PandoraLibraryRuntimeTest,com.mxlfall.pandora.PandoraMusicRuntimeTest,com.mxlfall.pandora.PandoraFormatsRuntimeTest,com.mxlfall.pandora.PandoraImageViewerRuntimeTest
           PANDORA_APK: app/build/outputs/apk/debug/app-debug.apk
           PANDORA_TEST_APK: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
         run: bash .github/scripts/test-image-editor.sh

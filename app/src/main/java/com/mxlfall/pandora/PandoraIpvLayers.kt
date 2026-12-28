@@ -229,6 +229,18 @@ internal object PandoraIpvLayers {
         renderBands(doc,ids,w,h) { y,_,row -> row.copyInto(result,y*w) }
         return result
     }
+    fun renderRegion(doc:Document,ids:Set<Int>,left:Int,top:Int,right:Int,bottom:Int,sample:Int):IntArray{
+        require(left in 0 until right&&top in 0 until bottom&&right<=doc.width&&bottom<=doc.height&&sample>0)
+        val w=(right-left-1)/sample+1;val h=(bottom-top-1)/sample+1
+        require(w.toLong()*h<=PREVIEW_LIMIT)
+        doc.verifySource()
+        val xs=IntArray(w){left+it*sample};val row=IntArray(w);val result=IntArray(w*h)
+        Composer(doc,ids,doc.whiteBackground).use{composer->
+            for(y in 0 until h){composer.row(top+y*sample,xs,row);row.copyInto(result,y*w)}
+        }
+        doc.verifySource()
+        return result
+    }
     fun thumbnail(doc: Document, id: Int): Thumbnail {
         doc.verifySource()
         val layer = doc.layers.first { it.meta.id == id }

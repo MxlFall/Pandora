@@ -237,10 +237,18 @@ class PandoraMediaActivity:ComponentActivity(){
     }
     // Image dimensions are read on the decoding worker, never during a gesture.
     private fun originalImageSize(f:File):android.util.Size?{
-        if(f.extension.lowercase() !in setOf("jpg","jpeg","jpe","png","bmp","webp"))return null
+        val ext=f.extension.lowercase()
         return runCatching{
+            when(ext){
+                "psd","psb"->return@runCatching PandoraPsdPreview.size(f)
+                "ipv"->return@runCatching PandoraIpvPreview.savedPreview(f)?.let{android.util.Size(it.width,it.height)}
+                "svg","svgz"->return@runCatching null
+            }
             val opts=BitmapFactory.Options().apply{inJustDecodeBounds=true}
-            BitmapFactory.decodeFile(f.absolutePath,opts)
+            if(ext in setOf("rpgmvp","png_")){
+                val bytes=session.bridge.viewerRpg(f)
+                BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
+            }else BitmapFactory.decodeFile(f.absolutePath,opts)
             if(opts.outWidth<=0||opts.outHeight<=0)return@runCatching null
             val orientation=runCatching{android.media.ExifInterface(f.absolutePath).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION,1)}.getOrDefault(1)
             if(orientation in 5..8)android.util.Size(opts.outHeight,opts.outWidth)else android.util.Size(opts.outWidth,opts.outHeight)
@@ -630,7 +638,12 @@ class PandoraMediaActivity:ComponentActivity(){
                 }else if(movie&&f!=null)openVideo(f!!)
                 else if(drawable!=null){
                     image.setImageDrawable(drawable);image.visibility=View.VISIBLE;image.reset()
-                    image.setRegionFile(f,sourceSize)
+                    val resource=f
+                    if(resource!=null&&resource.extension.lowercase() in setOf("rpgmvp","png_")&&sourceSize!=null){
+                        image.setRegionSource(sourceSize){r,n->
+                            PandoraImageRegions.png(session.bridge.viewerRpg(resource),r,n)
+                        }
+                    }else image.setRegionFile(resource,sourceSize)
                     applyImageBackground()
                     loadingPreview.visibility=View.GONE;loadingPreview.setImageDrawable(null)
                     (drawable as? Animatable)?.start()
@@ -747,6 +760,7 @@ class PandoraMediaActivity:ComponentActivity(){
         val dimensions:(Long,Int)->Pair<Int,Int>,
         val effectiveCount:(Set<Int>)->Int,
         val render:(Set<Int>,Int,Int)->IntArray,
+        val region:(Set<Int>,Rect,Int)->IntArray,
         val thumbnail:(Int)->PanelThumbnail,
         val renderBands:(Set<Int>,Int,Int,(Int,Int,IntArray)->Unit)->Unit,
         val backgroundLabel:String="",
@@ -761,17 +775,19 @@ class PandoraMediaActivity:ComponentActivity(){
             {pixels,side->PandoraPsdLayers.dimensions(doc,pixels,side)},
             {ids->PandoraPsdLayers.effective(doc,ids,forward).size},
             {ids,w,h->PandoraPsdLayers.render(doc,ids,forward,w,h)},
+            {ids,r,n->PandoraPsdLayers.renderRegion(doc,ids,forward,r.left,r.top,r.right,r.bottom,n)},
             {i->val t=PandoraPsdLayers.thumbnail(doc,i);PanelThumbnail(t.pixels,t.width,t.height)},
             {ids,w,h,emit->PandoraPsdLayers.renderBands(doc,ids,forward,w,h,consume=emit)},
             validationLabel=" · Camadas reconstruídas e comparadas com a prévia incorporada")
     }
     private fun ipvPanel(doc:PandoraIpvLayers.Document):PanelDocument{
-        val layers=doc.layers.map{l->l.meta.id to PanelLayer("ID "+l.meta.id,l.meta.visible,l.meta.opacity,"Não informado",0)}.toMap()
+        val layers=doc.layers.map{l->l.meta.id to PanelLayer(l.meta.name?.takeIf{it.isNotBlank()}?:"ID "+l.meta.id,l.meta.visible,l.meta.opacity,"Não informado",0)}.toMap()
         return PanelDocument(doc.file,doc.length,doc.modified,doc.width,doc.height,
             layers,doc.layers.asReversed().map{PanelNode(it.meta.id,emptyList(),0)},
             {pixels,side->PandoraIpvLayers.dimensions(doc,pixels,side)},
             {ids->ids.size},
             {ids,w,h->PandoraIpvLayers.render(doc,ids,w,h)},
+            {ids,r,n->PandoraIpvLayers.renderRegion(doc,ids,r.left,r.top,r.right,r.bottom,n)},
             {i->val t=PandoraIpvLayers.thumbnail(doc,i);PanelThumbnail(t.pixels,t.width,t.height)},
             {ids,w,h,emit->PandoraIpvLayers.renderBands(doc,ids,w,h,emit)},
             if(doc.whiteBackground)" · Fundo branco"else " · Fundo transparente",
@@ -840,7 +856,7 @@ class PandoraMediaActivity:ComponentActivity(){
         val collapsed=mutableSetOf<Int>()
         var selected=nodes.firstOrNull()?.index
         fun effectiveCount(selection:Set<Int>)=doc.effectiveCount(selection)
-        val (w,h)=doc.dimensions(1_000_000L,1280)
+        val (w,h)=doc.dimensions(minOf(3_000_000L,PandoraMediaBudget.imagePixels(mediaMemory.memoryClass,mediaMemory.isLowRamDevice).toLong()),2048)
         val panel=row(false).apply{setBackgroundColor(palette.background)}
         val head=row(true).apply{setBackgroundColor(palette.card)}
         val title=label(doc.file.name,13f).apply{
@@ -852,6 +868,8 @@ class PandoraMediaActivity:ComponentActivity(){
         head.addView(iconButton(R.drawable.mv_back,"Voltar"){dialog.dismiss()},LinearLayout.LayoutParams(dp(48),dp(52)))
         head.addView(title,LinearLayout.LayoutParams(0,dp(52),1f))
         val export=button("PNG","Exportar camadas visíveis"){}.apply{isEnabled=false;setTextColor(palette.accent)}
+        val toggleLayers=button("›","Recolher painel de camadas"){}.apply{setTextColor(palette.accent)}
+        head.addView(toggleLayers,LinearLayout.LayoutParams(dp(48),dp(52)))
         head.addView(export,LinearLayout.LayoutParams(dp(68),dp(52)))
         panel.addView(head,LinearLayout.LayoutParams(-1,dp(52)))
         val workspace=row(true)
@@ -864,6 +882,12 @@ class PandoraMediaActivity:ComponentActivity(){
         }
         val railWidth=(resources.displayMetrics.widthPixels/resources.displayMetrics.density*.31f).toInt().coerceIn(112,170)
         workspace.addView(rail,LinearLayout.LayoutParams(dp(railWidth),-1))
+        toggleLayers.setOnClickListener{
+            val hide=rail.visibility==View.VISIBLE
+            rail.visibility=if(hide)View.GONE else View.VISIBLE
+            toggleLayers.text=if(hide)"‹" else "›"
+            toggleLayers.contentDescription=if(hide)"Abrir painel de camadas" else "Recolher painel de camadas"
+        }
         val railTitle=label("Camadas · $rasterCount",12f).apply{setTextColor(palette.ink);gravity=Gravity.CENTER}
         rail.addView(railTitle,LinearLayout.LayoutParams(-1,dp(34)))
         val list=row(false).apply{gravity=Gravity.TOP}
@@ -914,7 +938,7 @@ class PandoraMediaActivity:ComponentActivity(){
         fun refresh(){
             if(closed)return
             val token=++revision;val selection=visible.toSet()
-            layerJob?.cancel(true);rendered=false;export.isEnabled=false
+            layerJob?.cancel(true);rendered=false;export.isEnabled=false;preview.setRegionSource(null,null)
             status.text=effectiveCount(selection).toString()+" / "+rasterCount+" visíveis · Atualizando…"
             layerJob=executor.submit{
                 val bitmap=try{Bitmap.createBitmap(doc.render(selection,w,h),w,h,Bitmap.Config.ARGB_8888)}
@@ -924,6 +948,10 @@ class PandoraMediaActivity:ComponentActivity(){
                     if(bitmap==null){status.text="Não foi possível compor a seleção.";return@runOnUiThread}
                     preview.setImageBitmap(bitmap)
                     if(!previewReady){preview.resetZoom();previewReady=true}
+                    preview.setRegionSource(android.util.Size(doc.width,doc.height)){r,n->
+                        val rw=(r.width()-1)/n+1;val rh=(r.height()-1)/n+1
+                        Bitmap.createBitmap(doc.region(selection,r,n),rw,rh,Bitmap.Config.ARGB_8888)
+                    }
                     shown?.recycle();shown=bitmap
                     status.text=effectiveCount(selection).toString()+" / "+rasterCount+" visíveis · "+doc.width+" × "+doc.height+doc.backgroundLabel
                     rendered=true;export.isEnabled=true
@@ -2521,86 +2549,90 @@ class PandoraMediaActivity:ComponentActivity(){
 internal class MediaZoomView(context:android.content.Context):ImageView(context){
     private var zoom=1f;private var angle=0f;private var dx=0f;private var dy=0f
     private var flipX=1f;private var flipY=1f
-    private var regionFile:File?=null
+    private var regionSource:((Rect,Int)->Bitmap?)?=null
     private var sourceSize:android.util.Size?=null
     @Volatile private var regionGeneration=0
     @Volatile private var regionsClosed=false
     private var regionBitmap:Bitmap?=null
     private var regionRect:RectF?=null
+    private var regionDecoded:Rect?=null
+    private var regionSample=0
     private var regionBusy=false
     private var oneToOne=false
     private val regionWorker=Executors.newSingleThreadExecutor()
     private val regionTask=Runnable{requestRegion()}
     private val regionBudget by lazy{
         val am=context.getSystemService(android.app.ActivityManager::class.java)
-        PandoraMediaBudget.regionPixels(am.memoryClass,am.isLowRamDevice)
+        minOf(3_000_000L,PandoraMediaBudget.regionPixels(am.memoryClass,am.isLowRamDevice).toLong()).toInt()
     }
     fun setRegionFile(f:File?,size:android.util.Size?=null){
-        sourceSize=size;oneToOne=false
-        regionFile=f?.takeIf{it.extension.lowercase() in setOf("jpg","jpeg","jpe","png")}
-        trimRegions()
-        scheduleRegion()
+        oneToOne=false
+        val ext=f?.extension?.lowercase()
+        val reader:((Rect,Int)->Bitmap?)?=when{
+            f==null||size==null->null
+            ext in setOf("psd","psb")-> {r,n->PandoraPsdPreview.region(f,r,n)}
+            ext=="ipv"-> {r,n->
+                val data=PandoraIpvPreview.read(f)
+                PandoraImageRegions.png(data,r,n)
+            }
+            ext in setOf("jpg","jpeg","jpe","png","webp","heic","heif","avif","bmp")-> {r,n->
+                PandoraImageRegions.file(f,r,n)
+            }
+            else->null
+        }
+        setRegionSource(size,reader)
+    }
+    fun setRegionSource(size:android.util.Size?,reader:((Rect,Int)->Bitmap?)?){
+        sourceSize=size;regionSource=reader;trimRegions();scheduleRegion()
     }
     fun trimRegions(){
-        regionGeneration++;removeCallbacks(regionTask);regionBitmap=null;regionRect=null;invalidate()
+        regionGeneration++;removeCallbacks(regionTask);regionBitmap=null;regionRect=null;regionDecoded=null;regionSample=0;invalidate()
     }
     fun mirror(horizontal:Boolean){if(horizontal)flipX=-flipX else flipY=-flipY;resetZoom()}
-    private fun wantsRegion()=!regionsClosed&&regionFile!=null&&(oneToOne||(deepZoom&&zoom>1.25f))
+    private fun wantsRegion():Boolean{
+        val d=(drawable as? BitmapDrawable)?.bitmap?:return false
+        val size=sourceSize?:return false
+        return !regionsClosed&&regionSource!=null&&(size.width>d.width||size.height>d.height)&&(oneToOne||zoom>1.02f)
+    }
     private fun scheduleRegion(){
         regionGeneration++;removeCallbacks(regionTask)
-        if(wantsRegion())postDelayed(regionTask,85)
-        else{regionBitmap=null;regionRect=null}
+        if(wantsRegion())postDelayed(regionTask,50)
+        else{regionBitmap=null;regionRect=null;regionDecoded=null;regionSample=0}
         invalidate()
     }
     private fun requestRegion(){
         if(regionBusy||!wantsRegion())return
-        val f=regionFile?:return
+        val reader=regionSource?:return
+        val size=sourceSize?:return
         val d=drawable?:return
-        // Only opaque images with normal EXIF orientation: overlaying alpha or
-        // mismatching decoder coordinates would corrupt the displayed image.
-        if((d as? BitmapDrawable)?.bitmap?.hasAlpha()!=false)return
         val inverse=Matrix()
         if(!imageMatrix.invert(inverse))return
         val view=RectF(0f,0f,width.toFloat(),height.toFloat());inverse.mapRect(view)
         val dw=d.intrinsicWidth.toFloat();val dh=d.intrinsicHeight.toFloat()
         if(dw<=0||dh<=0||!view.intersect(0f,0f,dw,dh))return
-        // Slight overscan reduces visible quality changes while panning.
-        view.inset(-view.width()*.12f,-view.height()*.12f)
-        view.intersect(0f,0f,dw,dh)
+        view.inset(-view.width()*.12f,-view.height()*.12f);view.intersect(0f,0f,dw,dh)
+        val sw=size.width;val sh=size.height;val x=sw/dw;val y=sh/dh
+        val region=Rect(floor(view.left*x).toInt().coerceIn(0,sw-1),floor(view.top*y).toInt().coerceIn(0,sh-1),
+            ceil(view.right*x).toInt().coerceIn(1,sw),ceil(view.bottom*y).toInt().coerceIn(1,sh))
+        if(region.width()<=0||region.height()<=0)return
+        val sample=PandoraMediaBudget.regionSample(region.width(),region.height(),regionBudget.toLong())
+        if(regionDecoded?.contains(region)==true&&regionSample<=sample)return
         val stamp=regionGeneration
-        val viewW=width;val viewH=height
-        val pixels=regionBudget
+        val rectangle=RectF(region.left/x,region.top/y,region.right/x,region.bottom/y)
+        val n=sample
         regionBusy=true
         regionWorker.execute{
-            var bitmap:Bitmap?=null;var rectangle:RectF?=null
-            try{
-                if(stamp!=regionGeneration||regionsClosed)return@execute
-                val orientation=runCatching{android.media.ExifInterface(f.absolutePath).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION,1)}.getOrDefault(1)
-                if(orientation!=1&&orientation!=0)return@execute
-                val decoder=BitmapRegionDecoder.newInstance(f.absolutePath,false)?:return@execute
-                try{
-                    val sw=decoder.width;val sh=decoder.height
-                    if(sw<=dw&&sh<=dh)return@execute
-                    val x=sw/dw;val y=sh/dh
-                    val region=Rect(floor(view.left*x).toInt().coerceIn(0,sw-1),floor(view.top*y).toInt().coerceIn(0,sh-1),
-                        ceil(view.right*x).toInt().coerceIn(1,sw),ceil(view.bottom*y).toInt().coerceIn(1,sh))
-                    if(region.width()<=0||region.height()<=0||stamp!=regionGeneration)return@execute
-                    var sample=PandoraMediaBudget.regionSample(region.width(),region.height(),pixels)
-                    while(sample<1 shl 29&&region.width()/sample>viewW*2&&region.height()/sample>viewH*2)sample*=2
-                    bitmap=decoder.decodeRegion(region,BitmapFactory.Options().apply{inSampleSize=sample;inPreferredConfig=Bitmap.Config.ARGB_8888})
-                    rectangle=RectF(region.left/x,region.top/y,region.right/x,region.bottom/y)
-                }finally{decoder.recycle()}
-            }catch(_:Exception){}catch(_:OutOfMemoryError){}finally{
+            var bitmap:Bitmap?=null
+            try{if(stamp==regionGeneration&&!regionsClosed)bitmap=reader(region,n)}
+            catch(_:Exception){}catch(_:OutOfMemoryError){}finally{
                 val result=bitmap
-                // Only one worker request may be active. If the viewport changed,
-                // discard stale output and request the latest viewport instead.
                 val posted=post{
                     regionBusy=false
-                    if(!regionsClosed&&stamp==regionGeneration&&regionFile==f&&wantsRegion()){
-                        if(result!=null&&rectangle!=null){regionBitmap=result;regionRect=rectangle;invalidate()}
+                    if(!regionsClosed&&stamp==regionGeneration&&regionSource===reader&&wantsRegion()){
+                        if(result!=null){regionBitmap=result;regionRect=rectangle;regionDecoded=Rect(region);regionSample=n;invalidate()}
                     }else result?.recycle()
                     if(!regionsClosed&&stamp!=regionGeneration&&wantsRegion()){
-                        removeCallbacks(regionTask);postDelayed(regionTask,85)
+                        removeCallbacks(regionTask);postDelayed(regionTask,50)
                     }
                 }
                 if(!posted)result?.recycle()
@@ -2608,11 +2640,12 @@ internal class MediaZoomView(context:android.content.Context):ImageView(context)
         }
     }
     override fun onDraw(canvas:Canvas){
-        super.onDraw(canvas)
-        val bitmap=regionBitmap?:return
-        val rect=regionRect?:return
-        canvas.save()
-        canvas.concat(imageMatrix)
+        val bitmap=regionBitmap;val rect=regionRect
+        if(bitmap==null||rect==null){super.onDraw(canvas);return}
+        // Replace the preview in the tile area instead of blending alpha twice.
+        val mapped=RectF(rect);imageMatrix.mapRect(mapped)
+        canvas.save();canvas.clipOutRect(mapped);super.onDraw(canvas);canvas.restore()
+        canvas.save();canvas.concat(imageMatrix)
         canvas.drawBitmap(bitmap,null,rect,Paint().apply{isFilterBitmap=!forcePixels})
         canvas.restore()
     }
@@ -2670,20 +2703,49 @@ internal class MediaZoomView(context:android.content.Context):ImageView(context)
     private var rotationStart:Float?=null
     private var rotationDelta=0f
     private fun pointerAngle(e:MotionEvent)=atan2(e.getY(1)-e.getY(0),e.getX(1)-e.getX(0))*180f/PI.toFloat()
-    private val scaling=ScaleGestureDetector(context,object:ScaleGestureDetector.SimpleOnScaleGestureListener(){
-        override fun onScale(d:ScaleGestureDetector):Boolean{
-            val old=zoom;oneToOne=false;zoom=(zoom*d.scaleFactor).coerceIn(min(1f,oneToOneFactor()),max(maxZoom(),oneToOneFactor()))
-            val ratio=zoom/old
-            dx=(dx-(d.focusX-width/2f))*ratio+(d.focusX-width/2f)
-            dy=(dy-(d.focusY-height/2f))*ratio+(d.focusY-height/2f)
-            applyMatrix();return true
+    private var zoomAnimation:android.animation.ValueAnimator?=null
+    private var multiTouch=false
+    private var pinchIdA=-1;private var pinchIdB=-1
+    private var pinchSpan=0f;private var pinchX=0f;private var pinchY=0f
+    private var dragId=-1;private var dragX=0f;private var dragY=0f
+    private fun transform(target:Float,fromX:Float,fromY:Float,toX:Float,toY:Float){
+        val old=zoom
+        zoom=target.coerceIn(min(1f,oneToOneFactor()),max(maxZoom(),oneToOneFactor()))
+        val ratio=zoom/old
+        dx=(dx-(fromX-width/2f))*ratio+toX-width/2f
+        dy=(dy-(fromY-height/2f))*ratio+toY-height/2f
+        oneToOne=false;applyMatrix()
+    }
+    private fun animateTap(x:Float,y:Float){
+        zoomAnimation?.cancel()
+        val target=if(zoomed)1f else min(maxZoom(),2.5f)
+        zoomAnimation=android.animation.ValueAnimator.ofFloat(zoom,target).apply{
+            duration=210
+            interpolator=android.view.animation.DecelerateInterpolator()
+            addUpdateListener{transform(it.animatedValue as Float,x,y,x,y)}
+            start()
         }
-    })
+    }
+    private fun startPinch(e:MotionEvent,skip:Int=-1){
+        val indices=(0 until e.pointerCount).filter{it!=skip}
+        if(indices.size<2){pinchIdA=-1;pinchIdB=-1;return}
+        val a=indices[0];val b=indices[1];pinchIdA=e.getPointerId(a);pinchIdB=e.getPointerId(b)
+        pinchX=(e.getX(a)+e.getX(b))/2;pinchY=(e.getY(a)+e.getY(b))/2
+        pinchSpan=hypot(e.getX(a)-e.getX(b),e.getY(a)-e.getY(b)).coerceAtLeast(1f)
+    }
+    private fun movePinch(e:MotionEvent){
+        val a=e.findPointerIndex(pinchIdA);val b=e.findPointerIndex(pinchIdB)
+        if(a<0||b<0){startPinch(e);return}
+        val x=(e.getX(a)+e.getX(b))/2;val y=(e.getY(a)+e.getY(b))/2
+        val span=hypot(e.getX(a)-e.getX(b),e.getY(a)-e.getY(b)).coerceAtLeast(1f)
+        transform(zoom*span/pinchSpan,pinchX,pinchY,x,y)
+        pinchX=x;pinchY=y;pinchSpan=span
+    }
     private val gestures=GestureDetector(context,object:GestureDetector.SimpleOnGestureListener(){
         override fun onDown(e:MotionEvent)=true
         override fun onSingleTapConfirmed(e:MotionEvent):Boolean{performClick();return true}
         override fun onDoubleTap(e:MotionEvent):Boolean{
-            if(!oneFingerEnabled){if(zoomed)resetZoom()else{zoom=2.5f;applyMatrix()};return true}
+            if(!oneFingerEnabled){animateTap(e.x,e.y);return true}
             oneFingerInProgress=true;doubleX=e.x;doubleY=e.y;doubleBase=zoom;doubleMoved=false
             return true
         }
@@ -2694,9 +2756,10 @@ internal class MediaZoomView(context:android.content.Context):ImageView(context)
                 MotionEvent.ACTION_MOVE->{
                     val delta=e.y-doubleY
                     if(abs(delta)>ViewConfiguration.get(context).scaledTouchSlop||doubleMoved){
-                        doubleMoved=true;oneToOne=false
+                        if(!doubleMoved){doubleY=e.y;doubleMoved=true;return true}
+                        oneToOne=false
                         val old=zoom
-                        zoom=(doubleBase*exp(-delta/height.coerceAtLeast(1)*3f)).coerceIn(1f,max(maxZoom(),oneToOneFactor()))
+                        zoom=(doubleBase*exp(-(e.y-doubleY)/height.coerceAtLeast(1)*3f)).coerceIn(1f,max(maxZoom(),oneToOneFactor()))
                         val ratio=zoom/old
                         dx=(dx-(doubleX-width/2f))*ratio+(doubleX-width/2f)
                         dy=(dy-(doubleY-height/2f))*ratio+(doubleY-height/2f)
@@ -2704,7 +2767,7 @@ internal class MediaZoomView(context:android.content.Context):ImageView(context)
                     }
                 }
                 MotionEvent.ACTION_UP->{
-                    if(!doubleMoved){if(zoomed)resetZoom()else{zoom=2.5f;applyMatrix()}}
+                    if(!doubleMoved)animateTap(doubleX,doubleY)
                     oneFingerInProgress=false
                 }
                 MotionEvent.ACTION_CANCEL->oneFingerInProgress=false
@@ -2712,34 +2775,61 @@ internal class MediaZoomView(context:android.content.Context):ImageView(context)
             return true
         }
         override fun onScroll(e1:MotionEvent?,e2:MotionEvent,distanceX:Float,distanceY:Float):Boolean{
-            if((zoomed||readingFit!=PandoraReadingFit.CONTAIN)&&!oneFingerInProgress&&!scaling.isInProgress){dx-=distanceX;dy-=distanceY;applyMatrix()};return true
+            if((zoomed||readingFit!=PandoraReadingFit.CONTAIN)&&!oneFingerInProgress&&!multiTouch){dx-=distanceX;dy-=distanceY;applyMatrix()};return true
         }
     })
-    init{scaleType=ScaleType.MATRIX;isClickable=true;scaling.isQuickScaleEnabled=false;contentDescription="Imagem; toque duplo ou pinça para ampliar"}
+    init{scaleType=ScaleType.MATRIX;isClickable=true;contentDescription="Imagem; toque duplo ou pinça para ampliar"}
     override fun performClick():Boolean{super.performClick();onTap?.invoke();return true}
-    fun resetZoom(){oneToOne=false;zoom=1f;dx=0f;dy=0f;applyMatrix()}
+    fun resetZoom(){zoomAnimation?.cancel();oneToOne=false;zoom=1f;dx=0f;dy=0f;applyMatrix()}
     fun reset(){angle=0f;flipX=1f;flipY=1f;resetZoom()}
     fun rotateImage(degrees:Float=90f){angle=(angle+degrees+360f)%360f;resetZoom()}
-    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){super.onSizeChanged(w,h,oldw,oldh);if(oneToOne)zoom=oneToOneFactor();applyMatrix()}
+    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){
+        super.onSizeChanged(w,h,oldw,oldh)
+        val d=drawable
+        if(oneToOne)zoom=oneToOneFactor()
+        else if(zoomed&&oldw>0&&oldh>0&&d!=null){
+            val rotated=angle%180f!=0f
+            val rw=(if(rotated)d.intrinsicHeight else d.intrinsicWidth).toFloat()
+            val rh=(if(rotated)d.intrinsicWidth else d.intrinsicHeight).toFloat()
+            val previous=PandoraReadingFit.scale(oldw.toFloat(),oldh.toFloat(),rw,rh,readingFit)
+            zoom=(zoom*previous/fitScale()).coerceIn(min(1f,oneToOneFactor()),max(maxZoom(),oneToOneFactor()))
+        }
+        applyMatrix()
+    }
     override fun onTouchEvent(e:MotionEvent):Boolean{
         when(e.actionMasked){
+            MotionEvent.ACTION_DOWN->{zoomAnimation?.cancel();multiTouch=false;dragId=-1}
             MotionEvent.ACTION_POINTER_DOWN->{
-                oneFingerInProgress=false
-                val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL;gestures.onTouchEvent(cancel);cancel.recycle()
+                if(!multiTouch){
+                    oneFingerInProgress=false
+                    val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL;gestures.onTouchEvent(cancel);cancel.recycle()
+                }
+                multiTouch=true
+                if(e.findPointerIndex(pinchIdA)<0||e.findPointerIndex(pinchIdB)<0||e.pointerCount==2)startPinch(e)
                 if(rotationEnabled&&e.pointerCount==2){rotationStart=pointerAngle(e);rotationDelta=0f}else rotationStart=null
             }
-            MotionEvent.ACTION_MOVE->if(e.pointerCount==2&&rotationStart!=null){
-                rotationDelta=(pointerAngle(e)-rotationStart!!+540f)%360f-180f
+            MotionEvent.ACTION_MOVE->if(multiTouch){
+                if(e.pointerCount>=2){
+                    movePinch(e)
+                    if(e.pointerCount==2&&rotationStart!=null)rotationDelta=(pointerAngle(e)-rotationStart!!+540f)%360f-180f
+                }else if(e.pointerCount==1){
+                    val i=e.findPointerIndex(dragId)
+                    if(i>=0){val x=e.getX(i);val y=e.getY(i);dx+=x-dragX;dy+=y-dragY;dragX=x;dragY=y;applyMatrix()}
+                }
             }
             MotionEvent.ACTION_POINTER_UP->{
                 val delta=rotationDelta
                 if(rotationStart!=null&&abs(delta)>=55f)rotateImage(if(delta>0)90f else -90f)
                 rotationStart=null;rotationDelta=0f
+                if(e.pointerCount>2){
+                    val lifted=e.getPointerId(e.actionIndex)
+                    if(lifted==pinchIdA||lifted==pinchIdB)startPinch(e,e.actionIndex)
+                }else{val i=if(e.actionIndex==0)1 else 0;dragId=e.getPointerId(i);dragX=e.getX(i);dragY=e.getY(i)}
             }
             MotionEvent.ACTION_CANCEL->{rotationStart=null;rotationDelta=0f;oneFingerInProgress=false}
         }
-        if(!oneFingerInProgress)scaling.onTouchEvent(e)
-        if(e.pointerCount==1)gestures.onTouchEvent(e)
+        if(!multiTouch&&e.pointerCount==1)gestures.onTouchEvent(e)
+        if(e.actionMasked==MotionEvent.ACTION_UP||e.actionMasked==MotionEvent.ACTION_CANCEL){multiTouch=false;dragId=-1}
         return true
     }
     private fun applyMatrix(){

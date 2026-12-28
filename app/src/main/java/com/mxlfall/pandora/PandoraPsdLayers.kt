@@ -253,11 +253,20 @@ internal object PandoraPsdLayers {
         }
     }
     private fun renderBand(doc:Document,visible:Set<Int>,forward:Boolean,w:Int,h:Int,start:Int,rows:Int,cache:RowIndexCache):IntArray{
+        return renderSamples(doc,visible,forward,IntArray(w){(it.toLong()*doc.width/w).toInt()},
+            IntArray(rows){((start+it).toLong()*doc.height/h).toInt()},cache)
+    }
+    fun renderRegion(doc:Document,visible:Set<Int>,forward:Boolean,left:Int,top:Int,right:Int,bottom:Int,sample:Int):IntArray{
+        require(left in 0 until right&&top in 0 until bottom&&right<=doc.width&&bottom<=doc.height&&sample>0)
+        val w=(right-left-1)/sample+1;val h=(bottom-top-1)/sample+1
+        require(w.toLong()*h<=3_000_000L&&w.toLong()*h*visible.size<=MAX_WORK)
+        return renderSamples(doc,visible,forward,IntArray(w){left+it*sample},IntArray(h){top+it*sample},RowIndexCache())
+    }
+    private fun renderSamples(doc:Document,visible:Set<Int>,forward:Boolean,xs:IntArray,ys:IntArray,cache:RowIndexCache):IntArray{
         require(doc.file.length()==doc.length&&doc.file.lastModified()==doc.modified){"Documento alterado. Abra novamente."}
         val effective=effective(doc,visible,forward)
+        val w=xs.size;val rows=ys.size
         val result=IntArray(w*rows)
-        val xs=IntArray(w){(it.toLong()*doc.width/w).toInt()}
-        val ys=IntArray(rows){((start+it).toLong()*doc.height/h).toInt()}
         RandomAccessFile(doc.file,"r").use{r->
             val indices=if(forward)doc.layers.indices else doc.layers.indices.reversed()
             for(i in indices){
