@@ -19,7 +19,7 @@ internal object PandoraModuleIndex {
     private val conversionExtensions by lazy { PandoraModuleConversion.conversions.values.flatten().toSet() }
     private val documentConversionExtensions=setOf("pdf","cbz","cbr")
     private val audioThumbExtensions=setOf("mp3","m4a","flac","ogg","opus")
-    private val bookThumbExtensions=setOf("pdf","cbz","cbr","cb7","cbt","epub","docx")
+    private val bookThumbExtensions=setOf("pdf","cbz","cbr","cb7","cbt","epub","docx","fb2","fb2.zip")
     private val appThumbExtensions=setOf("apk","xapk")
     private val conversionOutputPath=listOf("Documents","Pandora","Cópia de Conversão")
 
@@ -182,7 +182,7 @@ internal object PandoraModuleIndex {
                     row.put("bookClass",when{ext=="pdf"->"pdf";ext=="docx"->"docx";ext=="txt"->"text";models.any{it.viewer=="comic"}->"comic";else->"ebook"})
                     val progress=PandoraReading.state(context,PandoraReading.key(file,modified,size))
                     progress.keys().forEach{key->row.put(key,progress.get(key))}
-                    if(ext in bookThumbExtensions)row.put("thumb",thumbnail(file,modified,size))
+                    if(ext in bookThumbExtensions||file.name.endsWith(".fb2.zip",ignoreCase=true))row.put("thumb",thumbnail(file,modified,size))
                 }
                 if(kind=="app"&&ext in appThumbExtensions)row.put("thumb",thumbnail(file,modified,size))
                 publish(row);counts[kind]=count+1;total++

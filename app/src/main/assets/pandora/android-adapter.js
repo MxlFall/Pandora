@@ -973,6 +973,7 @@
   const documentTextExtensions=new Set('txt log md markdown csv tsv json jsonl xml html htm css js jsx ts tsx py lua kt kts java c h cpp hpp cs rs go rb php sh bash bat cmd ini cfg conf yaml yml toml sql srt vtt ass ssa svgcode properties gradle gitignore env rpy ks'.split(' '));
   const documentAudioExtensions=new Set('mp3 wav flac ogg oga opus aac m4a m4b amr aiff aif wma ac3 eac3'.split(' '));
   function documentKind(name,type){
+    if(/\.fb2\.zip$/i.test(name))return 'fb2';
     const ext=name.split('.').pop().toLowerCase();
     if(ext==='pdf')return 'pdf';if(['cbz','cbr','cb7','cbt'].includes(ext))return 'cbz';if(['docx','epub','fb2'].includes(ext))return ext;
     if(documentTextExtensions.has(ext)||type==='text'||type==='code')return 'text';
@@ -1012,6 +1013,7 @@
     }
     if(/\.(pmf|at3)$/i.test(name)){pspOpenDialog(name,{path:filePath(path,name)},()=>openDocument(name,type,path,'hex'));return}
     if(isPackageContainer(name)){packageOpenDialog(name,filePath(path,name));return}
+    if(/\.fb2\.zip$/i.test(name)){openDocument(name,type,path,'fb2');return}
     if(/\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz|rpa|iso|cbz|cbr|cb7|cbt)$/i.test(name)) { nativeArchiveList(path,name);return; }
     const mediaType=PandoraFormats.identify(name,type).type;
     if(mediaType==='image'||mediaType==='video'){nativeFolderMedia(name,path,mediaType);return}
@@ -2106,7 +2108,7 @@
   const moduleOptions={
     'Música':['Todos','Playlists','Pastas','Álbum','Artista','Favoritos','Gênero','Músicas','Outros'],
     'Vídeo':['Todos','Pastas','Filmes','Episódios','Curtos','Continuar','Histórico','Playlists','Formato','Resolução','Sem duração'],
-    'Biblioteca':['Todos','Continuar','Coleções','Não lidos','Concluídos','Documentos','Pastas','PDF','DOCX','E-books','Quadrinhos','TXT'],
+    'Biblioteca':['Todos','Continuar','Histórico','Coleções','Não lidos','Concluídos','Documentos','Pastas','PDF','DOCX','E-books','Quadrinhos','TXT'],
     'Aplicativos':['Arquivos','Instalados'],
     'Compactados':['Todos','ZIP','Outros'],
     'Conversor':[]
@@ -2139,7 +2141,10 @@
   function isMediaModule(t){return ['Música','Vídeo'].includes(t.title)}
   function videoResolution(r){const w=Number(r.width)||0,h=Number(r.height)||0;if(w<=0||h<=0)return 'Desconhecida';const short=Math.min(w,h);return short>=2160?'4K ou superior':short>=1080?'1080p':short>=720?'720p':short>=480?'480p':'Abaixo de 480p'}
   let moduleScan=null;
-  function publishModuleRows(rows){moduleRows=rows;moduleDataRevision++}
+  function publishModuleRows(rows){
+    rows.forEach(row=>mergeLibraryReading(row,libraryReadingUpdates.get(row.readingKey)));
+    moduleRows=rows;moduleDataRevision++;
+  }
   function moduleRenderIfVisible(){const t=current();if(t&&t.kind==='module'&&!deferGestureRefresh(t))render()}
   function pollModuleIndex(scan){
     if(moduleScan!==scan)return;
@@ -2152,7 +2157,9 @@
         if(items.some(row=>!row||!Array.isArray(row.path)||row.path.length<2||!row.path.every(s=>typeof s==='string'&&s.length>0)||typeof row.kind!=='string'))throw Error('Registro do módulo inválido.');
         for(const row of items){
           const id=scan.rows.length;
-          scan.rows.push({...row,...(metadataCacheLocal.get(pathKey(row.path)+'|'+row.modified)||{}),id,name:row.name||row.path.slice(-1)[0],folder:row.path.slice(0,-1)});
+          const item={...row,...(metadataCacheLocal.get(pathKey(row.path)+'|'+row.modified)||{}),id,name:row.name||row.path.slice(-1)[0],folder:row.path.slice(0,-1)};
+          mergeLibraryReading(item,libraryReadingUpdates.get(item.readingKey));
+          scan.rows.push(item);
         }
         scan.offset=Number(batch.next)||0;
         if(scan.offset>=Number(batch.available||0))break;
@@ -2240,7 +2247,7 @@
     try{localStorage.setItem(modulePrefKey,JSON.stringify(modulePrefs))}catch(_){}
   }
   function moduleMode(t){return t.moduleMode||((()=>{var _moduleOptions$t$titl; return (_moduleOptions$t$titl = moduleOptions[t.title]) == null ? void 0 : _moduleOptions$t$titl[0]})())||''}
-  const moduleCategoryIcons={'Favoritos':'star','Playlists':'playlist','Documentos':'text','Coleções':'books','Não lidos':'books','Concluídos':'check','Continuar':'play','Todos':'list','Músicas':'music','Álbum':'album','Artista':'artist','Gênero':'genre','Outros':'file','Pastas':'folder','Filmes':'video','Episódios':'playlist','Curtos':'play','Sem duração':'info','PDF':'text','DOCX':'text','E-books':'books','Quadrinhos':'books','TXT':'text','Arquivos':'file','Instalados':'app','ZIP':'archive'};
+  const moduleCategoryIcons={'Histórico':'date','Favoritos':'star','Playlists':'playlist','Documentos':'text','Coleções':'books','Não lidos':'books','Concluídos':'check','Continuar':'play','Todos':'list','Músicas':'music','Álbum':'album','Artista':'artist','Gênero':'genre','Outros':'file','Pastas':'folder','Filmes':'video','Episódios':'playlist','Curtos':'play','Sem duração':'info','PDF':'text','DOCX':'text','E-books':'books','Quadrinhos':'books','TXT':'text','Arquivos':'file','Instalados':'app','ZIP':'archive'};
   const moduleSortChoices=[['name','Nome','name'],['type','Tipo','type'],['size','Tamanho','size'],['date','Modificação','date'],['duration','Duração','info']];
   function moduleVisualMenu(t){
     if(current()!==t)return;
@@ -2281,35 +2288,70 @@
     catch(_){toast('Não foi possível salvar as coleções.');return false}
     collections=next;moduleDataRevision++;return true;
   }
+  const libraryReadingUpdates=new Map();
+  let libraryReadingSince=Date.now();
+  function libraryCompleted(row){
+    return row.completed===true||Number(row.pages)>0&&Math.max(Number(row.page)||0,Number(row.through)||0)>=Number(row.pages);
+  }
+  function libraryReadingFilter(row,mode){
+    if(mode==='Continuar')return Number(row.page)>0&&!libraryCompleted(row);
+    if(mode==='Histórico')return Number(row.page)>0||Number(row.readAt)>0;
+    if(mode==='Concluídos')return libraryCompleted(row);
+    if(mode==='Não lidos')return !Number(row.page)&&!Number(row.through);
+    return true;
+  }
+  function mergeLibraryReading(row,update){
+    if(!row||row.kind!=='book'||!update||row.readingKey!==update.readingKey||
+        Number(update.readAt)<(Number(row.readAt)||0))return false;
+    for(const key of ['page','pages','through','completed','readAt'])if(update[key]!==undefined)row[key]=update[key];
+    return true;
+  }
   function progressCaption(r){
     if(!r.page)return '';
+    if(libraryCompleted(r))return 'Concluído · Pág. '+r.page+' / '+r.pages;
     return r.pages?'Pág. '+r.page+' / '+r.pages:'Pág. '+r.page;
   }
   function progressBar(r){
     if(!r.page)return '';
+    const reached=Math.min(Number(r.pages)||0,Math.max(Number(r.page)||0,Number(r.through)||0));
     return '<span class="reading-caption">'+progressCaption(r)+'</span>'+
-      (r.pages?'<progress class="reading-bar" value="'+Number(r.page)+'" max="'+Number(r.pages)+'"></progress>':'');
+      (r.pages?'<progress class="reading-bar" aria-label="Progresso de leitura" value="'+reached+'" max="'+Number(r.pages)+'"></progress>':'');
   }
   window.PandoraResumeReading=()=>{
-    const last=asJson(android.readingStatus());
-    if(!last.readingKey)return;
-    for(const rows of new Set([moduleRows,(moduleScan == null ? void 0 : moduleScan.rows)])){
-      const book=(rows == null ? void 0 : rows.find(r => r.kind === 'book' && r.readingKey === last.readingKey));
-      if(book)Object.assign(book,last);
+    let updates=[];
+    try{
+      if(typeof android.readingUpdates==='function'){
+        let since=Math.min(libraryReadingSince,Date.now()-1000);
+        const value=asJson(android.readingUpdates(since));
+        if(Array.isArray(value.items))updates=value.items;
+      }else{
+        const last=asJson(android.readingStatus());if(last.readingKey)updates=[last];
+      }
+    }catch(_){return}
+    let changed=false;
+    for(const update of updates){
+      if(!update||typeof update.readingKey!=='string'||!Number.isFinite(Number(update.readAt)))continue;
+      const previous=libraryReadingUpdates.get(update.readingKey);
+      if(previous&&Number(previous.readAt)>Number(update.readAt))continue;
+      libraryReadingUpdates.set(update.readingKey,update);
+      libraryReadingSince=Math.max(libraryReadingSince,Number(update.readAt));
+      changed=true;
     }
+    if(!changed)return;
+    for(const rows of new Set([moduleRows,(moduleScan&&moduleScan.rows)]))if(rows)for(const row of rows)mergeLibraryReading(row,libraryReadingUpdates.get(row.readingKey));
     moduleDataRevision++;
-    if(((()=>{var _current; return (_current = current()) == null ? void 0 : _current.title})())==='Biblioteca')render();
+    if(current()&&current().title==='Biblioteca')render();
   };
   function collectionList(rows){
     const byPath=new Map(rows.map(r=>[pathKey(r.path),r]));
     return '<button class="module-primary" data-collection-new>'+iconLabel('plus','Nova coleção')+'</button>'+
       collections.map(c=>{
         const books=c.paths.map(p=>byPath.get(p)).filter(Boolean);
-        const finished=books.filter(b=>b.pages&&b.page>=b.pages).length;
+        const finished=books.filter(libraryCompleted).length;
         const cover=books.find(b=>b.thumb);
         return '<button class="module-group" data-module-group="'+esc(c.name)+'">'+
           (cover?moduleIcon(cover):icon('books'))+'<span><strong>'+esc(c.name)+'</strong><small>'+
-          books.length+' visíveis · '+finished+' concluídos</small></span>'+icon('chevron')+'</button>';
+          books.length+' disponível(is) · '+finished+' concluído(s)'+(c.paths.length>books.length?' · '+(c.paths.length-books.length)+' fora da lista':'')+'</small></span>'+icon('chevron')+'</button>';
       }).join('');
   }
   function addToCollection(row){
@@ -2333,26 +2375,46 @@
     const visibleSet=new Set(visible),selected=new Set(checked);
     return [...new Set(existing.filter(key=>!visibleSet.has(key)||selected.has(key)).concat(visible.filter(key=>selected.has(key))))];
   }
+  function collectionBatch(rows,query,page,size=100){
+    const q=searchKey(query),filtered=q?rows.filter(r=>[r.name,...r.path].some(v=>searchKey(v).includes(q))):rows;
+    const pages=Math.max(1,Math.ceil(filtered.length/size)),at=Math.max(0,Math.min(page,pages-1));
+    return {rows:filtered.slice(at*size,(at+1)*size),page:at,pages,total:filtered.length};
+  }
   function manageCollectionBooks(t){
     const name=t.moduleGroup,collection=collections.find(c=>c.name===name);
     if(!collection)return;
-    const available=moduleVisible({...t,moduleGroup:null});
-    const rows=available.slice(0,150),keys=rows.map(r=>pathKey(r.path)),existing=new Set(collection.paths);
-    if(!rows.length){toast('Nenhum livro disponível.');return}
-    modal('Organizar coleção','<p class="note">Marque os livros que devem pertencer à coleção. Os arquivos e o progresso são mantidos.'+
-      (available.length>rows.length?' Mostrando os primeiros 150; use a pesquisa para localizar outros.':'')+'</p>'+
-      '<label class="delete-check"><input type="checkbox" data-collection-all>Marcar todos desta lista</label>'+
-      '<div class="archive-conflict-list">'+rows.map((r,i)=>'<label class="extension-choice"><input type="checkbox" data-collection-book="'+i+'" '+(existing.has(keys[i])?'checked':'')+'><span>'+esc(r.name)+'</span></label>').join('')+'</div>'+
-      '<div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-collection-apply>Salvar</button></div>');
-    const body=$('modalBody'),all=body.querySelector('[data-collection-all]'),boxes=[...body.querySelectorAll('[data-collection-book]')];
-    const sync=()=>{const n=boxes.filter(x=>x.checked).length;all.checked=n===boxes.length;all.indeterminate=n>0&&n<boxes.length};
-    all.onchange=()=>{boxes.forEach(x=>x.checked=all.checked);sync()};
-    boxes.forEach(x=>x.onchange=sync);sync();
+    const available=moduleVisible({...t,moduleGroup:null},false,'');
+    const draft=new Set(collection.paths);
+    modal('Organizar coleção','<input id="collectionSearch" placeholder="Buscar livro ou pasta" aria-label="Buscar livro ou pasta">'+
+      '<label class="delete-check"><input type="checkbox" data-collection-all>Marcar todos desta página</label>'+
+      '<div class="archive-conflict-list" data-collection-results></div>'+
+      '<div class="collection-nav"><button class="module-back" data-collection-prev>Anterior</button><span data-collection-page></span><button class="module-back" data-collection-next>Próxima</button></div>'+
+      '<small data-collection-count></small><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-collection-apply>Salvar</button></div>');
+    const body=$('modalBody'),all=body.querySelector('[data-collection-all]'),input=$('collectionSearch'),results=body.querySelector('[data-collection-results]');
+    const prev=body.querySelector('[data-collection-prev]'),next=body.querySelector('[data-collection-next]');
+    let page=0,batch=null;
+    function sync(){
+      const keys=batch.rows.map(r=>pathKey(r.path)),n=keys.filter(key=>draft.has(key)).length;
+      all.checked=keys.length>0&&n===keys.length;all.indeterminate=n>0&&n<keys.length;all.disabled=!keys.length;
+      body.querySelector('[data-collection-count]').textContent=draft.size+' livro(s) na coleção';
+    }
+    function draw(){
+      batch=collectionBatch(available,input.value,page);page=batch.page;
+      results.innerHTML=batch.rows.length?batch.rows.map((r,i)=>'<label class="extension-choice"><input type="checkbox" data-collection-book="'+i+'" '+(draft.has(pathKey(r.path))?'checked':'')+'><span>'+esc(r.name)+'<small> · '+esc(displayPath(r.folder))+'</small></span></label>').join(''):'<p class="empty-message">Nenhum livro encontrado.</p>';
+      results.scrollTop=0;body.querySelector('[data-collection-page]').textContent=(page+1)+' / '+batch.pages+' · '+batch.total;
+      prev.disabled=page===0;next.disabled=page+1>=batch.pages;
+      [...results.querySelectorAll('[data-collection-book]')].forEach(box=>box.onchange=()=>{
+        const key=pathKey(batch.rows[Number(box.dataset.collectionBook)].path);
+        if(box.checked)draft.add(key);else draft.delete(key);sync();
+      });sync();
+    }
+    all.onchange=()=>{for(const row of batch.rows){const key=pathKey(row.path);if(all.checked)draft.add(key);else draft.delete(key)}draw()};
+    input.oninput=()=>{page=0;draw()};prev.onclick=()=>{page--;draw()};next.onclick=()=>{page++;draw()};draw();
     body.querySelector('[data-collection-apply]').onclick=()=>{
       const currentCollection=collections.find(c=>c.name===name);
       if(!currentCollection){closeModal();toast('Coleção indisponível.');return}
-      const checked=boxes.filter(x=>x.checked).map(x=>keys[Number(x.dataset.collectionBook)]);
-      const paths=collectionUpdatePaths(currentCollection.paths,keys,checked);
+      // Membership of unavailable books is preserved; only shown choices change.
+      const paths=collectionUpdatePaths(currentCollection.paths,available.map(r=>pathKey(r.path)),[...draft]);
       if(saveCollections(collections.map(c=>c===currentCollection?{...c,paths}:c))){closeModal();render()}
     };
   }
@@ -2495,9 +2557,9 @@
     }))closeModal();
   }
 
-  function moduleVisible(t,group=true){
+  function moduleVisible(t,group=true,query=searchQuery(t)){
     const mode=moduleMode(t),kind=({'Música':'audio','Vídeo':'video','Biblioteca':'book','Aplicativos':'app','Compactados':'archive','Conversor':'convert'})[t.title];
-    const cacheKey=JSON.stringify([mode==='Favoritos'?favorites:null,moduleDataRevision,rulesRevision,videoHistoryRevision,kind,mode,t.moduleHidden,t.showModuleExcluded,t.moduleSort,t.moduleAscending,searchQuery(t),t.conversion,group?t.moduleGroup:null]);
+    const cacheKey=JSON.stringify([mode==='Favoritos'?favorites:null,moduleDataRevision,rulesRevision,videoHistoryRevision,kind,mode,t.moduleHidden,t.showModuleExcluded,t.moduleSort,t.moduleAscending,query,t.conversion,group?t.moduleGroup:null]);
     if((moduleVisibleMemo == null ? void 0 : moduleVisibleMemo.key)===cacheKey)return moduleVisibleMemo.rows;
     let rows=moduleRows.filter(r=>r.kind===kind&&(t.showModuleExcluded||!hiddenInModule(kind,r.path)));
     if(!t.moduleHidden)rows=rows.filter(r=>!r.path.some(s=>s.startsWith('.')));
@@ -2515,9 +2577,7 @@
       if(mode==='Playlists'&&t.moduleGroup!=null){const p=playlistsFor(t).find(p=>p.name===t.moduleGroup);const keys=new Set((p == null ? void 0 : p.paths)||[]);rows=rows.filter(r=>keys.has(JSON.stringify(r.path)))}
     }
     if(t.title==='Biblioteca'){
-      if(mode==='Continuar')rows=rows.filter(r=>r.page>0&&(!r.pages||r.page<r.pages));
-      if(mode==='Concluídos')rows=rows.filter(r=>r.pages&&r.page>=r.pages);
-      if(mode==='Não lidos')rows=rows.filter(r=>!r.page);
+      rows=rows.filter(r=>libraryReadingFilter(r,mode));
       if(mode==='Coleções'&&t.moduleGroup!=null){
         const paths=new Set(((()=>{var _collections$find; return (_collections$find = collections.find(c => c.name === t.moduleGroup)) == null ? void 0 : _collections$find.paths})())||[]);
         rows=rows.filter(r=>paths.has(pathKey(r.path)));
@@ -2529,7 +2589,7 @@
     if(t.title==='Conversor'){
       const c=conversions.find(c=>c.id===t.conversion);rows=rows.filter(r=>(c == null ? void 0 : c.ext.includes(r.ext)));
     }
-    const q=searchKey(searchQuery(t));
+    const q=searchKey(query);
     if(q)rows=rows.filter(r=>[r.name,r.title,r.artist,r.album,r.genre,...r.path].some(v=>searchKey(v||'').includes(q)));
     if(group&&t.moduleGroup!=null&&mode!=='Playlists'&&mode!=='Coleções')rows=rows.filter(r=>mode==='Pastas'&&isMediaModule(t)?r.folder.join('/')===t.moduleGroup||r.folder.join('/').startsWith(t.moduleGroup+'/'):moduleGroupKey(t,r)===t.moduleGroup);
     const collator=new Intl.Collator('pt-BR',{numeric:true,sensitivity:'base'});
@@ -2538,7 +2598,7 @@
       const cmp=t.moduleSort==='size'?a.size-b.size:t.moduleSort==='date'?a.modified-b.modified:t.moduleSort==='duration'?(a.duration||0)-(b.duration||0):t.moduleSort==='type'?collator.compare(a.ext,b.ext):byName;
       return (t.moduleAscending?1:-1)*(cmp||byName);
     });
-    if(t.title==='Biblioteca'&&mode==='Continuar')rows.sort((a,b)=>b.readAt-a.readAt);
+    if(t.title==='Biblioteca'&&['Continuar','Histórico'].includes(mode))rows.sort((a,b)=>(Number(b.readAt)||0)-(Number(a.readAt)||0));
     if(t.title==='Vídeo'&&['Histórico','Continuar'].includes(mode))rows.sort((a,b)=>(((()=>{var _historyFor; return (_historyFor = historyFor(b)) == null ? void 0 : _historyFor.time})())||0)-(((()=>{var _historyFor; return (_historyFor = historyFor(a)) == null ? void 0 : _historyFor.time})())||0));
     if(isMediaModule(t)&&mode==='Playlists'&&t.moduleGroup!=null){const order=new Map((((()=>{var _playlistsFor$find; return (_playlistsFor$find = playlistsFor(t).find(p => p.name === t.moduleGroup)) == null ? void 0 : _playlistsFor$find.paths})())||[]).map((key,i)=>[key,i]));rows.sort((a,b)=>order.get(JSON.stringify(a.path))-order.get(JSON.stringify(b.path)))}
     moduleVisibleMemo={key:cacheKey,rows};return rows;
@@ -2569,12 +2629,12 @@
     const extra=r.kind==='audio'?[cleanTag(r.artist,'Artista desconhecido'),cleanTag(r.album,'Sem álbum')].join(' · '):displayPath(r.folder);
     const list=t.moduleView==='list';
     const history=r.kind==='video'?historyFor(r):null;
-    const secondary=[showFormatBadge?'':String(r.ext||'').toUpperCase(),fmtDuration(r.duration),r.kind==='audio'?String(r.year||''):'',r.kind==='video'&&r.width>0&&r.height>0?r.width+' × '+r.height:'',history&&!history.completed&&history.position>=3000?'Visto '+Math.round(history.position/history.duration*100)+'%':''].filter(Boolean).join(' · ');
+    const secondary=[showFormatBadge?'':String(r.ext||'').toUpperCase(),r.kind==='book'&&!libraryReaderKind(r.name)?'Leitor externo':'',fmtDuration(r.duration),r.kind==='audio'?String(r.year||''):'',r.kind==='video'&&r.width>0&&r.height>0?r.width+' × '+r.height:'',history&&!history.completed&&history.position>=3000?'Visto '+Math.round(history.position/history.duration*100)+'%':''].filter(Boolean).join(' · ');
     const details=r.kind==='book'&&r.page?progressBar(r):list&&r.kind!=='audio'?listDetailHTML({type:classifiedType(r.name,r.type),size:r.size,modified:r.modified},t,{view:'lista',size:t.moduleSize}):'';
     return '<article class="module-row '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button class="module-open" data-module-open="'+r.id+'" data-module-key="'+esc(pathKey(r.path))+'">'+moduleIcon(r)+'<span class="module-row-label"><strong>'+esc(title)+'</strong>'+fileTagBadge(r.path)+(t.moduleView==='compact'?'':'<small>'+esc(extra)+'</small>'+(secondary?'<small>'+esc(secondary)+'</small>':'')+'')+'</span>'+details+'</button><button class="module-more" data-module-more="'+r.id+'" aria-label="Opções de '+esc(r.name)+'">'+icon('more')+'</button></article>';
   }
   function moduleBooks(rows,t){
-    return '<div class="module-books">'+rows.map(r=>'<article class="module-book '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button data-module-open="'+r.id+'" data-module-key="'+esc(pathKey(r.path))+'"><span class="book-cover'+(r.thumb?' explorer-deferred-thumb':'')+'">'+icon('books')+'<strong>'+esc(r.name.replace(/\.[^.]+$/,''))+'</strong>'+(!showFormatBadge?'<small>'+esc(r.ext.toUpperCase())+'</small>':'')+(r.thumb?'<img class="explorer-pending-thumb" data-explorer-thumb="'+esc(pathKey(r.path))+'" data-explorer-thumb-url="'+esc(r.thumb)+'" decoding="async" alt="">'+thumbnailTypeBadge('doc',r.name):'')+thumbnailFormatBadge('doc',r.name)+'</span><span class="book-caption">'+esc(r.name)+'</span>'+fileTagBadge(r.path)+progressBar(r)+'</button><button class="book-options" data-module-more="'+r.id+'" aria-label="Opções">'+icon('more')+'</button></article>').join('')+'</div>';
+    return '<div class="module-books">'+rows.map(r=>'<article class="module-book '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button data-module-open="'+r.id+'" data-module-key="'+esc(pathKey(r.path))+'"><span class="book-cover'+(r.thumb?' explorer-deferred-thumb':'')+'">'+icon('books')+'<strong>'+esc(r.name.replace(/\.[^.]+$/,''))+'</strong>'+(!showFormatBadge?'<small>'+esc(r.ext.toUpperCase())+'</small>':'')+(r.thumb?'<img class="explorer-pending-thumb" data-explorer-thumb="'+esc(pathKey(r.path))+'" data-explorer-thumb-url="'+esc(r.thumb)+'" decoding="async" alt="">'+thumbnailTypeBadge('doc',r.name):'')+thumbnailFormatBadge('doc',r.name)+'</span><span class="book-caption">'+esc(r.name)+'</span>'+(!libraryReaderKind(r.name)?'<small class="book-external">Leitor externo</small>':'')+fileTagBadge(r.path)+progressBar(r)+'</button><button class="book-options" data-module-more="'+r.id+'" aria-label="Opções">'+icon('more')+'</button></article>').join('')+'</div>';
   }
   window.PandoraModuleHTML=function(t){
     t._moduleSelectionRows=[];const mode=moduleMode(t);
@@ -2631,6 +2691,21 @@
   function moduleExtractDialog(r){
     modal('Descompactar','<p>'+esc(r.name)+'</p><p>Destino: Documents/Pandora/Compactados/'+esc(r.name.replace(/\.zip$/i,''))+'</p><label class="delete-check"><input id="moduleTrashOriginal" type="checkbox"> Enviar o original à Lixeira após extrair</label><button class="action" data-module-confirm-extract="'+r.id+'">Descompactar</button>');
   }
+  function libraryReaderKind(name){
+    const kind=documentKind(name,'doc');
+    return ['cbz','pdf','epub','docx','fb2','text'].includes(kind)?kind:null;
+  }
+  function libraryQueue(rows,current,limit=500){
+    const kind=libraryReaderKind(current.name),seen=new Set(),same=[];
+    for(const row of rows){
+      const key=pathKey(row.path);
+      if(libraryReaderKind(row.name)===kind&&!seen.has(key)){seen.add(key);same.push(row)}
+    }
+    const index=same.findIndex(row=>pathKey(row.path)===pathKey(current.path));
+    if(index<0)return [current.path];
+    const start=Math.max(0,Math.min(index-Math.floor(limit/2),same.length-limit));
+    return same.slice(start,start+limit).map(row=>row.path);
+  }
   function moduleOpen(r,t,playQueue=false,shuffle=false){
     if(!r)return;
     if(t.title==='Conversor'){
@@ -2642,6 +2717,13 @@
       moduleDialogRow=r;
       if(['zip','rar','7z','tar','gz','tgz','bz2','tbz2','xz','txz','tar.gz','tar.bz2','tar.xz','cbz','cbr','cb7','cbt','rpa','iso'].includes(r.ext)){openZipTab(r.path,r.name);return}
       modal('Compactado','<p>'+esc(r.name)+'</p><p>Formato indisponível no leitor interno.</p><button class="action" data-module-external="'+r.id+'">Abrir com outro aplicativo</button>');return;
+    }
+    if(t.title==='Biblioteca'&&r.kind==='book'){
+      const kind=libraryReaderKind(r.name);
+      if(kind){
+        perform('documentViewer',{path:r.path,mode:kind,queue:libraryQueue(moduleVisible(t),r)},result=>{if(!result.ok)toast(result.message||'Não foi possível abrir o livro.')});
+      }else perform('open',{path:r.path},result=>{if(!result.ok)toast(result.message||'Formato sem leitor interno. Use um aplicativo compatível.')});
+      return;
     }
     if(r.kind==='audio'){
       const rows=moduleVisible(t).filter(x=>moduleMode(t)!=='Pastas'||x.folder.join('/')===t.moduleGroup),found=rows.findIndex(x=>x.id===r.id),start=Math.max(0,Math.min(rows.length-500,Math.max(0,found-250)));

@@ -267,13 +267,65 @@ internal object PandoraBookReader {
         fun finish():List<String> = disk ?: memory
     }
 
+    /** A compressed FictionBook must contain exactly one safe FB2 entry.
+     * Read it in place, without extraction or changing the original archive. */
+    private fun <T> withFb2Input(file:File,maxBytes:Long,block:(InputStream)->T):T{
+        if(!file.name.endsWith(".fb2.zip",ignoreCase=true))return file.inputStream().use(block)
+        return ZipFile(file).use{zip->
+            require(zip.size()<=20000){"Documento com entradas demais."}
+            val candidates=zip.entries().asSequence().filter{e->
+                val name=e.name
+                !e.isDirectory&&name.endsWith(".fb2",ignoreCase=true)&&!name.contains('\\')&&
+                    !name.startsWith("/")&&name.split('/').none{it.isBlank()||it==".."||it=="."||it.contains(':')}
+            }.take(2).toList()
+            require(candidates.size==1){"O FB2 compactado deve conter exatamente um livro."}
+            val e=candidates.single()
+            require(e.size in 1L..maxBytes){"Livro compactado grande demais."}
+            zip.getInputStream(e).use(block)
+        }
+    }
+    /** Only the embedded raster explicitly declared as the book cover. */
+    fun fb2Cover(file:File):ByteArray?{
+        val maxEncoded=12*1024*1024
+        var coverDepth=-1;var coverId="";var binaryDepth=-1;var found=false
+        val encoded=StringBuilder()
+        withFb2Input(file,LARGE_XML){input->
+            parse(input,LARGE_XML){x,event->
+                when(event){
+                    XmlPullParser.START_TAG->when(x.name){
+                        "coverpage"->coverDepth=x.depth
+                        "image"->if(coverDepth>=0&&coverId.isEmpty()){
+                            val href=(0 until x.attributeCount).firstOrNull{x.getAttributeName(it)=="href"}?.let{x.getAttributeValue(it)}.orEmpty()
+                            if(href.startsWith("#")&&href.length in 2..512)coverId=href.substring(1)
+                        }
+                        "binary"->if(coverId.isNotEmpty()&&!found&&x.getAttributeValue(null,"id")==coverId&&
+                            x.getAttributeValue(null,"content-type") in setOf("image/jpeg","image/png","image/webp")){
+                            binaryDepth=x.depth;found=true
+                        }
+                    }
+                    XmlPullParser.TEXT,XmlPullParser.CDSECT->if(binaryDepth>=0){
+                        val value=x.text.orEmpty()
+                        require(value.length<=maxEncoded-encoded.length){"Capa grande demais."}
+                        encoded.append(value)
+                    }
+                    XmlPullParser.END_TAG->{
+                        if(x.depth==coverDepth)coverDepth=-1
+                        if(x.depth==binaryDepth)binaryDepth=-1
+                    }
+                }
+            }
+        }
+        if(!found||encoded.isEmpty())return null
+        val bytes=java.util.Base64.getDecoder().decode(encoded.filterNot{it.isWhitespace()}.toString())
+        return bytes.takeIf{it.size in 1..8*1024*1024}
+    }
     fun read(file:File,kind:String,tempDir:File?=null,spillAfter:Int= SPILL_AFTER,chapterSink:((String,Int)->Unit)?=null):List<String>{
         val maxBytes=if(tempDir!=null) LARGE_XML else MAX_XML
         val maxChars=if(tempDir!=null) LARGE_BOOK_CHARS else MAX_BOOK
         if(kind=="fb2"){
             val store=PageStore()
             try{
-                val text=prose(file.inputStream(),true,maxBytes,maxChars)
+                val text=withFb2Input(file,maxBytes){prose(it,true,maxBytes,maxChars)}
                 for(page in pages(text))store.add(page,tempDir,spillAfter)
                 return store.finish()
             }catch(t:Throwable){store.close();throw t}

@@ -9,6 +9,7 @@ internal object PandoraDocumentFormats {
     private val audio="mp3 wav flac ogg oga opus aac m4a m4b amr aiff aif wma ac3 eac3".split(' ').toSet()
     fun kind(name:String,mode:String="auto"):String? {
         if(mode!="auto")return mode.takeIf{it in setOf("text","pdf","cbz","audio","hex","docx","epub","fb2")}
+        if(name.endsWith(".fb2.zip",ignoreCase=true))return "fb2"
         val ext=name.substringAfterLast('.',"").lowercase(Locale.ROOT)
         return when(ext) {
             "pdf"->"pdf";"cbz","cbr","cb7","cbt"->"cbz";"docx"->"docx";"epub"->"epub";"fb2"->"fb2"
@@ -89,8 +90,17 @@ internal object PandoraDocumentFormats {
     fun documentQueue(folder:File?,current:File,documentKind:String,limit:Int=500):List<File>{
         if(folder==null)return listOf(current)
         val siblings=folder.listFiles()?.filter{it.isFile&&it.canRead()&&kind(it.name)==documentKind}
-            ?.sortedWith(Comparator{a,b->comparePages(a.name,b.name)})?.take(limit).orEmpty()
-        return if(siblings.size>1&&current in siblings)siblings else listOf(current)
+            ?.sortedWith(Comparator{a,b->comparePages(a.name,b.name)}).orEmpty()
+        return queueWindow(siblings,current,limit)
+    }
+    /** Retain the current volume even when it is beyond the first 500 files. */
+    fun queueWindow(files:List<File>,current:File,limit:Int=500):List<File>{
+        require(limit>0)
+        val unique=files.distinct()
+        val index=unique.indexOf(current)
+        if(index<0)return listOf(current)
+        val start=(index-limit/2).coerceIn(0,(unique.size-limit).coerceAtLeast(0))
+        return unique.subList(start,minOf(start+limit,unique.size))
     }
     // Retained for compatibility with existing tests and callers.
     fun naturalKey(name:String)=Regex("\\d+").replace(name.lowercase(Locale.ROOT)){it.value.padStart(20,'0')}

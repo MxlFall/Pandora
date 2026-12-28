@@ -587,6 +587,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
     }.getOrDefault("")
 
     @JavascriptInterface fun readingStatus():String=PandoraReading.last(activity)
+    @JavascriptInterface fun readingUpdates(since:Long):String=PandoraReading.updates(activity,since)
     @JavascriptInterface fun videoHistory():String=PandoraVideoHistory.json(activity)
     @JavascriptInterface fun clearVideoHistory(){PandoraVideoHistory.clear(activity)}
     @JavascriptInterface fun backgroundVideoStatus():String=PandoraPlaybackService.videoSnapshot()
@@ -861,8 +862,9 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         JSONObject().put("ok", true).put("roots", list).toString()
     } catch (t: Exception) { failureJson(t) }
 
-    private val otherThumbnailExtensions=setOf("apk","xapk","pdf","cbz","cbr","cb7","cbt","epub","docx","mp3","m4a","flac","ogg","opus")
-    private fun supportsThumbnail(file:File,regularFile:Boolean=file.isFile):Boolean=regularFile&&file.extension.lowercase().let{it in imageExtensions||it in videoExtensions||it in otherThumbnailExtensions}
+    private val otherThumbnailExtensions=setOf("apk","xapk","pdf","cbz","cbr","cb7","cbt","epub","docx","fb2","mp3","m4a","flac","ogg","opus")
+    private fun supportsThumbnail(file:File,regularFile:Boolean=file.isFile):Boolean=regularFile&&
+        (file.name.endsWith(".fb2.zip",ignoreCase=true)||file.extension.lowercase().let{it in imageExtensions||it in videoExtensions||it in otherThumbnailExtensions})
     // Only a few name snapshots are retained; each bridge response contains at most 512 rows.
     private data class DirectoryListing(val path:String,val children:Array<File>,val modified:Long)
     private val directoryListings=PandoraDirectorySnapshots<DirectoryListing>(4,120000L){android.os.SystemClock.elapsedRealtime()}
@@ -1162,8 +1164,8 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 saveThumb(key,bytes)
                 return WebResourceResponse(mime,null,ByteArrayInputStream(bytes))
             }
-            val bitmap = when (file.extension.lowercase()) {
-                "pdf","cbz","cbr","cb7","cbt","epub","docx" -> PandoraBookCover.render(file)?:return failed()
+            val bitmap = when (if(file.name.endsWith(".fb2.zip",ignoreCase=true))"fb2" else file.extension.lowercase()) {
+                "pdf","cbz","cbr","cb7","cbt","epub","docx","fb2" -> PandoraBookCover.render(file)?:return failed()
                 "mp3","m4a","flac","ogg","opus" -> ThumbnailUtils.createAudioThumbnail(file,Size(192,192),null)
                 in videoExtensions -> ThumbnailUtils.createVideoThumbnail(file, Size(192, 192), null)
                 in imageExtensions -> ThumbnailUtils.createImageThumbnail(file, Size(192, 192), null)
@@ -1767,8 +1769,18 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                     }
                     if(file !in paths)paths.add(0,file)
                     paths.distinct()
-                }else if(kind in setOf("cbz","pdf","epub","docx","fb2") && requested.optString(0)!="Lixeira"){
-                    PandoraDocumentFormats.documentQueue(file.parentFile,file,kind)
+                }else if(kind in setOf("cbz","pdf","epub","docx","fb2","text") && requested.optString(0)!="Lixeira"){
+                    val raw=request.optJSONArray("queue")
+                    if(raw!=null&&raw.length()>0){
+                        val paths=mutableListOf<File>()
+                        for(i in 0 until minOf(raw.length(),500)){
+                            val candidate=runCatching{readFile(raw.getJSONArray(i))}.getOrNull()
+                            if(candidate!=null&&candidate.isFile&&candidate.canRead()&&PandoraDocumentFormats.kind(candidate.name)==kind)paths.add(candidate)
+                        }
+                        if(file !in paths)paths.add(0,file)
+                        PandoraDocumentFormats.queueWindow(paths,file)
+                    }else if(kind!="text")PandoraDocumentFormats.documentQueue(file.parentFile,file,kind)
+                    else listOf(file)
                 }else listOf(file)
                 val token=PandoraDocumentSessions.put(PandoraDocumentSession(queue,queue.indexOf(file).coerceAtLeast(0),kind,shuffle=if(request.has("shuffle"))request.getBoolean("shuffle") else null))
                 activity.runOnUiThread{

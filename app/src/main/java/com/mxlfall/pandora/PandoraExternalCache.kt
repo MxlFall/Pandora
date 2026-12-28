@@ -45,10 +45,10 @@ internal object PandoraExternalFormats {
     }
     fun target(displayName:String?,mime:String?):Target?{
         val safe=(displayName.orEmpty().take(1024).map{c->if(c=='/'||c=='\\'||c==':'||c.code<32||c.code==127)'_'else c}.joinToString("")).trim()
-        val ext=safe.substringAfterLast('.',"").lowercase(Locale.ROOT)
+        val ext=if(safe.endsWith(".fb2.zip",ignoreCase=true))"fb2.zip" else safe.substringAfterLast('.',"").lowercase(Locale.ROOT)
         val byName=route(ext)
         val selected=if(byName!=null)ext else mimeExtensions[mime?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)]?:return null
-        val stem=(if(byName!=null)safe.substringBeforeLast('.')else safe).trim(' ','.').take(72).trim(' ','.').ifEmpty{"Arquivo"}
+        val stem=(if(byName!=null)safe.dropLast(ext.length+1)else safe).trim(' ','.').take(72).trim(' ','.').ifEmpty{"Arquivo"}
         return Target("$stem.$selected",route(selected)?:return null)
     }
 }

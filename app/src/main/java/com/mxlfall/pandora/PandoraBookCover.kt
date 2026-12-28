@@ -11,7 +11,11 @@ import kotlin.math.*
 
 /** Small, bounded covers. No extraction to a filesystem or execution of content. */
 internal object PandoraBookCover {
-    fun render(file:File):Bitmap?=when(file.extension.lowercase()){
+    fun render(file:File):Bitmap?=when{
+        file.name.endsWith(".fb2.zip",ignoreCase=true)||file.extension.equals("fb2",true)->PandoraBookReader.fb2Cover(file)?.let(::decode)
+        else->renderRegular(file)
+    }
+    private fun renderRegular(file:File):Bitmap?=when(file.extension.lowercase()){
         "pdf"->pdf(file)
         "cbz"->comic(file)
         "epub"->ZipFile(file).use{zip->PandoraBookReader.epubCover(zip)?.let{zip.getEntry(it)}?.let{decodeEntry(zip,it)}}

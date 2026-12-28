@@ -22,6 +22,7 @@ import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
+import androidx.core.view.doOnLayout
 import androidx.core.view.WindowInsetsCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -144,12 +145,23 @@ class PandoraDocumentActivity:ComponentActivity(){
     private val bookKind get()=session.kind in setOf("docx","epub","fb2")
     private val readingKey get()=PandoraReading.key(file)
     private fun temporarySource()=::session.isInitialized&&session.files.any{PandoraPathPolicy.isInside(cacheDir.canonicalPath,it.canonicalPath)}
+    private var resumeScrollPage=-1L
+    private var resumeScrollFraction=0f
+    private var restoringTextScroll=false
+    private fun rememberTextScroll(){
+        val prefs=getSharedPreferences("pandora.reading",MODE_PRIVATE)
+        resumeScrollPage=page
+        resumeScrollFraction=prefs.getFloat("scroll_"+readingKey,0f).coerceIn(0f,1f)
+        restoringTextScroll=false
+    }
+    private fun currentScrollFraction():Float?{
+        if(visualPages||restoringTextScroll||!::textScroll.isInitialized||textScroll.height<=0)return null
+        val range=(textView.height-textScroll.height).coerceAtLeast(1)
+        return (textScroll.scrollY.toFloat()/range).coerceIn(0f,1f)
+    }
     private fun saveReading(){
-        if(::session.isInitialized&&!temporarySource()&&(bookKind&&bookPages!=null||session.kind=="text"&&currentText.isNotEmpty()||visualPages&&displayedPage>=0)){
-            val edit=getSharedPreferences("pandora.reading",MODE_PRIVATE).edit().putLong(readingKey,if(visualPages)displayedPage else page)
-            edit.putLong("pages_"+readingKey,pages).putLong("readAt_"+readingKey,System.currentTimeMillis()).putString("last",readingKey)
-            if(bookKind)edit.putFloat("font",textSize)
-            edit.apply()
+        if(::session.isInitialized&&!temporarySource()&&(bookKind||session.kind=="text"||visualPages)&&displayedPage>=0){
+            PandoraReading.save(this,readingKey,displayedPage,pages,displayedThrough,if(bookKind)textSize else null,currentScrollFraction())
         }
     }
     private var light=false
@@ -161,6 +173,7 @@ class PandoraDocumentActivity:ComponentActivity(){
     private val adjacentLimit by lazy{PandoraMediaBudget.adjacentBytes(documentMemory.memoryClass,documentMemory.isLowRamDevice)}
     private val adjacent=linkedMapOf<Long,Rendered>()
     private var displayedPage=-1L
+    private var displayedThrough=-1L
     private var pageLoading=false
     private var rightToLeft=false
     private var verticalPages=false
@@ -233,6 +246,7 @@ class PandoraDocumentActivity:ComponentActivity(){
             page=prefs.getLong(readingKey,0L).coerceAtLeast(0L);textSize=prefs.getFloat("font",16f).coerceIn(10f,30f)
         }
         if(visualPages||session.kind=="text")page=getSharedPreferences("pandora.reading",MODE_PRIVATE).getLong(readingKey,0L).coerceAtLeast(0L)
+        if(bookKind||session.kind=="text")rememberTextScroll()
         root=row(true).apply{setBackgroundColor(surface)}
         val header=row().apply{setPadding(dp(5),dp(3),dp(5),dp(3));setBackgroundColor(card)}
         header.addView(button("‹","Voltar"){finish()},LinearLayout.LayoutParams(dp(44),dp(48)))
@@ -395,7 +409,7 @@ class PandoraDocumentActivity:ComponentActivity(){
             if(audioTrackPosition.text.toString()!=caption)audioTrackPosition.text=caption
         }
         previous.isEnabled=if(audio)player?.hasPreviousMediaItem()==true else position>0;next.isEnabled=if(audio)player?.hasNextMediaItem()==true else PandoraComicSpread.step(position,1,spreadMode)<count
-        previousFile.isEnabled=index>0;nextFile.isEnabled=index<session.files.lastIndex
+        previousFile.isEnabled=!pageLoading&&index>0;nextFile.isEnabled=!pageLoading&&index<session.files.lastIndex
         action.isEnabled=count>1||session.files.size>1
     }
     private fun move(delta:Int){
@@ -411,7 +425,7 @@ class PandoraDocumentActivity:ComponentActivity(){
             }else toast("Posição inválida.")}.show()
     }
     private fun changeFile(delta:Int){
-        if(session.files.size<2)return
+        if(session.files.size<2||pageLoading)return
         val target=(index+delta).coerceIn(session.files.indices)
         if(target==index)return
         saveReading()
@@ -420,13 +434,14 @@ class PandoraDocumentActivity:ComponentActivity(){
         bookPages=null
         bookChapters.clear()
         adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear()
-        bitmap?.recycle();bitmap=null;displayedPage=-1
+        bitmap?.recycle();bitmap=null;displayedPage=-1;displayedThrough=-1
         if(::pageImage.isInitialized)pageImage.setImageDrawable(null)
         pages=1L
         comicNames=null;currentText=""
         title.text=file.name
         val prefs=getSharedPreferences("pandora.reading",MODE_PRIVATE)
         page=if(visualPages||bookKind||session.kind=="text")prefs.getLong(readingKey,0L).coerceAtLeast(0L)else 0L
+        if(bookKind||session.kind=="text")rememberTextScroll()
         load();nav()
     }
     private fun navigationMenu(){
@@ -550,7 +565,10 @@ class PandoraDocumentActivity:ComponentActivity(){
                     Rendered(PandoraDocumentFormats.count(source.length(),PandoraDocumentFormats.HEX_BYTES),metadata+hex)
                 }
                 "docx","epub","fb2"->{
-                    val content=bookPages?:PandoraBookReader.read(source,kind,cacheDir,chapterSink={title,start->bookChapters.add(title to start)}).also{bookPages=it}
+                    val content=bookPages?:PandoraBookReader.read(source,kind,cacheDir,chapterSink={title,start->bookChapters.add(title to start)}).also{
+                        if(dead){(it as? PandoraBookReader.DiskBackedPages)?.close();throw InterruptedException("Leitura interrompida.")}
+                        bookPages=it
+                    }
                     Rendered(content.size.toLong(),content[target.coerceIn(0,content.lastIndex.toLong()).toInt()])
                 }
                 "pdf"->pdf(source,target)
@@ -562,7 +580,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                 if(dead||token!=generation){result.getOrNull()?.bitmap?.recycle();return@post}
                 result.onSuccess{r->showRendered(r,target)}.onFailure{
                     pageLoading=false
-                    if(visualPages&&displayedPage>=0)page=displayedPage
+                    if(displayedPage>=0)page=displayedPage
                     status(it.message?:"Não foi possível abrir o arquivo.");nav()
                 }
             }
@@ -574,6 +592,20 @@ class PandoraDocumentActivity:ComponentActivity(){
         if(r.text!=null){
             textScroll.visibility=View.VISIBLE;pageImage.visibility=View.GONE
             currentText=r.text;showText();textScroll.scrollTo(0,0)
+            val fraction=if(target==resumeScrollPage)resumeScrollFraction else 0f
+            resumeScrollPage=-1L
+            restoringTextScroll=fraction>0f
+            if(restoringTextScroll){
+                val token=generation
+                textView.doOnLayout{
+                    textScroll.post{
+                        if(dead||generation!=token||displayedPage!=target)return@post
+                        val range=(textView.height-textScroll.height).coerceAtLeast(0)
+                        textScroll.scrollTo(0,(range*fraction).roundToInt())
+                        restoringTextScroll=false;saveReading()
+                    }
+                }
+            }
         }else{
             resetPageMotion()
             textScroll.visibility=View.GONE;pageImage.visibility=View.VISIBLE;resetZoom()
@@ -585,6 +617,8 @@ class PandoraDocumentActivity:ComponentActivity(){
                 else previous.recycle()
             }
         }
+        displayedPage=target
+        displayedThrough=PandoraComicSpread.last(target,pages,spreadMode)
         pageLoading=false;status("");nav();saveReading()
         if(visualPages&&!spreadMode)prefetch()
     }
@@ -825,11 +859,11 @@ class PandoraDocumentActivity:ComponentActivity(){
         return super.dispatchTouchEvent(event)
     }
     private fun bookmarks(){
-        if(pageLoading||(visualPages&&displayedPage<0)){toast("Aguarde a página.");return}
+        if(pageLoading||displayedPage<0){toast("Aguarde a página.");return}
         val prefs=getSharedPreferences("pandora.reading",MODE_PRIVATE)
         val key="marks_"+readingKey
         val saved=prefs.getStringSet(key,emptySet()).orEmpty().mapNotNull{it.toLongOrNull()}.filter{it in 0 until pages}.sorted()
-        val at=if(visualPages)displayedPage else page
+        val at=displayedPage
         val options=listOf(if(at in saved)"Remover marcador atual" else "Marcar página ${at+1}")+saved.map{"Página ${it+1}"}
         AlertDialog.Builder(this).setTitle("Marcadores").setItems(options.toTypedArray()){_,which->
             if(which==0){
@@ -1261,7 +1295,7 @@ class PandoraDocumentActivity:ComponentActivity(){
                 result.onSuccess{out->
                     if(out.replaced){
                         ++generation;resetPageMotion();adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear()
-                        pageImage.setImageDrawable(null);bitmap?.recycle();bitmap=null;displayedPage=-1;page=0;load()
+                        pageImage.setImageDrawable(null);bitmap?.recycle();bitmap=null;displayedPage=-1;displayedThrough=-1;page=0;load()
                     }
                     AlertDialog.Builder(this).setTitle("PDF salvo").setMessage("Extraído: "+out.extracted.name+"\n"+(if(out.replaced)"Original atualizado."else out.remainder?.let{"Cópia editada: "+it.name}?:"Original mantido.")+"\n\nDocuments/Pandora/PDF").setPositiveButton("OK",null).show()
                 }.onFailure{AlertDialog.Builder(this).setTitle("Não foi possível concluir").setMessage(it.message?:"Falha na operação de PDF.").setPositiveButton("OK",null).show()}

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 [[ "$GITHUB_ACTIONS" == true && "$RUNNER_ENVIRONMENT" == github-hosted ]]
-image="system-images;android-29;google_apis;x86_64"
+api="${PANDORA_TEST_API:-29}"
+[[ "$api" == 29 || "$api" == 35 ]]
+image="system-images;android-$api;google_apis;x86_64"
 sdkmanager 'platform-tools' 'emulator' "$image" >/dev/null
 export ANDROID_USER_HOME="$HOME/.android"
 export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
@@ -12,7 +14,7 @@ if [[ ! -s "$ANDROID_AVD_HOME/pandora-image-editor.ini" ]]; then
     if [[ -s "$ini" ]]; then cp "$ini" "$ANDROID_AVD_HOME/pandora-image-editor.ini"
     else
         test -s "$ANDROID_AVD_HOME/pandora-image-editor.avd/config.ini"
-        printf 'avd.ini.encoding=UTF-8\npath=%s/pandora-image-editor.avd\ntarget=android-29\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/pandora-image-editor.ini"
+        printf 'avd.ini.encoding=UTF-8\npath=%s/pandora-image-editor.avd\ntarget=android-%s\n' "$ANDROID_AVD_HOME" "$api" > "$ANDROID_AVD_HOME/pandora-image-editor.ini"
     fi
 fi
 test -e /dev/kvm
@@ -58,7 +60,9 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb install "$PANDORA_APK"
 adb install "$PANDORA_TEST_APK"
-result=$(adb shell am instrument -w -r com.mxlfall.pandora.test/androidx.test.runner.AndroidJUnitRunner 2>&1) || true
+args=()
+if [[ -n "${PANDORA_TEST_CLASS:-}" ]]; then args=(-e class "$PANDORA_TEST_CLASS"); fi
+result=$(adb shell am instrument -w -r "${args[@]}" com.mxlfall.pandora.test/androidx.test.runner.AndroidJUnitRunner 2>&1) || true
 printf '%s\n' "$result"
 printf '%s\n' "$result" | grep -Eq 'OK \([0-9]+ tests?\)'
-printf '\nImage editor instrumentation passed on API 29.\n' >> "$GITHUB_STEP_SUMMARY"
+printf '\nPandora instrumentation passed on API %s.\n' "$api" >> "$GITHUB_STEP_SUMMARY"

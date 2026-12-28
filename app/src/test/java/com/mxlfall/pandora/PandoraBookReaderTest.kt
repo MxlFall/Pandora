@@ -207,4 +207,43 @@ class PandoraBookReaderTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test fun fb2CompactadoLeTextoECapaSemAlterarOriginal(){
+        val dir=tempDir()
+        try{
+            val cover=byteArrayOf(1,2,3,4,5)
+            val xml="""<FictionBook xmlns:xlink="http://www.w3.org/1999/xlink">
+                <description><title-info><coverpage><image xlink:href="#capa"/></coverpage></title-info></description>
+                <body><section><p>Leitura Pandora.</p></section></body>
+                <binary id="outro" content-type="image/png">AAAA</binary>
+                <binary id="capa" content-type="image/png">${java.util.Base64.getEncoder().encodeToString(cover)}</binary></FictionBook>"""
+            val plain=File(dir,"livro.fb2").apply{writeText(xml)}
+            val zipped=File(dir,"livro.FB2.ZIP")
+            ZipOutputStream(zipped.outputStream()).use{zip->
+                zip.putNextEntry(ZipEntry("livros/livro.fb2"));zip.write(xml.toByteArray());zip.closeEntry()
+            }
+            val original=zipped.readBytes()
+            assertEquals("fb2",PandoraDocumentFormats.kind(zipped.name))
+            assertEquals(PandoraBookReader.read(plain,"fb2"),PandoraBookReader.read(zipped,"fb2"))
+            assertEquals(listOf("Leitura Pandora."),PandoraBookReader.read(zipped,"fb2"))
+            org.junit.Assert.assertArrayEquals(cover,PandoraBookReader.fb2Cover(plain))
+            org.junit.Assert.assertArrayEquals(cover,PandoraBookReader.fb2Cover(zipped))
+            org.junit.Assert.assertArrayEquals(original,zipped.readBytes())
+        }finally{dir.deleteRecursively()}
+    }
+
+    @Test fun fb2CompactadoRecusaCaminhosInvalidosEAmbiguidade(){
+        val dir=tempDir()
+        try{
+            val xml="<FictionBook><body><p>Original</p></body></FictionBook>"
+            fun book(name:String,entries:List<String>)=File(dir,name).also{file->
+                ZipOutputStream(file.outputStream()).use{zip->for(entry in entries){
+                    zip.putNextEntry(ZipEntry(entry));zip.write(xml.toByteArray());zip.closeEntry()
+                }}
+            }
+            for(file in listOf(book("bad.fb2.zip",listOf("../bad.fb2")),book("many.fb2.zip",listOf("a.fb2","b.fb2")))){
+                assertThrows(IllegalArgumentException::class.java){PandoraBookReader.read(file,"fb2")}
+            }
+        }finally{dir.deleteRecursively()}
+    }
 }

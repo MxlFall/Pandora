@@ -2,7 +2,7 @@ name: Pandora Reconstruction Checks
 
 on:
   push:
-    branches: [correcoes/pandora-0.42, reconstrucao/pandora-0.39, vibe/pandora-039-3f2f4d]
+    branches: [correcoes/pandora-0.43, correcoes/pandora-0.42, reconstrucao/pandora-0.39, vibe/pandora-039-3f2f4d]
     paths:
       - 'app/**'
       - 'tools/test-pandora-containers.py'

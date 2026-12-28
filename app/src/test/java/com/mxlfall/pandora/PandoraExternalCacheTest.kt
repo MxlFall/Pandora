@@ -15,6 +15,8 @@ class PandoraExternalCacheTest {
         for(name in listOf("book.pdf","book.epub","file.docx","comic.cb7","song.m4a"))assertEquals(docs,target(name,"application/octet-stream").route)
         for(name in listOf("files.zip","data.rar","stuff.7z","split.xapk","app.apk","bundle.apks"))assertEquals(archive,target(name,"application/zip").route)
         assertEquals("Arquivo.pdf",target(null,"application/pdf").name)
+        assertEquals(docs,target("Livro.FB2.ZIP","application/zip").route)
+        assertEquals("Livro.fb2.zip",target("Livro.FB2.ZIP","application/zip").name)
         assertEquals("download.docx",target("download","application/vnd.openxmlformats-officedocument.wordprocessingml.document").name)
         assertNull(PandoraExternalFormats.target("file.exe","application/octet-stream"))
         assertNull(PandoraExternalFormats.target(null,"image/*"))

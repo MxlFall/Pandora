@@ -61,4 +61,24 @@ class PandoraDocumentQueueTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test fun queueIncluiVolumeAlemDoLimiteENaoDuplica(){
+        val files=(1..650).map{File("cap$it.cbz")}
+        val selected=files[620]
+        val queue=PandoraDocumentFormats.queueWindow(files+selected,selected)
+        assertEquals(500,queue.size)
+        assertEquals(selected,queue.first{it==selected})
+        assertEquals(1,queue.count{it==selected})
+        assertEquals(files.last(),queue.last())
+    }
+
+    @Test fun queueDeFb2ReconheceArquivoCompactado(){
+        val dir=tempDir()
+        try{
+            val first=touch(dir,"livro1.fb2")
+            val second=touch(dir,"livro2.FB2.ZIP")
+            touch(dir,"arquivo.zip")
+            assertEquals(listOf(first,second),PandoraDocumentFormats.documentQueue(dir,first,"fb2"))
+        }finally{dir.deleteRecursively()}
+    }
 }

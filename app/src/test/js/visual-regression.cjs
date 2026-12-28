@@ -614,3 +614,45 @@ const albumCard='<button data-gallery-album="A"><span class="gallery-cover"><img
 assert.equal(cardIdentity(albumCard),cardIdentity(albumCard.replace('>2<','>35<')));
 assert.notEqual(cardIdentity(albumCard),cardIdentity(albumCard.replace('a.jpg','b.jpg')));
 console.log('Pandora gallery count-only thumbnail retention checks OK');
+
+// Library reader routing is deliberately different from the archive browser.
+const libraryKindStart=adapter.indexOf('  function documentKind('),libraryKindEnd=adapter.indexOf('  function openDocument(',libraryKindStart);
+const libraryOpenStart=adapter.indexOf('  function libraryReaderKind('),libraryOpenEnd=adapter.indexOf('  function moduleFavoriteLabel(',libraryOpenStart);
+const libraryCalls=[],libraryRows=[{kind:'book',name:'10.cbz',path:['root','10.cbz']},{kind:'book',name:'2.cbr',path:['SD','2.cbr']},{kind:'book',name:'book.epub',path:['root','book.epub']}];
+const libraryFunctions=new Function('pathKey','moduleVisible','perform','toast','documentTextExtensions','documentAudioExtensions',
+ adapter.slice(libraryKindStart,libraryKindEnd)+adapter.slice(libraryOpenStart,libraryOpenEnd)+';return {moduleOpen,libraryQueue,libraryReaderKind}'
+)(JSON.stringify,()=>libraryRows,(action,args,cb)=>{libraryCalls.push({action,args});cb({ok:true})},()=>{},new Set(['txt']),new Set([]));
+libraryFunctions.moduleOpen(libraryRows[0],{title:'Biblioteca'});
+assert.equal(libraryCalls[0].action,'documentViewer');
+assert.equal(libraryCalls[0].args.mode,'cbz');
+assert.deepEqual(libraryCalls[0].args.queue,libraryRows.slice(0,2).map(r=>r.path));
+assert.equal(libraryFunctions.libraryReaderKind('Livro.FB2.ZIP'),'fb2');
+assert.equal(libraryFunctions.libraryReaderKind('livro.mobi'),null);
+libraryFunctions.moduleOpen({kind:'book',name:'livro.mobi',path:['root','livro.mobi']},{title:'Biblioteca'});
+assert.equal(libraryCalls[1].action,'open');
+const manyBooks=Array.from({length:700},(_,i)=>({name:i+'.cbz',path:['root',i+'.cbz']}));
+const queue=libraryFunctions.libraryQueue(manyBooks,manyBooks[620]);
+assert.equal(queue.length,500);assert.ok(queue.some(p=>p[1]==='620.cbz'));
+
+// The same update must win over an older, still-in-flight catalogue row.
+const readingStart=adapter.indexOf('  function libraryCompleted('),readingEnd=adapter.indexOf('  window.PandoraResumeReading=',readingStart);
+const reading=new Function(adapter.slice(readingStart,readingEnd)+';return {libraryCompleted,libraryReadingFilter,mergeLibraryReading,progressBar}')();
+const unfinished={kind:'book',readingKey:'a',page:2,pages:3,through:2,readAt:10};
+assert.ok(reading.libraryReadingFilter(unfinished,'Continuar'));
+assert.ok(reading.libraryReadingFilter(unfinished,'Histórico'));
+assert.ok(!reading.libraryReadingFilter(unfinished,'Concluídos'));
+assert.ok(reading.mergeLibraryReading(unfinished,{readingKey:'a',page:2,pages:3,through:3,completed:true,readAt:12}));
+assert.ok(reading.libraryCompleted(unfinished));assert.match(reading.progressBar(unfinished),/value="3" max="3"/);
+assert.ok(!reading.libraryReadingFilter(unfinished,'Continuar'));
+assert.ok(!reading.mergeLibraryReading(unfinished,{readingKey:'a',page:1,readAt:9}));
+assert.equal(unfinished.page,2);
+assert.ok(reading.libraryReadingFilter({page:0,pages:0},'Não lidos'));
+
+// Collection search and pagination never restrict membership to the first 150.
+const batchStart=adapter.indexOf('  function collectionBatch('),batchEnd=adapter.indexOf('  function manageCollectionBooks(',batchStart);
+const collectionBatch=new Function('searchKey',adapter.slice(batchStart,batchEnd)+';return collectionBatch')(s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase());
+assert.equal(collectionBatch(manyBooks,'',6).rows.length,100);
+assert.equal(collectionBatch(manyBooks,'',99).page,6);
+assert.deepEqual(collectionBatch(manyBooks,'620.cbz',99).rows,[manyBooks[620]]);
+assert.equal(collectionBatch(manyBooks,'ausente',4).rows.length,0);
+console.log('Pandora library routing, resume, history, and collection pagination OK');
