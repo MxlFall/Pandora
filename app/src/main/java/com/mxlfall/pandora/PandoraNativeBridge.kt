@@ -580,7 +580,18 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             }
             "archiveList" -> {
                 val archive = resolve(request.getJSONArray("path"))
-                PandoraZipOperations.list(archive).toString()
+                if (PandoraContainers.supports(archive))
+                    PandoraContainerOperations.list(archive, request.optString("parent"), request.optInt("start")).toString()
+                else PandoraZipOperations.list(archive).toString()
+            }
+            "containerPreview" -> {
+                val archive = resolve(request.getJSONArray("path"))
+                PandoraContainerOperations.preview(archive, request.optString("entry").takeIf { it.isNotEmpty() }).toString()
+            }
+            "containerExtract" -> {
+                val archive = resolve(request.getJSONArray("path"))
+                PandoraContainerOperations.extract(archive, archive.parentFile ?: error("Destino indisponível."),
+                    request.optString("entry").takeIf { it.isNotEmpty() }).toString()
             }
             "archiveExtract" -> {
                 val inputs = selected(request)
@@ -666,3 +677,4 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
 
 /** Activity abstraction only so the native bridge stays testable without WebView. */
 internal typealias ComponentActivityWithWeb = androidx.activity.ComponentActivity
+

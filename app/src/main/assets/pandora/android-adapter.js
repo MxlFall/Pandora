@@ -416,6 +416,8 @@
       toast('Este módulo ainda não tem acesso nativo a esses arquivos.');
       return;
     }
+    if(/\.(?:rpa|iso)$/i.test(name)) { containerList(path,name);return; }
+    if(/\.(?:prx|pmf|at3|bin|sfo|elf)$/i.test(name)){containerPreview(path,name,null);return;}
     if(name.toLowerCase().endsWith('.zip')) { nativeArchiveList(path,name);return; }
     if(/\.(?:rpgmvp|png_)$/i.test(name)){
       perform('rpgImagePrepare',{path:filePath(path,name)},result=>{
@@ -583,6 +585,60 @@
     }
   };
 
+  let containerView = null;
+  function containerList(path,name,parent='',start=0){
+    if(!isNativeFolder(path))return;
+    const context={path:[...path],name,parent,start};
+    containerView=context;
+    modal('Conteúdo do arquivo','<p>Carregando conteúdo...</p>');
+    const loading=$('modalBody').firstElementChild;
+    perform('archiveList',{path:filePath(path,name),parent,start},response=>{
+      if(containerView!==context||$('modal').classList.contains('hidden')||$('modalBody').firstElementChild!==loading)return;
+      if(!response.ok){modal('Erro','<p>'+esc(response.message||'Arquivo indisponível.')+'</p>');return;}
+      const entries=response.entries||[];
+      context.entries=entries;
+      const rows=entries.map((e,i)=>'<div class="special-file"><button class="action secondary" data-container-entry="'+i+'">'+iconLabel(e.folder?'folder':fileIconName(PandoraFormats.identify(e.name).type),esc(e.name.split('/').pop()))+'</button><small>'+compactBytes(e.size||0)+'</small><button class="action secondary" data-container-extract="'+i+'">Extrair</button></div>').join('');
+      modal('Conteúdo do arquivo','<div class="special-file">'+iconLabel('archive',esc(name+(parent?' / '+parent:'')))+'</div>'+
+        '<div class="dialog-actions">'+(parent?'<button class="action secondary" data-container-back>Voltar</button>':'')+
+        '<button class="action" data-container-extract-all>Extrair tudo</button></div>'+
+        '<div class="special-list">'+(rows||'<p>Pasta vazia.</p>')+'</div>'+
+        '<p class="note">'+Number(response.count||0)+' itens</p><div class="dialog-actions">'+
+        (start>0?'<button class="action secondary" data-container-page="-1">Anterior</button>':'')+
+        (start+entries.length<response.count?'<button class="action secondary" data-container-page="1">Próxima</button>':'')+'</div>');
+    });
+  }
+  function containerPreview(path,name,entry,back=null){
+    modal('Visualizar arquivo','<p>Carregando prévia...</p>');
+    const loading=$('modalBody').firstElementChild;
+    perform('containerPreview',{path:filePath(path,name),entry:entry||''},r=>{
+      if($('modal').classList.contains('hidden')||$('modalBody').firstElementChild!==loading)return;
+      if(!r.ok){modal('Erro','<p>'+esc(r.message)+'</p>');return;}
+      let body='<div class="special-file">'+esc(r.name)+' · '+compactBytes(r.size)+'</div>';
+      if(r.kind==='image')body+='<img alt="Prévia" style="max-width:100%;max-height:55vh;object-fit:contain" src="'+esc(r.url)+'">';
+      else if(r.kind==='audio'||r.kind==='video')body+='<'+r.kind+' controls style="max-width:100%" src="'+esc(r.url)+'"></'+r.kind+'>';
+      else body+='<pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto">'+esc(r.body||'')+'</pre>';
+      if(r.truncated)body+='<p class="note">Prévia limitada. O arquivo original permanece intacto.</p>';
+      if(back){containerView=back;body+='<div class="dialog-actions"><button class="action secondary" data-container-return>Voltar</button><button class="action" data-container-preview-extract>Extrair</button></div>';back.previewEntry=entry;}
+      modal('Visualizar arquivo',body);
+    });
+  }
+  $('modal').addEventListener('click',event=>{
+    const b=event.target.closest('[data-container-entry],[data-container-extract],[data-container-extract-all],[data-container-back],[data-container-page],[data-container-return],[data-container-preview-extract]');
+    const c=containerView;if(!b||!c)return;
+    event.preventDefault();event.stopImmediatePropagation();
+    if(b.hasAttribute('data-container-back')){containerList(c.path,c.name,c.parent.split('/').slice(0,-1).join('/'));return;}
+    if(b.hasAttribute('data-container-return')){containerList(c.path,c.name,c.parent,c.start);return;}
+    if(b.hasAttribute('data-container-page')){containerList(c.path,c.name,c.parent,c.start+Number(b.dataset.containerPage)*200);return;}
+    if(b.hasAttribute('data-container-entry')){
+      const e=c.entries[Number(b.dataset.containerEntry)];if(!e)return;
+      if(e.folder)containerList(c.path,c.name,e.name);else containerPreview(c.path,c.name,e.name,c);
+      return;
+    }
+    const entry=b.hasAttribute('data-container-preview-extract')?c.previewEntry:b.hasAttribute('data-container-extract')?c.entries[Number(b.dataset.containerExtract)]?.name:null;
+    if(!b.hasAttribute('data-container-extract-all')&&!entry)return;
+    perform('containerExtract',{path:filePath(c.path,c.name),entry:entry||''},r=>{toast(r.message||'Extração indisponível.');if(r.ok)render();});
+  },true);
+
   function nativeArchiveList(path, name){
     if(!isNativeFolder(path))return;
     modal('Abrir ZIP','<p>Carregando conteúdo do arquivo...</p>');
@@ -608,8 +664,13 @@
     const names=c.items.map(item=>item.name);
     const password=$('extractPassword')?.value||'';
     if(password){toast('ZIP com senha ainda não está disponível. Nenhum arquivo foi alterado.');return}
+    if(names.length===1 && /\.(?:rpa|iso)$/i.test(names[0])){
+      perform('containerExtract',{path:filePath(c.path,names[0])},r=>{
+        if(r.ok){closeModal();exitSelection();render()} toast(r.message||'Não foi possível extrair.');
+      });return;
+    }
     if(names.some(n=>!n.toLowerCase().endsWith('.zip'))){
-      toast('A extração real disponível nesta versão é ZIP.');return;
+      toast('Selecione ZIPs ou um único RPA/ISO.');return;
     }
     const separate=Boolean($('extractFolders')?.checked);
     perform('archiveExtract',{folder:[...c.path],names,destination:[...c.path],separate},r=>{
@@ -652,7 +713,7 @@
     }
     if(action==='openarchive'){
       const t=current(),name=selectedNames(t)[0];
-      if(name)nativeArchiveList(t.path,name);
+      if(name) /\.(?:rpa|iso)$/i.test(name)?containerList(t.path,name):nativeArchiveList(t.path,name);
       hideMenu();return;
     }
     if (action==='openas' || action==='install') {
@@ -805,3 +866,4 @@
   // replace it with actual device roots, before the user interacts.
   render();
 })();
+

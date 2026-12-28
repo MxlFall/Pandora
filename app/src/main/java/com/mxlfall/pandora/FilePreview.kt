@@ -50,7 +50,7 @@ private object PreviewCache : LruCache<String, Bitmap>(12 * 1024 * 1024) {
 private val photoTypes = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif", "avif")
 private val videoTypes = setOf("mp4", "mkv", "mov", "webm", "avi", "3gp", "m4v")
 private val audioTypes = setOf("mp3", "m4a", "flac", "wav", "ogg", "opus", "aac")
-private val archiveTypes = setOf("zip", "rar", "7z", "tar", "gz", "cbr", "cbz", "cb7")
+private val archiveTypes = setOf("zip", "rar", "7z", "tar", "gz", "cbr", "cbz", "cb7", "rpa", "iso")
 
 private fun decodeScaled(file: File): Bitmap? {
     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -163,3 +163,4 @@ internal fun FilePreview(file: File, size: Dp, modifier: Modifier = Modifier) {
         }
     }
 }
+

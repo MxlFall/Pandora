@@ -13,3 +13,11 @@ PNG/JPG e formatos já suportados: visualizadores existentes. PMF: avaliar demux
 
 ## Aceite
 Navegação offline, arquivos grandes, extração segura contra travessia de caminhos, arquivos malformados, limites de memória e espaço, cancelamento, limpeza de temporários, testes Android e regressões. Nenhum código implementado por este documento. Agendar após a etapa atual, sem gerar APK isolado para este planejamento.
+
+
+## Implementação inicial — branch pandora/ui-consistency-pass
+- Leitor Java isolado RPA 2/3 (pickle restrito a dados, sem executar Python), ISO 9660/Joliet, navegação paginada de 200 itens, leitura de fragmentos e extração por arquivo, pasta ou contêiner inteiro, sem sobrescrever.
+- Catálogo compartilhado e interface Android: RPA/ISO como arquivo navegável; PRX/PMF/AT3/BIN/ELF com assinatura e hexadecimal; SFO com campos de metadados quando válidos; imagens comuns e mídia compatível com WebView até 8 MiB; texto até 64 KiB. Arquivos grandes continuam extraíveis, sem promessa de reprodução direta.
+- Limitações: não implementados Rock Ridge, UDF, ISO multi-extent, variantes RPA não padrão, reprodução PMF/ATRAC, descompilação RPYC, múltipla seleção de entradas ou cancelamento acionável pela interface. A extração tem limite total de 6 GiB. A leitura do índice é reexecutada a cada navegação; avaliar cache seguro em amostras grandes.
+- Teste Java isolado: `python tools/test-pandora-containers.py` (RPA2, RPA3 protocolos 2/4, ISO sintético, travessia de caminho, pickle global e offset inválido). JS validado com `node --check`. Não equivale a testes de Android: validar compilação Gradle, interfaces em aparelho, amostras reais PSP/Ren'Py e regressão da galeria antes de gerar APK.
+- Referências RS/EX XAPK fornecidos: inspecionados nomes de pacotes e estrutura dos arquivos; comparação interativa ainda pendente, sem reutilização de código proprietário.
