@@ -599,6 +599,21 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         (activity as? PandoraWebActivity)?.returningFromInternalViewer=true
         activity.startActivity(Intent(activity,PandoraMediaActivity::class.java).putExtra("session",token))
     }}
+    @JavascriptInterface fun exportMusicPlaylists(json:String):String=try{
+        require(json.length<=2_000_000){"Backup excede 2 MB."}
+        val value=JSONObject(json)
+        require(value.optString("format")=="pandora.music.playlists"&&value.optInt("version")==1){"Formato inválido."}
+        require(value.getJSONArray("playlists").length()<=100){"Limite de playlists excedido."}
+        val bytes=json.toByteArray(Charsets.UTF_8)
+        require(bytes.size<=2_000_000){"Backup excede 2 MB."}
+        val folder=prepareModuleFolder("Playlists")
+        val target=File.createTempFile("Playlists-", ".json",folder)
+        try{target.writeBytes(bytes)}catch(e:Exception){target.delete();throw e}
+        JSONObject().put("ok",true).put("message","Backup salvo em Documents/Pandora/Playlists/"+target.name).toString()
+    }catch(e:Exception){JSONObject().put("ok",false).put("message",e.message?:"Não foi possível exportar.").toString()}
+    @JavascriptInterface fun musicHistory():String=PandoraMusicSession.history(activity)
+    @JavascriptInterface fun clearMusicHistory(){PandoraMusicSession.clear(activity)}
+    @JavascriptInterface fun backgroundMusicSeek(position:Long){activity.runOnUiThread{PandoraPlaybackService.musicSeek(position)}}
     @JavascriptInterface fun backgroundMusicStatus():String=PandoraPlaybackService.musicSnapshot()
     @JavascriptInterface fun backgroundMusicControl(action:String){activity.runOnUiThread{PandoraPlaybackService.musicControl(action)}}
     @JavascriptInterface fun resumeBackgroundMusic(){activity.runOnUiThread{

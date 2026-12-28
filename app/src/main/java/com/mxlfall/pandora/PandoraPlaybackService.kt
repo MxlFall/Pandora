@@ -47,6 +47,11 @@ class PandoraPlaybackService:Service(){
             return current.player
         }
         fun musicControl(action:String){val current=slot?:return;if(current.kind=="music"&&current.owned&&action in setOf("toggle","previous","next","stop"))instance?.control(action)}
+        fun musicSeek(position:Long){
+            val current=slot?.takeIf{it.owned&&it.kind=="music"}?:return
+            val p=current.player
+            if(p.duration>0&&p.isCurrentMediaItemSeekable){p.seekTo(position.coerceIn(0,p.duration));instance?.refresh()}
+        }
         fun videoQueue():Pair<List<String>,Int>?=slot?.takeIf{it.owned&&it.kind=="video"&&it.index in it.paths.indices}?.let{it.paths to it.index}
         fun claimVideo(file:java.io.File):ExoPlayer?{
             val current=slot?:return null
@@ -85,12 +90,12 @@ class PandoraPlaybackService:Service(){
         fun stopExisting(context:Context){
             val old=slot?:return
             instance?.saveVideoPosition(old);slot=null;snapshot="{}";musicSnapshot="{}";instance?.detach()
-            if(old.owned)runCatching{PandoraAudioEffects.release(old.player);old.player.release()}else runCatching{old.player.pause()}
+            if(old.owned)runCatching{PandoraMusicSession.release(old.player);PandoraAudioEffects.release(old.player);old.player.release()}else runCatching{old.player.pause()}
             context.stopService(Intent(context,PandoraPlaybackService::class.java))
         }
     }
     private val handler=Handler(Looper.getMainLooper())
-    private val positionTick=object:Runnable{override fun run(){val current=attached?:return;if(slot!==current)return;saveVideoPosition(current);handler.postDelayed(this,5000)}}
+    private val positionTick=object:Runnable{override fun run(){val current=attached?:return;if(slot!==current)return;if(current.kind=="music")updateMusicSnapshot(current)else saveVideoPosition(current);handler.postDelayed(this,if(current.kind=="music")1000 else 5000)}}
     private var attached:Slot?=null
     private var session:MediaSession?=null
     private val listener=object:Player.Listener{
@@ -134,11 +139,11 @@ class PandoraPlaybackService:Service(){
             // Start while viewer is visible, not at the moment the screen locks.
             startForeground(ID,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             current.ready=true
-            handler.removeCallbacks(positionTick);handler.postDelayed(positionTick,5000)
+            handler.removeCallbacks(positionTick);handler.postDelayed(positionTick,if(current.kind=="music")1000 else 5000)
             refresh()
         }catch(e:Exception){
             current.ready=false
-            if(slot===current){slot=null;if(current.owned)runCatching{PandoraAudioEffects.release(current.player);current.player.release()}}
+            if(slot===current){slot=null;if(current.owned)runCatching{PandoraMusicSession.release(current.player);PandoraAudioEffects.release(current.player);current.player.release()}}
             stopSelf(startId);return START_NOT_STICKY
         }
         return START_NOT_STICKY
@@ -163,7 +168,7 @@ class PandoraPlaybackService:Service(){
             "next"->{if(p.hasNextMediaItem())p.seekToNextMediaItem()else seekStep(current,1)}
             "rewind"->seekStep(current,-1)
             "forward"->seekStep(current,1)
-            "stop"->{p.pause();saveVideoPosition(current);slot=null;snapshot="{}";musicSnapshot="{}";detach();if(current.owned){PandoraAudioEffects.release(p);p.release()};stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return}
+            "stop"->{p.pause();saveVideoPosition(current);slot=null;snapshot="{}";musicSnapshot="{}";detach();if(current.owned){PandoraMusicSession.release(p);PandoraAudioEffects.release(p);p.release()};stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return}
         }
         refresh()
     }
@@ -206,12 +211,23 @@ class PandoraPlaybackService:Service(){
             .setDeleteIntent(action("stop"))
             .setStyle(Notification.MediaStyle().setMediaSession(session?.sessionToken).setShowActionsInCompactView(0,1,2)).build()
     }
+    private fun updateMusicSnapshot(current:Slot){
+        val p=current.player
+        musicSnapshot=if(current.owned&&current.kind=="music")org.json.JSONObject()
+            .put("active",true).put("kind","music").put("title",title(p))
+            .put("artist",p.mediaMetadata.artist?.toString().orEmpty())
+            .put("playing",p.playWhenReady&&p.playbackState!=Player.STATE_ENDED&&p.playbackState!=Player.STATE_IDLE)
+            .put("position",p.currentPosition.coerceAtLeast(0)).put("duration",p.duration.coerceAtLeast(0))
+            .put("seekable",p.isCurrentMediaItemSeekable&&p.duration>0)
+            .put("previous",p.hasPreviousMediaItem()).put("next",p.hasNextMediaItem())
+            .put("sleepRemaining",PandoraMusicSession.remaining(p)).toString()else "{}"
+    }
     private fun refresh(){
         val current=attached?:return
         if(slot!==current||!current.ready)return
         val p=current.player
         snapshot=if(current.owned&&current.kind=="video")org.json.JSONObject().put("active",true).put("title",title(p)).put("playing",p.playWhenReady&&p.playbackState!=Player.STATE_ENDED&&p.playbackState!=Player.STATE_IDLE).toString()else "{}"
-        musicSnapshot=if(current.owned&&current.kind=="music")org.json.JSONObject().put("active",true).put("kind","music").put("title",title(p)).put("playing",p.playWhenReady&&p.playbackState!=Player.STATE_ENDED&&p.playbackState!=Player.STATE_IDLE).toString()else "{}"
+        updateMusicSnapshot(current)
         val state=when{
             p.playerError!=null->PlaybackState.STATE_ERROR
             p.playbackState==Player.STATE_BUFFERING&&p.playWhenReady->PlaybackState.STATE_BUFFERING
@@ -255,7 +271,7 @@ class PandoraPlaybackService:Service(){
         detach()
         if(old!=null&&slot===old){
             slot=null
-            if(old.owned)runCatching{PandoraAudioEffects.release(old.player);old.player.release()}
+            if(old.owned)runCatching{PandoraMusicSession.release(old.player);PandoraAudioEffects.release(old.player);old.player.release()}
         }
         if(instance===this){instance=null;snapshot="{}";musicSnapshot="{}"}
         super.onDestroy()

@@ -38,7 +38,7 @@ internal object PandoraModuleIndex {
 
     internal fun includeKindAtPath(kind:String,parts:List<String>):Boolean =
         kind!="convert"||parts.take(3)!=conversionOutputPath
-    private data class Tags(val title:String="",val artist:String="",val album:String="",val genre:String="",val duration:Long=0L,val music:Boolean=false,val width:Int=0,val height:Int=0,val year:Int=0)
+    private data class Tags(val title:String="",val artist:String="",val album:String="",val genre:String="",val duration:Long=0L,val music:Boolean=false,val width:Int=0,val height:Int=0,val year:Int=0,val albumArtist:String="",val added:Long=0L)
     fun videoClass(duration:Long):String=when{
         duration<=0L->"unknown"
         duration>4500000L->"film"
@@ -64,12 +64,24 @@ internal object PandoraModuleIndex {
         fun canonical(path:String)=runCatching{File(path).canonicalPath}.getOrDefault(path)
         readProvider{
             resolver.query(MediaStore.Audio.Media.getContentUri("external"),
-                arrayOf("_data","title","artist","album","duration","is_music","year"),null,null,null)?.use{c->
+                arrayOf("_data","title","artist","album","duration","is_music","year","date_added"),null,null,null)?.use{c->
                 while(result.size<MAX_ITEMS&&c.moveToNext()){
                     requireActiveScan()
                     val path=c.getString(0)?:continue
                     result[canonical(path)]=Tags(c.getString(1).orEmpty(),c.getString(2).orEmpty(),c.getString(3).orEmpty(),
-                        duration=c.getLong(4).coerceAtLeast(0),music=c.getInt(5)!=0,year=c.getInt(6).coerceAtLeast(0))
+                        duration=c.getLong(4).coerceAtLeast(0),music=c.getInt(5)!=0,year=c.getInt(6).coerceAtLeast(0),added=c.getLong(7).coerceAtLeast(0)*1000L)
+                }
+            }
+        }
+        // Optional provider column, isolated so unsupported OEMs keep basic tags.
+        if(result.isNotEmpty())readProvider{
+            resolver.query(MediaStore.Audio.Media.getContentUri("external"),arrayOf("_data","album_artist"),null,null,null)?.use{c->
+                var read=0
+                while(read++<MAX_ITEMS&&c.moveToNext()){
+                    requireActiveScan()
+                    val path=c.getString(0)?:continue
+                    val key=if(path in result)path else canonical(path)
+                    result[key]?.let{result[key]=it.copy(albumArtist=c.getString(1).orEmpty())}
                 }
             }
         }
@@ -174,7 +186,7 @@ internal object PandoraModuleIndex {
                     .put("name",file.name).put("ext",if(kind=="convert"||kind=="archive"&&actualExt=="zip")actualExt else ext)
                     .put("size",size).put("modified",modified)
                 if(kind=="audio" && ext in audioThumbExtensions)row.put("thumb",thumbnail(file,modified,size))
-                if(kind=="audio")row.put("title",tag.title).put("artist",tag.artist).put("album",tag.album).put("genre",tag.genre)
+                if(kind=="audio")row.put("musicKey",PandoraMusicSession.key(file)).put("title",tag.title).put("artist",tag.artist).put("album",tag.album).put("albumArtist",tag.albumArtist).put("genre",tag.genre).put("added",tag.added)
                     .put("music",tag.music||parts.firstOrNull().equals("Music",true)).put("duration",tag.duration).put("year",tag.year)
                 if(kind=="video")row.put("duration",tag.duration).put("videoClass",videoClass(tag.duration)).put("width",tag.width).put("height",tag.height)
                     .put("thumb",thumbnail(file,modified,size))

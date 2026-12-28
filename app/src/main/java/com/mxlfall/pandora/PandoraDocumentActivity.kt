@@ -976,6 +976,10 @@ class PandoraDocumentActivity:ComponentActivity(){
                 panel.addView(bar,LinearLayout.LayoutParams(-1,dp(44)))
                 hz to bar
             }
+            panel.addView(Button(this).apply{
+                text="Zerar ajustes (plano)"
+                setOnClickListener{bands.forEach{(_,bar)->bar.progress=(0-range[0]).coerceIn(0,bar.max)}}
+            })
             AlertDialog.Builder(this).setTitle("Equalizador").setView(ScrollView(this).apply{addView(panel)})
                 .setNegativeButton("Cancelar",null).setPositiveButton("Aplicar"){_,_->
                     runCatching{
@@ -993,6 +997,19 @@ class PandoraDocumentActivity:ComponentActivity(){
         }.onFailure{toast(unavailable)}
     }
 
+    private fun sleepTimer(){
+        val p=player?:return
+        val remaining=PandoraMusicSession.remaining(p)
+        val durations=intArrayOf(15,30,45,60,90,120,0)
+        val title=if(remaining>0)"Temporizador · ${(remaining+59999)/60000} min restantes" else "Temporizador de sono"
+        AlertDialog.Builder(this).setTitle(title)
+            .setItems(durations.map{if(it==0)"Desativar" else "Pausar em $it min"}.toTypedArray()){_,i->
+                if(player===p){
+                    PandoraMusicSession.sleep(p,durations[i])
+                    toast(if(durations[i]==0)"Temporizador desativado." else "Pausa em ${durations[i]} min.")
+                }
+            }.setNegativeButton("Voltar",null).show()
+    }
     private fun audioModes(){
         val p=player?:return
         shuffle.contentDescription=if(p.shuffleModeEnabled)"Desativar aleatório" else "Ativar aleatório"
@@ -1176,6 +1193,7 @@ class PandoraDocumentActivity:ComponentActivity(){
             if(resumed==null)PandoraPlaybackService.stopExisting(this)
             val p=resumed?:ExoPlayer.Builder(applicationContext).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build()
             player=p
+            PandoraMusicSession.attach(this,p,backgroundAllowed())
             p.setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(androidx.media3.common.C.USAGE_MEDIA).setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC).build(),true)
             p.setHandleAudioBecomingNoisy(true)
             val listener=object:Player.Listener{
@@ -1379,6 +1397,7 @@ class PandoraDocumentActivity:ComponentActivity(){
             actions["Importar e exportar letras"]={lyricsTransferMenu()}
             actions["Saída de áudio"]={chooseOutput()}
             actions["Equalizador"]={equalizer()}
+            actions["Temporizador de sono"]={sleepTimer()}
             actions["Velocidade"]={
                 val speeds=listOf(.5f,.75f,1f,1.25f,1.5f,2f)
                 AlertDialog.Builder(this).setTitle("Velocidade").setItems(speeds.map{"$it×"}.toTypedArray()){_,i->player?.let{p->p.setPlaybackSpeed(speeds[i]);playbackPrefs.edit().putFloat("musicSpeed",speeds[i]).apply()}}.show()
@@ -1425,5 +1444,5 @@ class PandoraDocumentActivity:ComponentActivity(){
         }
         super.onStop()
     }
-    override fun onDestroy(){dead=true;++generation;pagePickerDialog?.dismiss();pagePickerJob?.cancel(true);pagePickerWorker.shutdownNow();ui.removeCallbacksAndMessages(null);worker.shutdownNow();player?.let{p->audioListener?.let{p.removeListener(it)};PandoraPlaybackService.disarm(this,p);PandoraAudioEffects.release(p);p.release()};audioListener=null;player=null;if(::pageImage.isInitialized){pageImage.animate().cancel();pageImage.setImageDrawable(null);pageImage.closeRegions()};if(::neighborPage.isInitialized){neighborPage.animate().cancel();neighborPage.setImageDrawable(null)};adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear();bitmap?.recycle();if(::session.isInitialized)session.onClose?.invoke();(bookPages as? PandoraBookReader.DiskBackedPages)?.close();super.onDestroy()}
+    override fun onDestroy(){dead=true;++generation;pagePickerDialog?.dismiss();pagePickerJob?.cancel(true);pagePickerWorker.shutdownNow();ui.removeCallbacksAndMessages(null);worker.shutdownNow();player?.let{p->audioListener?.let{p.removeListener(it)};PandoraPlaybackService.disarm(this,p);PandoraMusicSession.release(p);PandoraAudioEffects.release(p);p.release()};audioListener=null;player=null;if(::pageImage.isInitialized){pageImage.animate().cancel();pageImage.setImageDrawable(null);pageImage.closeRegions()};if(::neighborPage.isInitialized){neighborPage.animate().cancel();neighborPage.setImageDrawable(null)};adjacent.values.forEach{it.bitmap?.recycle()};adjacent.clear();bitmap?.recycle();if(::session.isInitialized)session.onClose?.invoke();(bookPages as? PandoraBookReader.DiskBackedPages)?.close();super.onDestroy()}
 }

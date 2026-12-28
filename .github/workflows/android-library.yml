@@ -1,4 +1,4 @@
-name: Pandora Library Runtime
+name: Pandora Library and Music Runtime
 
 on:
   push:
@@ -40,10 +40,10 @@ jobs:
           gradle-version: '8.9'
       - name: Build instrumentation APKs for internal tests only
         run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
-      - name: Test real library reader
+      - name: Test real library reader and music playback
         env:
           PANDORA_TEST_API: ${{ matrix.api }}
-          PANDORA_TEST_CLASS: com.mxlfall.pandora.PandoraLibraryRuntimeTest
+          PANDORA_TEST_CLASS: com.mxlfall.pandora.PandoraLibraryRuntimeTest,com.mxlfall.pandora.PandoraMusicRuntimeTest
           PANDORA_APK: app/build/outputs/apk/debug/app-debug.apk
           PANDORA_TEST_APK: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
         run: bash .github/scripts/test-image-editor.sh

@@ -656,3 +656,22 @@ assert.equal(collectionBatch(manyBooks,'',99).page,6);
 assert.deepEqual(collectionBatch(manyBooks,'620.cbz',99).rows,[manyBooks[620]]);
 assert.equal(collectionBatch(manyBooks,'ausente',4).rows.length,0);
 console.log('Pandora library routing, resume, history, and collection pagination OK');
+
+// A listening count is independent of name/date; playlist order preserves unavailable paths.
+const musicStart=adapter.indexOf('  function listeningFor('),musicEnd=adapter.indexOf('  function playlistsFor(',musicStart);
+const musicFns=new Function('musicHistory',adapter.slice(musicStart,musicEnd)+';return {musicHistorySort,moveMusicPlaylistPath}')({a:{count:1,time:40},b:{count:7,time:10}});
+const musicRows=[{musicKey:'a',added:100,modified:50},{musicKey:'b',added:20,modified:100},{musicKey:'c',added:0,modified:30}];
+assert.deepEqual(musicFns.musicHistorySort(musicRows.slice(),'Recentes').map(r=>r.musicKey),['a','b']);
+assert.deepEqual(musicFns.musicHistorySort(musicRows.slice(),'Mais ouvidas').map(r=>r.musicKey),['b','a']);
+assert.deepEqual(musicFns.musicHistorySort(musicRows.slice(),'Adicionadas').map(r=>r.musicKey),['a','b']);
+assert.deepEqual(musicFns.musicHistorySort(musicRows.slice(),'Modificadas').map(r=>r.musicKey),['b','a','c']);
+assert.deepEqual(musicFns.moveMusicPlaylistPath(['a','offline','b'],'b',-1),['a','b','offline']);
+assert.deepEqual(musicFns.moveMusicPlaylistPath(['a','b'],'a',-1),['a','b']);
+console.log('Pandora music real-history ordering and playlist position checks OK');
+const backupStart=adapter.indexOf('  function validateMusicPlaylistBackup('),backupEnd=adapter.indexOf('  function importMusicPlaylists(',backupStart);
+const backup=new Function('pathKey','searchKey',adapter.slice(backupStart,backupEnd)+';return {validateMusicPlaylistBackup,mergeMusicPlaylistBackup}')(JSON.stringify,s=>s.toLowerCase());
+const fixture={format:'pandora.music.playlists',version:1,playlists:[{name:'Favoritas',paths:['["SD","a.mp3"]','["SD","a.mp3"]']}]};
+assert.deepEqual(backup.validateMusicPlaylistBackup(fixture)[0].paths,['["SD","a.mp3"]']);
+assert.equal(backup.mergeMusicPlaylistBackup([{name:'Favoritas',paths:[]}],backup.validateMusicPlaylistBackup(fixture))[1].name,'Favoritas (2)');
+assert.throws(()=>backup.validateMusicPlaylistBackup({...fixture,playlists:[{name:'Inválida',paths:['["SD","..","a.mp3"]']}]}));
+console.log('Pandora music playlist backup validation and non-destructive merge OK');
