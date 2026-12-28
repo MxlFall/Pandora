@@ -25,3 +25,7 @@ engineering for debugging modifications to the library as permitted
 by the LGPL. A locally signed rebuild cannot overwrite an APK signed
 by another key; it can be installed separately on a test profile or
 after uninstalling that profile's app.
+
+FFmpegKit runtime dependency: Smart Exception Java and Common 0.2.1
+(BSD-3-Clause, Taner Sener; see SmartException-BSD-3-Clause.txt).
+https://github.com/tanersener/smart-exception/tree/v0.2.1

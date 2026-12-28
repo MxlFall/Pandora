@@ -55,6 +55,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     implementation("dev.ffmpegkit-maintained:ffmpeg-kit-min:8.1.7")
+    // The maintained min POM omits this runtime requirement of FFmpegKit.
+    implementation("com.arthenica:smart-exception-java:0.2.1")
     implementation("com.github.junrar:junrar:8.1.2")
     implementation("me.zhanghai.android.libarchive:library:1.1.6")
     implementation("net.lingala.zip4j:zip4j:2.11.5")
