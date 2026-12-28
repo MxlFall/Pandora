@@ -52,7 +52,8 @@ internal data class PandoraImageEditSpec(
     val focus:Int=0,
     val text:PandoraEditText?=null,
     val sticker:PandoraEditSticker?=null,
-    val overlay:PandoraEditOverlay?=null
+    val overlay:PandoraEditOverlay?=null,
+    val straighten:Int=0
 )
 
 internal object PandoraImageEditorEngine {
@@ -61,7 +62,7 @@ internal object PandoraImageEditorEngine {
     private val stickerKinds=setOf("circle","star","heart")
 
     fun validate(spec:PandoraImageEditSpec){
-        require(spec.rotation in rotations){"Rotação inválida."}
+        require(spec.rotation in rotations&&spec.straighten in -45..45){"Rotação inválida."}
         require(spec.filter in filters){"Filtro inválido."}
         PandoraImageEdit.checkColor(spec.brightness,spec.contrast,spec.saturation)
         spec.crop?.let{crop->
@@ -295,6 +296,16 @@ internal object PandoraImageEditorEngine {
             matrix.mapRect(bounds)
             matrix.postTranslate(-bounds.left,-bounds.top)
             val transformed=transformedSize(source.width,source.height,spec.rotation)
+            // Fine rotation in the oriented image frame; expand just enough to
+            // keep the original rectangular crop covered without black wedges.
+            if(spec.straighten!=0){
+                val radians=Math.toRadians(kotlin.math.abs(spec.straighten).toDouble())
+                val tw=transformed.first.toDouble();val th=transformed.second.toDouble()
+                val zoom=maxOf((tw*cos(radians)+th*sin(radians))/tw,(th*cos(radians)+tw*sin(radians))/th).toFloat()
+                val cx=transformed.first/2f;val cy=transformed.second/2f
+                matrix.postRotate(spec.straighten.toFloat(),cx,cy)
+                matrix.postScale(zoom,zoom,cx,cy)
+            }
             val crop=cropPixels(transformed.first,transformed.second,spec.crop)
             matrix.postTranslate(-crop.left.toFloat(),-crop.top.toFloat())
             matrix.postScale(outputWidth.toFloat()/crop.width,outputHeight.toFloat()/crop.height)

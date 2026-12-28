@@ -44,7 +44,7 @@ internal object PandoraArchiveFormats {
     fun special(file:File)=!file.extension.equals("zip",true)||encrypted(file)
     fun revision(file:File)=PandoraArchiveEncoding.revision(file)+if(encrypted(file))":"+unlocked(file) else ""
     private fun supported(file:File){
-        require(file.isFile&&file.canRead()&&file.extension.lowercase() in setOf("cb7","cbt","cbr","cbz","zip","rar","tar","gz","tgz","7z","bz2","tbz2","xz","txz","apk","xapk","apks")){"Compactado indisponível."}
+        require(file.isFile&&file.canRead()&&file.extension.lowercase() in setOf("cb7","cbt","cbr","cbz","zip","rar","tar","gz","tgz","7z","bz2","tbz2","xz","txz","apk","xapk","apks","rpa","iso")){"Compactado indisponível."}
     }
     @Synchronized private fun password(file:File)=passwords[key(file)]?.chars?.copyOf()
     @Synchronized fun unlocked(file:File)=passwords.containsKey(key(file))
@@ -105,25 +105,25 @@ internal object PandoraArchiveFormats {
     }
     /** Junrar handles RAR4; the Android libarchive reader handles RAR5.
      * Native code only reads entries; all paths and writes remain under the existing bounds. */
-    private fun visitRar5(file:File,stop:()->Boolean,emit:(Entry,(OutputStream)->Unit)->Unit){
+    private fun visitNative(file:File,iso:Boolean,stop:()->Boolean,emit:(Entry,(OutputStream)->Unit)->Unit){
         try{
             val reader=Archive.readNew()
             try{
                 Archive.setCharset(reader,"UTF-8".toByteArray())
                 Archive.readSupportFilterNone(reader)
-                Archive.readSupportFormatRar5(reader)
+                if(iso)Archive.readSupportFormatIso9660(reader)else Archive.readSupportFormatRar5(reader)
                 Archive.readOpenFileName(reader,file.absolutePath.toByteArray(),65536L)
                 while(!stop()){
                     check()
                     val header=Archive.readNextHeader(reader)
                     if(header==0L)break
-                    require((Archive.format(reader) and Archive.FORMAT_BASE_MASK)==Archive.FORMAT_RAR_V5){"RAR5 inválido."}
+                    require((Archive.format(reader) and Archive.FORMAT_BASE_MASK)==(if(iso)Archive.FORMAT_ISO9660 else Archive.FORMAT_RAR_V5)){"Formato inválido."}
                     require(!ArchiveEntry.hardlinkIsSet(header)&&ArchiveEntry.symlink(header)==null){"RAR contém link interno não permitido."}
                     val type=ArchiveEntry.filetype(header)
                     require(type==ArchiveEntry.AE_IFREG||type==ArchiveEntry.AE_IFDIR){"RAR contém entrada especial não suportada."}
                     require(!ArchiveEntry.isEncrypted(header)){"RAR com senha não suportado."}
                     val raw=ArchiveEntry.pathnameUtf8(header)?:ArchiveEntry.pathname(header)?.let{Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(it)).toString()}?:error("Nome interno inválido.")
-                    val path=normalized(raw,true)?:continue
+                    val path=normalized(raw,!iso)?:continue
                     val size=if(ArchiveEntry.sizeIsSet(header))ArchiveEntry.size(header)else -1L
                     require(size>=0){"Tamanho RAR desconhecido."}
                     emit(Entry(path,type==ArchiveEntry.AE_IFDIR,size)){out->
@@ -139,8 +139,17 @@ internal object PandoraArchiveFormats {
                 }
                 Archive.readClose(reader)
             }finally{runCatching{Archive.free(reader)}}
-        }catch(e:LinkageError){throw java.io.IOException("Leitor RAR5 indisponível neste dispositivo.",e)}
-        catch(e:ArchiveException){throw java.io.IOException("Não foi possível ler o RAR5: arquivo corrompido, criptografado ou método não suportado. "+e.message.orEmpty().take(160),e)}
+        }catch(e:LinkageError){throw java.io.IOException("Leitor nativo de arquivo indisponível neste dispositivo.",e)}
+        catch(e:ArchiveException){throw java.io.IOException("Não foi possível ler o contêiner: arquivo corrompido, criptografado ou método não suportado. "+e.message.orEmpty().take(160),e)}
+    }
+    private val containerCache=LinkedHashMap<String,List<PandoraContainers.Entry>>(2,.75f,true)
+    private fun containerEntries(file:File):List<PandoraContainers.Entry>{
+        val stamp=key(file)
+        synchronized(containerCache){containerCache[stamp]?.let{return it}}
+        val value=PandoraContainers.read(file)
+        require(stamp==key(file)){"O contêiner mudou durante a leitura."}
+        synchronized(containerCache){containerCache[stamp]=value;while(containerCache.size>2)containerCache.remove(containerCache.keys.first())}
+        return value
     }
     /** Visitor invokes the writer only for entries whose data is requested.
      * Writer is valid only during the current callback. */
@@ -155,6 +164,18 @@ internal object PandoraArchiveFormats {
         }
         val lower=when(file.extension.lowercase()){ "cbr" -> "comic.rar"; "cb7" -> "comic.7z"; "cbt" -> "comic.tar"; "cbz" -> "comic.zip"; else -> file.name.lowercase() }
         when{
+            file.extension.equals("iso",true)&&PandoraContainers.hasRockRidge(file)->visitNative(file,true,stop,::emit)
+            PandoraContainers.supports(file)->{
+                val stamp=key(file)
+                for(item in containerEntries(file)){
+                    if(stop())break
+                    emit(Entry(item.name,item.folder,item.size)){out->
+                        require(stamp==key(file)){"O contêiner mudou durante a leitura."}
+                        PandoraContainers.copy(file,item,out,item.size)
+                        require(stamp==key(file)){"O contêiner mudou durante a leitura."}
+                    }
+                }
+            }
             file.extension.lowercase() in setOf("apk","xapk","apks")->{
                 // Android packages are read-only ZIP containers. CRC is
                 // checked without installing or interpreting executable data.
@@ -222,7 +243,7 @@ internal object PandoraArchiveFormats {
                     }
                 }
             }
-            lower.endsWith(".rar")&&isRar5(file)->visitRar5(file,stop,::emit)
+            lower.endsWith(".rar")&&isRar5(file)->visitNative(file,false,stop,::emit)
             lower.endsWith(".rar")->{
                 val options=com.github.junrar.ArchiveOptions.builder().maxDictionarySize(16L*1024*1024).build()
                 com.github.junrar.Archive(file,options).use{rar->

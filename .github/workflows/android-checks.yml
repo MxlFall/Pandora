@@ -2,9 +2,10 @@ name: Pandora Reconstruction Checks
 
 on:
   push:
-    branches: [reconstrucao/pandora-0.39, vibe/pandora-039-3f2f4d]
+    branches: [correcoes/pandora-0.42, reconstrucao/pandora-0.39, vibe/pandora-039-3f2f4d]
     paths:
       - 'app/**'
+      - 'tools/test-pandora-containers.py'
       - '!app/src/androidTest/**'
       - '*.gradle.kts'
       - 'gradle.properties'
@@ -37,6 +38,8 @@ jobs:
         run: |
           for script in app/src/main/assets/pandora/*.js; do node --check "$script" || exit 1; done
           node app/src/test/js/visual-regression.cjs
+      - name: Container and game metadata checks
+        run: python3 tools/test-pandora-containers.py
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'

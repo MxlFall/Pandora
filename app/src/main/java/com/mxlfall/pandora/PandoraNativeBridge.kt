@@ -225,6 +225,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         return JSONObject().put("ok",true).put("items",results).put("truncated",limited).toString()
     }
     private val archiveReader = Executors.newSingleThreadExecutor()
+    private val pspReader = Executors.newSingleThreadExecutor()
     private val archiveThumbWorker = Executors.newSingleThreadExecutor()
     private val pathLocks = PandoraFileTasks.locks
     // Large gallery indexing must never block real file operations or opening.
@@ -304,6 +305,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         activeSearchId=""
         searchWorker.shutdownNow()
         archiveReader.shutdownNow()
+        pspReader.shutdownNow()
         archiveThumbWorker.shutdownNow()
         mediaWorker.shutdownNow()
         catalogueWorker.shutdownNow()
@@ -383,6 +385,34 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         require(PandoraPathPolicy.isChild(root.canonicalPath,folder.canonicalPath)){"Destino inválido."}
         require(folder.isDirectory||folder.mkdirs()){"Não foi possível criar a pasta de exportações."}
         return folder
+    }
+    private fun openPspPreview(output:File){
+        activity.runOnUiThread{
+            if(activity.isFinishing||activity.isDestroyed||closed){PandoraPspMedia.release(output);return@runOnUiThread}
+            var temporaryBridge:PandoraNativeBridge?=null
+            var sessionToken:String?=null
+            val video=output.extension.equals("mp4",true)
+            try{
+                (activity as? PandoraWebActivity)?.returningFromInternalViewer=true
+                if(video){
+                    val bridge=PandoraNativeBridge(activity);temporaryBridge=bridge
+                    val path=bridge.mountExternalMedia(output)
+                    val token=PandoraMediaSessions.put(PandoraMediaSession(bridge,listOf(path),0,onClose={
+                        bridge.close();PandoraPspMedia.release(output)
+                    }))
+                    sessionToken=token
+                    activity.startActivity(Intent(activity,PandoraMediaActivity::class.java).putExtra("session",token))
+                }else{
+                    val token=PandoraDocumentSessions.put(PandoraDocumentSession(listOf(output),0,"audio",onClose={PandoraPspMedia.release(output)}))
+                    sessionToken=token
+                    activity.startActivity(Intent(activity,PandoraDocumentActivity::class.java).putExtra("session",token))
+                }
+            }catch(e:Exception){
+                sessionToken?.let{if(video)PandoraMediaSessions.take(it)else PandoraDocumentSessions.take(it)}
+                temporaryBridge?.close();PandoraPspMedia.release(output)
+                Toast.makeText(activity,e.message?:"Não foi possível abrir a prévia PSP.",Toast.LENGTH_LONG).show()
+            }
+        }
     }
     private data class NestedZip(val file:File,val depth:Int)
     private data class ExternalMedia(val token:String,val file:File)
@@ -651,10 +681,11 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         }
         val queue=when{
             command in setOf("packageInstall","moduleAppDetails")->packageWorker
-            command in setOf("mediaIndex","mediaIndexFull","mediaIndexProgressive")->mediaWorker
+            command in setOf("mediaIndex","mediaIndexFull","mediaIndexProgressive","mediaIndexCached")->mediaWorker
             command=="moduleIndex"||command=="moduleMetadata"->catalogueWorker
             command in setOf("directoryList","directoryListPage","folderCounts")->directoryReader
             command in setOf("selectionStats","selectionDetails")->statisticsReader
+            command=="pspPlayback"->pspReader
             command=="archiveThumbnails"->archiveThumbWorker
             command in setOf("archiveBrowse","archivePreview","archiveDirectory","archiveNested","archiveEncoding","archiveUnlock","archiveProperties","archiveSearch","archiveOpen")->archiveReader
             else->workers
@@ -1284,7 +1315,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         )}
         overlayFile(request)
         val spec=PandoraImageEditSpec(
-            rotation=request.optInt("rotation",0),
+            rotation=request.optInt("rotation",0),straighten=request.optInt("straighten",0),
             flipHorizontal=request.optBoolean("flipHorizontal",false),
             flipVertical=request.optBoolean("flipVertical",false),
             crop=crop,
@@ -1658,6 +1689,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 synchronized(indexSnapshotLock){check(!closed);gallerySnapshot?.release();gallerySnapshot=snapshot}
                 PandoraMediaIndex.progressive(activity,rootFiles,::registerThumbnail,snapshot::add)
             }
+            "mediaIndexCached" -> PandoraMediaIndex.cachedPreview(activity,rootFiles,::registerThumbnail)
             "mediaIndex" -> PandoraMediaIndex.preview(activity, rootFiles, ::registerThumbnail)
             "mediaIndexFull" -> PandoraMediaIndex.full(
                 activity, rootFiles, ::registerThumbnail,
@@ -1816,7 +1848,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val source=archiveFile(path)
                 checkArchiveRevision(source,request.optString("revision",""))
                 val entry=request.getString("entry")
-                require(entry.substringAfterLast('.').lowercase() in setOf("zip","rar","tar","gz","tgz","7z","bz2","tbz2","xz","txz","apk","xapk","apks")){"Selecione um compactado ou pacote interno."}
+                require(entry.substringAfterLast('.').lowercase() in setOf("zip","rar","tar","gz","tgz","7z","bz2","tbz2","xz","txz","apk","xapk","apks","rpa","iso")){"Selecione um compactado ou pacote interno."}
                 require(nestedZips.size<24){"Limite de ZIPs internos nesta sessão. Reinicie o aplicativo para liberar."}
                 val file=PandoraArchiveAccess.materialize(activity.cacheDir,source,entry)
                 // Verify the central directory before exposing the handle.
@@ -1824,6 +1856,21 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 val token=java.util.UUID.randomUUID().toString()
                 nestedZips[token]=NestedZip(file,depth)
                 JSONObject().put("ok",true).put("path",JSONArray().put("@nested").put(token)).toString()
+            }
+            "pspPlayback" -> {
+                val output=if(request.has("archivePath")){
+                    val source=archiveFile(request.getJSONArray("archivePath"))
+                    pathLocks.withReadPaths(listOf(source.canonicalPath)){
+                        checkArchiveRevision(source,request.optString("revision",""))
+                        val input=PandoraArchiveAccess.materialize(activity.cacheDir,source,request.getString("entry"))
+                        PandoraPspMedia.prepare(activity.cacheDir,input)
+                    }
+                }else{
+                    val source=readFile(request.getJSONArray("path"))
+                    pathLocks.withReadPaths(listOf(source.canonicalPath)){PandoraPspMedia.prepare(activity.cacheDir,source)}
+                }
+                openPspPreview(output)
+                success("Prévia PSP preparada.")
             }
             "archiveOpen" -> {
                 val source=archiveFile(request.getJSONArray("path"))

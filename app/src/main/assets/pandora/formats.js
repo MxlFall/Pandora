@@ -786,6 +786,14 @@ const PandoraFormats=(()=>{
    {
     "ext": "war",
     "description": "Web Application Archive"
+   },
+   {
+    "ext": "rpa",
+    "description": "Ren'Py Archive"
+   },
+   {
+    "ext": "iso",
+    "description": "Imagem ISO 9660 / Joliet / Rock Ridge"
    }
   ]
  },
@@ -896,6 +904,22 @@ const PandoraFormats=(()=>{
    {
     "ext": "save",
     "description": "Dados salvos"
+   },
+   {
+    "ext": "prx",
+    "description": "Módulo PSP"
+   },
+   {
+    "ext": "pmf",
+    "description": "Vídeo PSP (PSMF)"
+   },
+   {
+    "ext": "at3",
+    "description": "Áudio ATRAC"
+   },
+   {
+    "ext": "sfo",
+    "description": "Metadados PlayStation"
    }
   ]
  },

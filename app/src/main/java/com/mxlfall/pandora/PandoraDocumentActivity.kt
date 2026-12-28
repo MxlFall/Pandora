@@ -543,7 +543,12 @@ class PandoraDocumentActivity:ComponentActivity(){
             if(token!=generation)return@execute
             val result=try{Result.success(when(kind){
                 "text"->Rendered(PandoraDocumentFormats.count(source.length(),PandoraDocumentFormats.TEXT_BYTES),PandoraDocumentFormats.textPage(source,target))
-                "hex"->Rendered(PandoraDocumentFormats.count(source.length(),PandoraDocumentFormats.HEX_BYTES),PandoraDocumentFormats.hex(PandoraDocumentFormats.read(source,target*PandoraDocumentFormats.HEX_BYTES,PandoraDocumentFormats.HEX_BYTES),target*PandoraDocumentFormats.HEX_BYTES))
+                 "hex"->{
+                    val hex=PandoraDocumentFormats.hex(PandoraDocumentFormats.read(source,target*PandoraDocumentFormats.HEX_BYTES,PandoraDocumentFormats.HEX_BYTES),target*PandoraDocumentFormats.HEX_BYTES)
+                    val metadata=if(target==0L&&source.extension.lowercase() in setOf("bin","prx","elf","pmf","at3","sfo","rpyc"))
+                        runCatching{PandoraGameMetadata.describe(source)+"\n\n"}.getOrDefault("Cabeçalho inválido.\n\n")else ""
+                    Rendered(PandoraDocumentFormats.count(source.length(),PandoraDocumentFormats.HEX_BYTES),metadata+hex)
+                }
                 "docx","epub","fb2"->{
                     val content=bookPages?:PandoraBookReader.read(source,kind,cacheDir,chapterSink={title,start->bookChapters.add(title to start)}).also{bookPages=it}
                     Rendered(content.size.toLong(),content[target.coerceIn(0,content.lastIndex.toLong()).toInt()])

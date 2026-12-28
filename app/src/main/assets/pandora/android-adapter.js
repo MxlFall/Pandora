@@ -776,7 +776,7 @@
   const galleryCache=new Map();
   let galleryScan=null,galleryError='',galleryTruncated=false;
   function releaseIndexSnapshot(id){try{android.releaseIndexSnapshot(id)}catch(_){}}
-  function shouldPublishIndex(scan,now){return scan.rows.length>scan.publishedCount&&(scan.publishedCount===0||now-scan.lastPublish>=1200);}
+  function shouldPublishIndex(scan,now){return scan.publishedCount===0&&scan.rows.length>0;}
   // The native scanner publishes stable append-only offsets. Never silently skip rows or poll an invalid terminal result forever.
   function validateIndexPage(scan,batch){
     if(!batch||batch.ok!==true){if(batch&&batch.pending===true&&!scan.nativeDone)return null;throw Error(batch&&batch.message||'Página de índice indisponível.');}
@@ -835,6 +835,18 @@
     mediaStatus=scan.keepOld?'partial':'loading';
     callbacks.set(scan.id,response=>{scan.nativeDone=true;if(galleryScan===scan){scan.result=validateIndexResult(response,scan.offset);pollGalleryIndex(scan)}else releaseIndexSnapshot(scan.id)});
     try{
+      // On a cold launch, display one bounded, revalidated disk snapshot first.
+      // Both commands use the same native worker, so cache publication cannot
+      // race the final reconciliation. No thumbnail URL is persisted in the cache.
+      if(!scan.keepOld){
+        const cacheId=scan.id+'c';
+        callbacks.set(cacheId,result=>{
+          if(galleryScan!==scan||scan.publishedCount||!result||!result.ok||!Array.isArray(result.items))return;
+          const rows=normalizeMedia(result.items);
+          if(rows.length){scan.keepOld=true;publishGalleryRows(rows,'partial');}
+        });
+        try{android.submit(cacheId,'mediaIndexCached','{}')}catch(_){callbacks.delete(cacheId)}
+      }
       android.submit(scan.id,'mediaIndexProgressive',JSON.stringify({scanId:scan.id}));
       scan.timer=setInterval(()=>pollGalleryIndex(scan),450);
     }catch(e){
@@ -909,8 +921,8 @@
     if(!indexedMedia.length)
       return '<div class="empty-message">Nenhuma mídia localizada pelo índice. O Pandora também verificou as pastas acessíveis.<p><button class="action" data-gallery-rescan>Verificar novamente</button></p></div>';
     const html=originalGalleryHTML(tab,query);
-    const banner=(mediaStatus==='partial'?'<p class="module-note">Indexando mídias… '+indexedMedia.length+' localizada(s).</p>':'')+(galleryError?'<p class="module-note">'+esc(galleryError)+'</p>':galleryTruncated?'<p class="module-note">Busca limitada. Alguns arquivos podem não aparecer.</p>':'');
-    if(tab._galleryFrame)tab._galleryFrame.prefix=banner+tab._galleryFrame.prefix;
+    const banner=(mediaStatus==='partial'?'<p class="module-note">Atualizando biblioteca…</p>':'')+(galleryError?'<p class="module-note">'+esc(galleryError)+'</p>':galleryTruncated?'<p class="module-note">Busca limitada. Alguns arquivos podem não aparecer.</p>':'');
+    if(tab._galleryFrame)tab._galleryFrame.banner=banner;
     return banner+html;
   };
   $('pages').addEventListener('click', event => {
@@ -958,14 +970,14 @@
   };
   // Delay the first media scan until the gallery is opened.
 
-  const documentTextExtensions=new Set('txt log md markdown csv tsv json jsonl xml html htm css js jsx ts tsx py lua kt kts java c h cpp hpp cs rs go rb php sh bash bat cmd ini cfg conf yaml yml toml sql srt vtt ass ssa svgcode properties gradle gitignore env'.split(' '));
+  const documentTextExtensions=new Set('txt log md markdown csv tsv json jsonl xml html htm css js jsx ts tsx py lua kt kts java c h cpp hpp cs rs go rb php sh bash bat cmd ini cfg conf yaml yml toml sql srt vtt ass ssa svgcode properties gradle gitignore env rpy ks'.split(' '));
   const documentAudioExtensions=new Set('mp3 wav flac ogg oga opus aac m4a m4b amr aiff aif wma ac3 eac3'.split(' '));
   function documentKind(name,type){
     const ext=name.split('.').pop().toLowerCase();
     if(ext==='pdf')return 'pdf';if(['cbz','cbr','cb7','cbt'].includes(ext))return 'cbz';if(['docx','epub','fb2'].includes(ext))return ext;
     if(documentTextExtensions.has(ext)||type==='text'||type==='code')return 'text';
     if(documentAudioExtensions.has(ext)||type==='audio')return 'audio';
-    if(['bin','dat','hex','rom','rawbin','dump'].includes(ext))return 'hex';
+    if(['bin','dat','hex','rom','rawbin','dump','prx','elf','pmf','at3','sfo','rpyc'].includes(ext))return 'hex';
     return null;
   }
   function openDocument(name,type,path,mode='auto'){
@@ -976,6 +988,14 @@
     const queue=kind==='audio'&&path[0]!=='Lixeira'?itemList(current()).filter(f=>documentKind(f.name,f.type)==='audio').slice(0,500).map(f=>filePath(path,f.name)):[];
     perform('documentViewer',{path:full,mode:kind,queue},r=>{if(!r.ok)toast(r.message||'Não foi possível abrir.')});
     return true;
+  }
+  function pspOpenDialog(name,payload,inspect){
+    modal('Arquivo PSP','<div class="special-file">'+iconLabel('file',esc(name))+'</div><p class="note">A reprodução usa uma cópia temporária preparada offline; o original permanece intacto.</p><div class="dialog-actions"><button class="action secondary" data-psp-inspect>Informações</button><button class="action" data-psp-play>Reproduzir</button></div>');
+    $('modalBody').querySelector('[data-psp-inspect]').onclick=()=>{closeModal();inspect()};
+    $('modalBody').querySelector('[data-psp-play]').onclick=()=>{
+      closeModal();toast('Preparando mídia PSP…');
+      perform('pspPlayback',payload,r=>{if(!r.ok){toast(r.message||'Decodificador indisponível.');inspect()}});
+    };
   }
   openInternalFile = function(name, type, path) {
     if(path[0]==='Lixeira'){
@@ -990,8 +1010,9 @@
       toast('Este módulo ainda não tem acesso nativo a esses arquivos.');
       return;
     }
+    if(/\.(pmf|at3)$/i.test(name)){pspOpenDialog(name,{path:filePath(path,name)},()=>openDocument(name,type,path,'hex'));return}
     if(isPackageContainer(name)){packageOpenDialog(name,filePath(path,name));return}
-    if(/\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz|cbz|cbr|cb7|cbt)$/i.test(name)) { nativeArchiveList(path,name);return; }
+    if(/\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz|rpa|iso|cbz|cbr|cb7|cbt)$/i.test(name)) { nativeArchiveList(path,name);return; }
     const mediaType=PandoraFormats.identify(name,type).type;
     if(mediaType==='image'||mediaType==='video'){nativeFolderMedia(name,path,mediaType);return}
     if(openDocument(name,mediaType,path))return;
@@ -1720,13 +1741,14 @@
   function zipPreview(tab,entry){
     const z=tab.archive;
     if(z.locked){unlockArchive(tab);return}
+    if(/\.(pmf|at3)$/i.test(entry.name)){const request={path:z.path,entry:entry.path,revision:z.revision||''};pspOpenDialog(entry.name,{archivePath:z.path,entry:entry.path,revision:z.revision||''},()=>perform('archiveOpen',request,r=>{if(!r.ok)toast(r.message)}));return}
     if(isPackageContainer(entry.name)){
       if(/\.apk$/i.test(entry.name)){
         packageActionDialog(entry.name,()=>openNestedArchive(tab,entry),()=>installArchiveApk(tab,entry));
       }else openNestedArchive(tab,entry);
       return;
     }
-    if(/\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz)$/i.test(entry.name)){openNestedArchive(tab,entry);return}
+    if(/\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz|rpa|iso)$/i.test(entry.name)){openNestedArchive(tab,entry);return}
     if(['image','video'].includes(entry.type)){
       const queue=archiveItems(tab,searchQuery(tab)).filter(f=>['image','video'].includes(f.type));
       let index=queue.findIndex(f=>f.path===entry.path);
@@ -1757,7 +1779,7 @@
     const names=c.items.map(item=>item.name);
     const password=((()=>{var _$; return (_$ = $('extractPassword')) == null ? void 0 : _$.value})())||'';
     if(password){toast('Abra o ZIP, informe a senha em Opções e extraia os itens selecionados.');return}
-    if(names.some(n=>!/\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz|cbz|cbr|cb7|cbt)$/i.test(n))){
+    if(names.some(n=>!/\.(zip|rar|tar|gz|tgz|7z|bz2|tbz2|xz|txz|rpa|iso|cbz|cbr|cb7|cbt)$/i.test(n))){
       toast('Selecione arquivos compactados compatíveis.');return;
     }
     const separate=Boolean(((()=>{var _$; return (_$ = $('extractFolders')) == null ? void 0 : _$.checked})()));
@@ -2137,7 +2159,7 @@
       }
     }catch(e){scan.result={ok:false,message:e.message||'Falha na leitura do índice.'}}
     const now=Date.now();
-    if(!scan.keepOld&&shouldPublishIndex(scan,now)){scan.publishedCount=scan.rows.length;scan.lastPublish=now;publishModuleRows(scan.rows.slice());moduleRenderIfVisible()}
+    if(!scan.keepOld&&scan.rows.length>scan.publishedCount&&(scan.publishedCount===0||now-scan.lastPublish>=1200)){scan.publishedCount=scan.rows.length;scan.lastPublish=now;publishModuleRows(scan.rows.slice());moduleRenderIfVisible()}
     if(scan.result&&(!scan.result.ok||scan.offset>=Number(scan.result.count||0))){
       clearInterval(scan.timer);moduleScan=null;
       if(scan.nativeDone)releaseIndexSnapshot(scan.id);
@@ -2618,7 +2640,7 @@
     }
     if(t.title==='Compactados'){
       moduleDialogRow=r;
-      if(['zip','rar','7z','tar','gz','tgz','bz2','tbz2','xz','txz','tar.gz','tar.bz2','tar.xz','cbz','cbr','cb7','cbt'].includes(r.ext)){openZipTab(r.path,r.name);return}
+      if(['zip','rar','7z','tar','gz','tgz','bz2','tbz2','xz','txz','tar.gz','tar.bz2','tar.xz','cbz','cbr','cb7','cbt','rpa','iso'].includes(r.ext)){openZipTab(r.path,r.name);return}
       modal('Compactado','<p>'+esc(r.name)+'</p><p>Formato indisponível no leitor interno.</p><button class="action" data-module-external="'+r.id+'">Abrir com outro aplicativo</button>');return;
     }
     if(r.kind==='audio'){

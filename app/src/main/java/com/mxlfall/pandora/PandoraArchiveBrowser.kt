@@ -96,6 +96,16 @@ internal object PandoraArchiveBrowser {
     }
 
     fun list(file: File, folder: String, offset: Int): JSONObject {
+        if(PandoraArchiveFormats.special(file)){
+            val response=PandoraArchiveFormats.directory(file,folder,offset)
+            val items=response.getJSONArray("items");val entries=JSONArray()
+            for(i in 0 until items.length()){
+                val item=items.getJSONArray(i);val name=item.getString(0)
+                entries.put(JSONObject().put("name",name).put("path",if(folder.isEmpty())name else "$folder/$name")
+                    .put("folder",item.getBoolean(1)).put("size",item.getLong(2)))
+            }
+            return response.put("entries",entries)
+        }
         val page = children(file, folder, offset)
         val result = JSONArray()
         page.items.forEach { result.put(JSONObject().put("name", it.name)

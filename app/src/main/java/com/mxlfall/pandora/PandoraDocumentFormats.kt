@@ -5,7 +5,7 @@ import java.io.RandomAccessFile
 import java.util.Locale
 
 internal object PandoraDocumentFormats {
-    private val text="txt log md markdown csv tsv json jsonl xml html htm css js jsx ts tsx py lua kt kts java c h cpp hpp cs rs go rb php sh bash bat cmd ini cfg conf yaml yml toml sql srt vtt ass ssa properties gradle gitignore env".split(' ').toSet()
+    private val text="txt log md markdown csv tsv json jsonl xml html htm css js jsx ts tsx py lua kt kts java c h cpp hpp cs rs go rb php sh bash bat cmd ini cfg conf yaml yml toml sql srt vtt ass ssa properties gradle gitignore env rpy ks".split(' ').toSet()
     private val audio="mp3 wav flac ogg oga opus aac m4a m4b amr aiff aif wma ac3 eac3".split(' ').toSet()
     fun kind(name:String,mode:String="auto"):String? {
         if(mode!="auto")return mode.takeIf{it in setOf("text","pdf","cbz","audio","hex","docx","epub","fb2")}
@@ -13,7 +13,7 @@ internal object PandoraDocumentFormats {
         return when(ext) {
             "pdf"->"pdf";"cbz","cbr","cb7","cbt"->"cbz";"docx"->"docx";"epub"->"epub";"fb2"->"fb2"
             in text->"text";in audio->"audio"
-            "bin","dat","hex","rom","rawbin","dump"->"hex"
+            "bin","dat","hex","rom","rawbin","dump","prx","elf","pmf","at3","sfo","rpyc"->"hex"
             else->null
         }
     }

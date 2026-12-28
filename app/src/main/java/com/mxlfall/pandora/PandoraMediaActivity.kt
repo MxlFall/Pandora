@@ -736,7 +736,7 @@ class PandoraMediaActivity:ComponentActivity(){
         }catch(e:Exception){loadingPreview.visibility=View.GONE;releasePlayer();setStatus(e.message?:"Reprodução indisponível.",true)}
     }
     private fun themeImageColor()=palette.surface
-    private var layerDialog:AlertDialog?=null
+    private var layerDialog:android.app.Dialog?=null
     private var layerJob:java.util.concurrent.Future<*>?=null
     private data class PanelLayer(val name:String,val visible:Boolean,val opacity:Int,val mode:String,val section:Int)
     private data class PanelNode(val index:Int,val parents:List<Int>,val depth:Int)
@@ -838,51 +838,84 @@ class PandoraMediaActivity:ComponentActivity(){
         val all=nodes.map{it.index}.toSet()
         val rasterCount=nodes.count{doc.layers.getValue(it.index).section==0}
         val collapsed=mutableSetOf<Int>()
+        var selected=nodes.firstOrNull()?.index
         fun effectiveCount(selection:Set<Int>)=doc.effectiveCount(selection)
-        val (w,h)=doc.dimensions(350_000L,720)
-        val panel=row(false).apply{
-            setPadding(dp(10),dp(8),dp(10),dp(8))
-            background=GradientDrawable().apply{setColor(palette.background);cornerRadius=dp(12).toFloat();setStroke(dp(1),palette.line)}
+        val (w,h)=doc.dimensions(1_000_000L,1280)
+        val panel=row(false).apply{setBackgroundColor(palette.background)}
+        val head=row(true).apply{setBackgroundColor(palette.card)}
+        val title=label(doc.file.name,13f).apply{
+            setTextColor(palette.ink);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
         }
-        panel.addView(label(doc.file.name,12f).apply{setTextColor(palette.muted);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END})
+        val dialog=android.app.Dialog(this,palette.style).apply{
+            requestWindowFeature(Window.FEATURE_NO_TITLE);setCanceledOnTouchOutside(false)
+        }
+        head.addView(iconButton(R.drawable.mv_back,"Voltar"){dialog.dismiss()},LinearLayout.LayoutParams(dp(48),dp(52)))
+        head.addView(title,LinearLayout.LayoutParams(0,dp(52),1f))
+        val export=button("PNG","Exportar camadas visíveis"){}.apply{isEnabled=false;setTextColor(palette.accent)}
+        head.addView(export,LinearLayout.LayoutParams(dp(68),dp(52)))
+        panel.addView(head,LinearLayout.LayoutParams(-1,dp(52)))
+        val workspace=row(true)
         val preview=MediaZoomView(this).apply{
-            background=CheckerBackground(dp(12));contentDescription="Composição das camadas visíveis; use pinça para zoom"
+            background=CheckerBackground(dp(14));contentDescription="Composição das camadas visíveis; use pinça para zoom"
         }
-        preview.setOnTouchListener{_,event->
-            when(event.actionMasked){
-                MotionEvent.ACTION_DOWN->preview.parent?.requestDisallowInterceptTouchEvent(true)
-                MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->preview.parent?.requestDisallowInterceptTouchEvent(false)
-            }
-            false
+        workspace.addView(preview,LinearLayout.LayoutParams(0,-1,1f))
+        val rail=row(false).apply{
+            gravity=Gravity.TOP;setBackgroundColor(palette.surface);setPadding(dp(3),dp(3),dp(3),dp(3))
         }
-        panel.addView(preview,LinearLayout.LayoutParams(-1,dp(220)))
-        val previewTools=row(true)
-        previewTools.addView(button("Ajustar zoom"){preview.resetZoom()},LinearLayout.LayoutParams(0,dp(48),1f))
-        val checker=CheckBox(this).apply{text="Quadriculado";isChecked=true;setTextColor(palette.ink);minimumHeight=dp(48)}
-        checker.setOnCheckedChangeListener{_,checked->preview.background=if(checked)CheckerBackground(dp(12))else android.graphics.drawable.ColorDrawable(palette.surface)}
-        previewTools.addView(checker,LinearLayout.LayoutParams(0,dp(48),1f))
-        panel.addView(previewTools)
-        val status=label("",12f).apply{setTextColor(palette.ink)}
-        panel.addView(status)
-        val tools=row(true)
-        val list=row(false)
-        val checks=linkedMapOf<Int,CheckBox>()
+        val railWidth=(resources.displayMetrics.widthPixels/resources.displayMetrics.density*.31f).toInt().coerceIn(112,170)
+        workspace.addView(rail,LinearLayout.LayoutParams(dp(railWidth),-1))
+        val railTitle=label("Camadas · $rasterCount",12f).apply{setTextColor(palette.ink);gravity=Gravity.CENTER}
+        rail.addView(railTitle,LinearLayout.LayoutParams(-1,dp(34)))
+        val list=row(false).apply{gravity=Gravity.TOP}
+        val scroller=ScrollView(this).apply{isFillViewport=false;addView(list)}
+        rail.addView(scroller,LinearLayout.LayoutParams(-1,0,1f))
+        panel.addView(workspace,LinearLayout.LayoutParams(-1,0,1f))
+        val pager=row(true)
+        val pageLabel=label("",11f).apply{gravity=Gravity.CENTER;setTextColor(palette.muted)}
+        val back=button("‹","Camadas anteriores"){}
+        val next=button("›","Próximas camadas"){}
+        pager.addView(back,LinearLayout.LayoutParams(dp(35),dp(42)))
+        pager.addView(pageLabel,LinearLayout.LayoutParams(0,dp(42),1f))
+        pager.addView(next,LinearLayout.LayoutParams(dp(35),dp(42)))
+        rail.addView(pager)
+        val status=label("Compondo…",12f).apply{setTextColor(palette.muted);maxLines=2;setPadding(dp(10),dp(3),dp(10),dp(3))}
+        panel.addView(status,LinearLayout.LayoutParams(-1,dp(40)))
+        val tools=row(true).apply{setBackgroundColor(palette.card)}
+        val restore=button("Restaurar","Restaurar visibilidade original"){}
+        val isolate=button("Isolar","Isolar camada selecionada"){}
+        val more=button("Opções","Opções de camadas"){}
+        listOf(restore,isolate,more).forEach{tools.addView(it,LinearLayout.LayoutParams(0,dp(48),1f))}
+        panel.addView(tools,LinearLayout.LayoutParams(-1,dp(48)))
+        val eyes=linkedMapOf<Int,ImageButton>()
+        val cards=linkedMapOf<Int,View>()
         val thumbWorker=Executors.newSingleThreadExecutor()
         var thumbJob:java.util.concurrent.Future<*>?=null
         var thumbRevision=0;var start=0
         val thumbs=mutableListOf<Bitmap>()
         var ordered=nodes.map{it.index}
-        val pageSize=12
-        val scroller=ScrollView(this).apply{addView(list)}
-        var updating=false;var closed=false;var revision=0
+        val pageSize=16
+        var closed=false;var revision=0
         var shown:Bitmap?=null;var rendered=false;var handedOff=false;var previewReady=false
-        lateinit var dialog:AlertDialog
+        var checker=true
+        fun updateEyes(){
+            eyes.forEach{(i,eye)->
+                val enabled=i in visible
+                eye.setImageResource(if(enabled)R.drawable.ed_eye else R.drawable.ed_eye_off)
+                eye.setColorFilter(if(enabled)palette.accent else palette.muted)
+                eye.contentDescription=(if(enabled)"Ocultar " else "Mostrar ")+doc.layers.getValue(i).name
+                eye.isSelected=enabled
+            }
+            cards.forEach{(i,card)->card.background=GradientDrawable().apply{
+                setColor(if(i==selected)palette.card else palette.surface);cornerRadius=dp(7).toFloat()
+                setStroke(dp(if(i==selected)2 else 1),if(i==selected)palette.accent else palette.line)
+            }}
+            isolate.isEnabled=selected!=null
+        }
         fun refresh(){
             if(closed)return
             val token=++revision;val selection=visible.toSet()
-            layerJob?.cancel(true);rendered=false
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled=false
-            status.text="${effectiveCount(selection)} / $rasterCount visíveis · Atualizando…"
+            layerJob?.cancel(true);rendered=false;export.isEnabled=false
+            status.text=effectiveCount(selection).toString()+" / "+rasterCount+" visíveis · Atualizando…"
             layerJob=executor.submit{
                 val bitmap=try{Bitmap.createBitmap(doc.render(selection,w,h),w,h,Bitmap.Config.ARGB_8888)}
                 catch(_:Exception){null}catch(_:OutOfMemoryError){null}
@@ -892,32 +925,21 @@ class PandoraMediaActivity:ComponentActivity(){
                     preview.setImageBitmap(bitmap)
                     if(!previewReady){preview.resetZoom();previewReady=true}
                     shown?.recycle();shown=bitmap
-                    status.text="${effectiveCount(selection)} / $rasterCount visíveis · ${doc.width} × ${doc.height}"+doc.backgroundLabel+doc.validationLabel
-                    rendered=true;dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled=true
+                    status.text=effectiveCount(selection).toString()+" / "+rasterCount+" visíveis · "+doc.width+" × "+doc.height+doc.backgroundLabel
+                    rendered=true;export.isEnabled=true
                 }
             }
         }
-        fun select(values:Set<Int>){
-            visible.clear();visible.addAll(values);updating=true
-            checks.forEach{(i,check)->check.isChecked=i in visible};updating=false;refresh()
+        fun select(values:Set<Int>){visible.clear();visible.addAll(values);updateEyes();refresh()}
+        fun details(i:Int){
+            val layer=doc.layers.getValue(i)
+            AlertDialog.Builder(this).setTitle(layer.name)
+                .setMessage("Opacidade: "+(layer.opacity*100/255)+"%\nModo: "+layer.mode.trim()+doc.validationLabel)
+                .setPositiveButton("Voltar",null).show()
         }
-        tools.addView(button("Todas"){select(all)},LinearLayout.LayoutParams(0,dp(44),1f))
-        tools.addView(button("Nenhuma"){select(emptySet())},LinearLayout.LayoutParams(0,dp(44),1f))
-        tools.addView(button("Restaurar"){select(original)},LinearLayout.LayoutParams(0,dp(44),1f))
-        panel.addView(tools)
-        val pager=row(true)
-        val pageLabel=label("",12f).apply{gravity=Gravity.CENTER;setTextColor(palette.ink)}
-        val back=button("‹","Camadas anteriores"){}
-        val next=button("›","Próximas camadas"){}
-        pager.addView(back,LinearLayout.LayoutParams(dp(44),dp(40)))
-        pager.addView(pageLabel,LinearLayout.LayoutParams(0,dp(40),1f))
-        pager.addView(next,LinearLayout.LayoutParams(dp(44),dp(40)))
-        panel.addView(pager)
-        panel.addView(scroller,LinearLayout.LayoutParams(-1,dp(220)))
         fun clearThumbs(){
             ++thumbRevision;thumbJob?.cancel(true);thumbJob=null
-            list.removeAllViews();checks.clear()
-            thumbs.forEach{it.recycle()};thumbs.clear()
+            list.removeAllViews();eyes.clear();cards.clear();thumbs.forEach{it.recycle()};thumbs.clear()
         }
         fun showGroup(){
             clearThumbs()
@@ -925,52 +947,47 @@ class PandoraMediaActivity:ComponentActivity(){
             ordered=nodes.filter{node->node.parents.none{it in collapsed}}.map{it.index}
             start=start.coerceAtMost(((ordered.size-1).coerceAtLeast(0)/pageSize)*pageSize)
             val end=minOf(start+pageSize,ordered.size)
-            pageLabel.text=(start+1).toString()+"–"+end+" / "+ordered.size
+            pageLabel.text=if(ordered.isEmpty())"0" else (start+1).toString()+"–"+end
             back.isEnabled=start>0;next.isEnabled=end<ordered.size
             val positions=ordered.subList(start,end).toList()
             val images=positions.map{i->
-                val layer=doc.layers.getValue(i)
-                val node=byIndex.getValue(i)
+                val layer=doc.layers.getValue(i);val node=byIndex.getValue(i)
                 val isGroup=layer.section in 1..2
-                val item=row(true).apply{setPadding(dp(minOf(3,node.depth)*10),0,0,0)}
-                val image=ImageView(this).apply{
+                val item=row(false).apply{
+                    gravity=Gravity.TOP;setPadding(dp(4+minOf(2,node.depth)*3),dp(3),dp(4),dp(3));isClickable=true
+                    setOnClickListener{selected=i;updateEyes()};setOnLongClickListener{details(i);true}
+                }
+                cards[i]=item
+                val heading=row(true)
+                val name=label((if(isGroup)(if(i in collapsed)"› "else "⌄ ")else "")+layer.name,11f).apply{
+                    setTextColor(palette.ink);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
+                    contentDescription="Selecionar "+layer.name
+                    setOnClickListener{selected=i;if(isGroup){if(!collapsed.add(i))collapsed.remove(i);showGroup()}else updateEyes()}
+                }
+                heading.addView(name,LinearLayout.LayoutParams(0,dp(44),1f))
+                val eye=ImageButton(this).apply{
+                    background=ColorDrawable(Color.TRANSPARENT);setPadding(dp(8),dp(8),dp(8),dp(8));scaleType=ImageView.ScaleType.FIT_CENTER
+                    setOnClickListener{if(!visible.add(i))visible.remove(i);updateEyes();refresh()}
+                }
+                eyes[i]=eye;heading.addView(eye,LinearLayout.LayoutParams(dp(44),dp(44)));item.addView(heading)
+                val thumb=ImageView(this).apply{
                     scaleType=ImageView.ScaleType.FIT_CENTER;background=CheckerBackground(dp(5))
-                    setImageResource(R.drawable.mv_image)
-                    contentDescription=if(isGroup)(if(i in collapsed)"Expandir "else "Recolher ")+layer.name else "Miniatura de "+layer.name
-                    if(isGroup){
-                        setImageResource(R.drawable.mv_folder)
-                        setOnClickListener{if(!collapsed.add(i))collapsed.remove(i);showGroup()}
-                    }
+                    setImageResource(if(isGroup)R.drawable.mv_folder else R.drawable.mv_image)
+                    contentDescription="Miniatura de "+layer.name
+                    setOnClickListener{selected=i;if(isGroup){if(!collapsed.add(i))collapsed.remove(i);showGroup()}else updateEyes()}
+                    setOnLongClickListener{details(i);true}
                 }
-                item.addView(image,LinearLayout.LayoutParams(dp(44),dp(44)))
-                val check=CheckBox(this).apply{isChecked=i in visible;text=(if(isGroup)(if(i in collapsed)"› "else "⌄ ")else "")+layer.name;setTextColor(palette.ink);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
-                check.setOnCheckedChangeListener{_,checked->
-                    if(!updating){if(checked)visible.add(i)else visible.remove(i);refresh()}
-                }
-                check.setOnLongClickListener{
-                    AlertDialog.Builder(this).setTitle(layer.name)
-                        .setMessage("Opacidade: "+(layer.opacity*100/255)+"%\nModo: "+layer.mode.trim())
-                        .setPositiveButton("Voltar",null).show();true
-                }
-                checks[i]=check
-                item.addView(check,LinearLayout.LayoutParams(0,dp(48),1f))
-                item.addView(button("Isolar","Isolar "+layer.name){
-                    val chosen=(node.parents+ i).toMutableSet()
-                    if(isGroup)nodes.filter{i in it.parents}.forEach{chosen.add(it.index)}
-                    select(chosen)
-                },LinearLayout.LayoutParams(dp(72),dp(44)))
-                list.addView(item)
-                image
+                item.addView(thumb,LinearLayout.LayoutParams(-1,dp(62)))
+                list.addView(item,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(4)})
+                thumb
             }
-            scroller.scrollTo(0,0)
+            updateEyes();scroller.scrollTo(0,0)
             thumbJob=thumbWorker.submit{
                 for((j,i) in positions.withIndex()){
                     if(Thread.currentThread().isInterrupted)break
                     if(doc.layers.getValue(i).section!=0)continue
-                    val bitmap=try{
-                        val thumb=doc.thumbnail(i)
-                        Bitmap.createBitmap(thumb.pixels,thumb.width,thumb.height,Bitmap.Config.ARGB_8888)
-                    }catch(_:Exception){null}catch(_:OutOfMemoryError){null}
+                    val bitmap=try{val t=doc.thumbnail(i);Bitmap.createBitmap(t.pixels,t.width,t.height,Bitmap.Config.ARGB_8888)}
+                    catch(_:Exception){null}catch(_:OutOfMemoryError){null}
                     if(bitmap!=null){
                         if(Thread.currentThread().isInterrupted){bitmap.recycle();break}
                         runOnUiThread{
@@ -981,30 +998,51 @@ class PandoraMediaActivity:ComponentActivity(){
                 }
             }
         }
+        restore.setOnClickListener{select(original)}
+        isolate.setOnClickListener{
+            val i=selected?:return@setOnClickListener
+            val node=byIndex.getValue(i);val chosen=(node.parents+i).toMutableSet()
+            if(doc.layers.getValue(i).section in 1..2)nodes.filter{i in it.parents}.forEach{chosen.add(it.index)}
+            select(chosen)
+        }
+        more.setOnClickListener{
+            val actions=listOf("Mostrar todas","Ocultar todas","Ajustar zoom",if(checker)"Fundo sólido"else "Fundo quadriculado","Detalhes da camada")
+            AlertDialog.Builder(this).setTitle("Camadas").setItems(actions.toTypedArray()){_,which->
+                when(which){0->select(all);1->select(emptySet());2->preview.resetZoom()
+                    3->{checker=!checker;preview.background=if(checker)CheckerBackground(dp(14))else ColorDrawable(palette.background)}
+                    4->selected?.let{details(it)}
+                }
+            }.show()
+        }
         back.setOnClickListener{start=(start-pageSize).coerceAtLeast(0);showGroup()}
         next.setOnClickListener{if(start+pageSize<ordered.size){start+=pageSize;showGroup()}}
-        dialog=AlertDialog.Builder(this).setTitle("Camadas · "+rasterCount).setView(ScrollView(this).apply{addView(panel)})
-            .setNegativeButton("Voltar",null).setPositiveButton("Salvar imagem PNG",null).create()
+        dialog.setContentView(panel)
         dialog.setOnDismissListener{
             closed=true;++revision;layerJob?.cancel(true);layerJob=null;preview.setImageDrawable(null);preview.closeRegions();shown?.recycle()
             clearThumbs();thumbWorker.shutdownNow()
             if(!handedOff)doc.release()
             if(layerDialog===dialog)layerDialog=null
         }
-        layerDialog=dialog;dialog.show();showGroup()
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+        layerDialog=dialog;dialog.show()
+        dialog.window?.apply{setBackgroundDrawable(ColorDrawable(palette.background));setDimAmount(0f);setLayout(-1,-1)}
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(panel){view,insets->
+            val bars=insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(bars.left,bars.top,bars.right,bars.bottom);insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(panel)
+        showGroup()
+        export.setOnClickListener{
             if(!rendered)return@setOnClickListener
             val selection=visible.toSet()
             val reduced=doc.dimensions(3_000_000L,2048)
             val full=doc.width to doc.height
             val sizes=listOf(full,reduced).distinct()
-            val labels=sizes.mapIndexed{i,(w,h)->(if(i==0)"Original"else "Reduzida")+" · "+w+" × "+h}
-            var selected=0
+            val labels=sizes.mapIndexed{i,(width,height)->(if(i==0)"Original"else "Reduzida")+" · "+width+" × "+height}
+            var resolution=0
             AlertDialog.Builder(this).setTitle("Resolução do PNG · "+effectiveCount(selection)+" camadas")
-                .setSingleChoiceItems(labels.toTypedArray(),0){_,which->selected=which}
+                .setSingleChoiceItems(labels.toTypedArray(),0){_,which->resolution=which}
                 .setNegativeButton("Cancelar",null).setPositiveButton("Salvar"){_,_->
-                    val (ew,eh)=sizes[selected]
-                    handedOff=true;dialog.dismiss();exportLayerSelection(doc,selection,ew,eh)
+                    val (ew,eh)=sizes[resolution];handedOff=true;dialog.dismiss();exportLayerSelection(doc,selection,ew,eh)
                 }.show()
         }
         refresh()

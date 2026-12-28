@@ -80,6 +80,8 @@ jobs:
           grep -Fx "targetSdkVersion:'35'" "$RUNNER_TEMP/badging.txt"
           if [[ "$GITHUB_REF_NAME" == reconstrucao/pandora-0.39 || "$GITHUB_REF_NAME" == vibe/pandora-039-3f2f4d ]]; then
             grep -F "versionCode='86' versionName='0.40'" "$RUNNER_TEMP/badging.txt"
+          elif [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.42 ]]; then
+            grep -F "versionCode='88' versionName='0.42'" "$RUNNER_TEMP/badging.txt"
           elif [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.41 ]]; then
             grep -F "versionCode='87' versionName='0.41'" "$RUNNER_TEMP/badging.txt"
           fi
@@ -94,6 +96,6 @@ jobs:
           retention-days: 15
 
   check-upgrade:
-    if: github.ref_name == 'reconstrucao/pandora-0.39' || github.ref_name == 'vibe/pandora-039-3f2f4d' || github.ref_name == 'correcoes/pandora-0.41'
+    if: github.ref_name == 'reconstrucao/pandora-0.39' || github.ref_name == 'vibe/pandora-039-3f2f4d' || github.ref_name == 'correcoes/pandora-0.41' || github.ref_name == 'correcoes/pandora-0.42'
     needs: assemble-release
     uses: ./.github/workflows/android-upgrade.yml

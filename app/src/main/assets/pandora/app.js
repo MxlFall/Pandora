@@ -1292,6 +1292,29 @@ function watchGalleryContinuation(){
 }
 // Append only when every previously rendered card and the layout are unchanged.
 function galleryCanAppend(previous,next){return !!previous&&!!next&&previous.prefix===next.prefix&&next.cards.length>previous.cards.length&&previous.cards.every((card,index)=>card===next.cards[index])}
+// Reconcile bounded gallery cards by their stable markup. Move existing DOM
+// nodes rather than recreating decoded images, even when sort order changes.
+function galleryReconcile(section,grid,previous,next){
+ if(!previous||!next||previous.prefix!==next.prefix||grid.children.length!==previous.cards.length)return false;
+ const old=new Map(),nodes=Array.from(grid.children);
+ previous.cards.forEach((markup,i)=>old.set(markup,nodes[i]));
+ const wanted=new Set();
+ for(let i=0;i<next.cards.length;i++){
+  const markup=next.cards[i];let node=old.get(markup);
+  if(!node){const template=document.createElement('template');template.innerHTML=markup;node=template.content.firstElementChild;if(!node)return false;}
+  wanted.add(node);
+  if(grid.children[i]!==node)grid.insertBefore(node,grid.children[i]||null);
+ }
+ for(const node of Array.from(grid.children))if(!wanted.has(node))node.remove();
+ // The banner and end-of-list marker can change without touching the grid.
+ if((previous.banner||'')!==(next.banner||'')){
+  if(previous.banner&&section.firstElementChild&&section.firstElementChild!==grid)section.firstElementChild.remove();
+  if(next.banner)section.insertAdjacentHTML('afterbegin',next.banner);
+ }
+ while(grid.nextSibling)grid.nextSibling.remove();
+ const end=next.suffix.slice('</div>'.length);if(end)grid.insertAdjacentHTML('afterend',end);
+ return true;
+}
 function render(){
  syncViewOnlyLocation();
  if(lastRenderedTab!==null){const old=$('pages').querySelector('[data-page="'+lastRenderedTab+'"]');const tab=tabs.find(x=>x.id===lastRenderedTab);if(old&&tab&&!tab._resetScroll)tab._scrollTop=old.scrollTop;if(tab)tab._resetScroll=false}
@@ -1310,7 +1333,9 @@ function render(){
   const frame=tab.kind==='gallery'?tab._galleryFrame:null,previous=section._galleryFrame;
   const grid=section.querySelector('.gallery-grid');
   if(!keep){
-   if(grid&&previous&&grid.children.length===previous.cards.length&&galleryCanAppend(previous,frame)){
+   if(grid&&galleryReconcile(section,grid,previous,frame)){
+    // Retained tiles keep their decoded thumbnail and in-flight image request.
+   }else if(grid&&previous&&grid.children.length===previous.cards.length&&galleryCanAppend(previous,frame)){
     grid.insertAdjacentHTML('beforeend',frame.cards.slice(previous.cards.length).join(''));
     ((()=>{var _section$querySelecto; return (_section$querySelecto = section.querySelector('[data-gallery-more]')) == null ? void 0 : _section$querySelecto.remove()})());
     const more=frame.suffix.slice('</div>'.length);if(more)grid.insertAdjacentHTML('afterend',more);

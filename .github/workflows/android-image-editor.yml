@@ -2,7 +2,7 @@ name: Pandora Image Editor Runtime
 
 on:
   push:
-    branches: [vibe/pandora-039-3f2f4d, correcoes/pandora-0.41]
+    branches: [correcoes/pandora-0.42, vibe/pandora-039-3f2f4d, correcoes/pandora-0.41]
     paths:
       - 'app/src/main/java/com/mxlfall/pandora/PandoraImageEditor*.kt'
       - 'app/src/androidTest/java/com/mxlfall/pandora/PandoraImageEditor*.kt'

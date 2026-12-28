@@ -49,7 +49,7 @@ internal class PandoraImageEditorView(context:Context):View(context){
     private var dragStartX=0f
     private var dragStartY=0f
     private var cropStart:PandoraEditCrop?=null
-    private val borderPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=2f;color=0xffeac16d.toInt()}
+    private val borderPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=2f;color=PandoraPalettes.get(context).accent}
     private val gridPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=1f;color=0x99ffffff.toInt()}
     private val shadePaint=Paint().apply{color=0x99000000.toInt()}
     private val handlePaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.FILL;color=Color.WHITE}
@@ -79,6 +79,7 @@ internal class PandoraImageEditorView(context:Context):View(context){
     fun zoomBy(factor:Float){viewScale=(viewScale*factor).coerceIn(1f,8f);clampView();invalidate()}
 
     fun changeTool(value:Tool){tool=value;if(value!=Tool.NONE)resetView()}
+    fun straighten(value:Int){spec=currentSpec.copy(straighten=value.coerceIn(-45,45));onSpecChanged?.invoke()}
     fun changeDrawColor(value:Int){drawColor=value}
     fun changeDrawWidth(value:Float){drawWidth=value.coerceIn(.001f,.2f)}
     fun updateCrop(value:PandoraEditCrop?){
@@ -98,6 +99,7 @@ internal class PandoraImageEditorView(context:Context):View(context){
     fun resetTransform(){
         spec=currentSpec.copy(
             rotation=0,
+            straighten=0,
             flipHorizontal=false,
             flipVertical=false,
             crop=PandoraImageEditorEngine.restoreCrop(currentSpec.crop,currentSpec.rotation,currentSpec.flipHorizontal,currentSpec.flipVertical)
