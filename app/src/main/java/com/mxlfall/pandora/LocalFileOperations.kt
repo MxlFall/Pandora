@@ -15,7 +15,7 @@ import java.util.UUID
 internal object LocalFileOperations {
     // One lazy buffer per operation, reused for each file and each hash pass.
     // Concurrent transfers own independent buffers.
-    private class CopyWorkspace { val buffer by lazy { ByteArray(65536) } }
+    private class CopyWorkspace { val buffer by lazy { ByteArray(128*1024) } }
     private fun entryExists(file:File)=Files.exists(file.toPath(),LinkOption.NOFOLLOW_LINKS)
 
     internal data class Report(val completed: Int, val errors: List<String>,val retryNames:List<String> = emptyList(),val destinations:Map<String,String> = emptyMap()) {
@@ -24,7 +24,7 @@ internal object LocalFileOperations {
                 if (errors.isEmpty()) "" else " Erros: " + errors.take(3).joinToString("; ")
     }
 
-    fun transfer(sources: List<File>, destination: File, move: Boolean, allowDirectMove:Boolean=true): Report {
+    fun transfer(sources: List<File>, destination: File, move: Boolean, allowDirectMove:Boolean=true, sharedMount:(File,File)->Boolean={_,_->false}): Report {
         require(destination.isDirectory && destination.canWrite()) { "Pasta de destino sem acesso." }
         val workspace=CopyWorkspace()
         var complete = 0
@@ -52,10 +52,13 @@ internal object LocalFileOperations {
                 val readPaths=if(move)emptyList()else listOf(sourcePath)
                 PandoraFileTasks.locks.withAccess(readPaths,writePaths){
                     require(!entryExists(target)){"O destino passou a existir."}
-                    // Validate folder structure even on the rename-only path.
-                    // Preserve the snapshot for the verified-copy fallback.
-                    val folderStamp=if(move&&source.isDirectory)PandoraSourceStamp.capture(source)else null
-                    val movedDirectly = move && allowDirectMove && (source.isFile||folderStamp!=null) && tryLocalMove(source, target)
+                    // Android's verified emulated mount supports a metadata-only
+                    // rename without walking thousands of descendants. Other
+                    // filesystems retain the original no-link tree validation.
+                    val verifiedMount=move&&allowDirectMove&&sharedMount(source,destination)
+                    val folderStamp=if(move&&source.isDirectory&&!verifiedMount)PandoraSourceStamp.capture(source)else null
+                    val movedDirectly = move && allowDirectMove &&
+                        (source.isFile||folderStamp!=null||verifiedMount) && tryLocalMove(source, target,verifiedMount)
                     val original=if(move&&!movedDirectly)folderStamp?:PandoraSourceStamp.capture(source)else null
                     if (!movedDirectly) copyRoot(source,target,workspace)
                     // Do not offer a retry of a source whose verified destination already exists.
@@ -77,8 +80,8 @@ internal object LocalFileOperations {
     /** Same-filesystem, no-replace move. A folder has already passed the
      * bounded, no-symlink source validation. Cross-volume/SAF copies continue
      * to compare SHA-256 and remove only verified origins. */
-    private fun tryLocalMove(source: File, target: File): Boolean {
-        val sameStore = runCatching {
+    private fun tryLocalMove(source: File, target: File, verifiedMount:Boolean): Boolean {
+        val sameStore = verifiedMount || runCatching {
             java.nio.file.Files.getFileStore(source.toPath()) ==
                 java.nio.file.Files.getFileStore(target.parentFile.toPath())
         }.getOrDefault(false)

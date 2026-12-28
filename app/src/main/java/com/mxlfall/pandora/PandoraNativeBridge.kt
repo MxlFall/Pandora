@@ -60,65 +60,17 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val info=PandoraDirectoryInfo.read(file)
         return info.regularFile && key==thumbnailKey(file,info.modified,info.size)
     }
-    private val diskThumbnails by lazy { pandoraThumbnailDir(activity).apply{mkdirs()} }
-    private val diskLock=Any()
+    private val diskThumbnails by lazy { PandoraThumbnailDiskCache(pandoraThumbnailDir(activity)) }
     private val thumbPrefs = activity.getSharedPreferences("pandora.thumbnail.cache",0)
     @Volatile private var diskLimitMb = PandoraMediaBudget.thumbnailLimitMb(thumbPrefs.getInt("limitMb",64))
-    private var diskBytes = -1L
-    private var diskCount = 0
-    private var diskWrites = 0
-    private val thumbFilename = Regex("[a-f0-9-]{36}(\\.px\\d+)?")
-    // Called under diskLock. Only generated thumbnails are eligible for deletion.
-    private fun trimDiskLocked() {
-        val limit = PandoraMediaBudget.thumbnailDiskBytes(diskLimitMb)
-        val files = diskThumbnails.listFiles()?.filter { it.isFile && thumbFilename.matches(it.name) }
-            ?.sortedBy { it.lastModified() }.orEmpty()
-        var size = files.sumOf { it.length() }
-        var count = files.size
-        for (file in files) {
-            if (size <= limit && count <= 1800) break
-            val bytes = file.length()
-            if (file.delete()) { size -= bytes; count-- }
-        }
-        diskBytes = size.coerceAtLeast(0L)
-        diskCount = count.coerceAtLeast(0)
-    }
     private fun readThumb(key:String):ByteArray?=runCatching {
-        synchronized(diskLock) {
-            if(diskLimitMb==0) return@synchronized null
-            if(diskBytes<0) trimDiskLocked()
-            val f=File(diskThumbnails,key)
-            if(f.isFile&&f.length() in 1L..2_000_000L){
-                val bytes=f.readBytes()
-                val now=System.currentTimeMillis()
-                if(now-f.lastModified()>3600000L)f.setLastModified(now)
-                bytes
-            }else null
-        }
+        diskThumbnails.read(key,PandoraMediaBudget.thumbnailDiskBytes(diskLimitMb))
     }.getOrNull()
     private fun saveThumb(key:String,bytes:ByteArray){
         if(bytes.isEmpty()||bytes.size>2_000_000)return
         synchronized(thumbnails){thumbnails.put(key,bytes)}
         if(diskLimitMb==0)return
-        // Keep available storage for user operations and app updates.
-        if(diskThumbnails.usableSpace<256L*1024*1024)return
-        runCatching {
-            synchronized(diskLock) {
-                if(diskLimitMb==0)return@synchronized
-                if(diskBytes<0)trimDiskLocked()
-                val file=File(diskThumbnails,key)
-                val previousWrites=diskWrites
-                if(!file.exists()){
-                    val temp=File(diskThumbnails,key+".part")
-                    try {
-                        temp.writeBytes(bytes)
-                        if(temp.renameTo(file)){diskBytes+=file.length();diskCount++;diskWrites++}
-                    }finally{temp.delete()}
-                }
-                if(diskBytes>PandoraMediaBudget.thumbnailDiskBytes(diskLimitMb)||diskCount>1800||(diskWrites!=previousWrites&&diskWrites%32==1))
-                    trimDiskLocked()
-            }
-        }
+        runCatching { diskThumbnails.write(key,bytes,PandoraMediaBudget.thumbnailDiskBytes(diskLimitMb)) }
     }
     @JavascriptInterface fun thumbnailCacheLimitMb():Int = diskLimitMb
     @JavascriptInterface fun archiveThumbnailMemoryBytes():Int =
@@ -128,7 +80,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         diskLimitMb=value
         thumbPrefs.edit().putInt("limitMb",value).apply()
         // Prune off the UI thread, without touching originals or archive materializations.
-        runCatching { workers.execute { runCatching { synchronized(diskLock){trimDiskLocked()} } } }
+        runCatching { workers.execute { runCatching { diskThumbnails.prune(PandoraMediaBudget.thumbnailDiskBytes(diskLimitMb)) } } }
         return true
     }
     internal fun trimThumbnailMemory(level:Int) {
@@ -1137,24 +1089,28 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
             val mime = if(png) "image/png" else "image/jpeg"
             val cached = synchronized(thumbnails) { thumbnails.get(key) }
             if (cached != null) return WebResourceResponse(mime, null, ByteArrayInputStream(cached))
-            // Provider access and decoding share the same low-memory concurrency budget.
+            // Disk hits do not queue behind slow decodes or MediaStore queries.
+            val privateCached = readThumb(key)
+            if (privateCached != null && thumbnailVersionMatches(key,file)) {
+                synchronized(thumbnails) { thumbnails.put(key,privateCached) }
+                return WebResourceResponse(mime, null, ByteArrayInputStream(privateCached))
+            }
+            if(canCooldown&&thumbnailCooldown.blocked(key))return null
             thumbnailDecodeSlots.acquire();acquired=true
             if(Thread.currentThread().isInterrupted||!thumbnailVersionMatches(key,file))return null
-            // Keep provider thumbnails in RAM only, avoiding a second persistent copy.
-            val shared = if (!specialPng && ext !in setOf("svg", "svgz", "apk", "xapk", "apks")) systemThumbnail(file) else null
+            // Provider access is useful for videos, but ordinary images can be
+            // decoded locally without a per-file ContentResolver query.
+            val shared = if (ext in videoExtensions) systemThumbnail(file) else null
             if (shared != null) {
                 val bytes = try { ByteArrayOutputStream().use { output ->
                     if(shared.compress(if(png) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG,81,output)) output.toByteArray() else ByteArray(0)
                 } } finally { shared.recycle() }
                 if (bytes.isNotEmpty() && thumbnailVersionMatches(key,file)) {
-                    synchronized(thumbnails) { thumbnails.put(key,bytes) }
+                    saveThumb(key,bytes)
                     return WebResourceResponse(mime,null,ByteArrayInputStream(bytes))
                 }
             }
             if (!thumbnailVersionMatches(key,file)) return null
-            val privateCached = readThumb(key)?.also { bytes -> synchronized(thumbnails) { thumbnails.put(key,bytes) } }
-            if (privateCached != null) return WebResourceResponse(mime, null, ByteArrayInputStream(privateCached))
-            if(canCooldown&&thumbnailCooldown.blocked(key))return null
             if(ext in setOf("apk","xapk","apks")){
                 val bytes=(if(ext!="apk")PandoraXapkPreview.icon(file,activity.cacheDir,::apkIcon)else apkIcon(file))?:return failed()
                 if(bytes.isEmpty())return failed()
@@ -1183,7 +1139,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
                 "pdf","cbz","cbr","cb7","cbt","epub","docx","fb2" -> PandoraBookCover.render(file)?:return failed()
                 "mp3","m4a","flac","ogg","opus" -> ThumbnailUtils.createAudioThumbnail(file,Size(192,192),null)
                 in videoExtensions -> ThumbnailUtils.createVideoThumbnail(file, Size(192, 192), null)
-                in imageExtensions -> ThumbnailUtils.createImageThumbnail(file, Size(192, 192), null)
+                in imageExtensions -> runCatching { ThumbnailUtils.createImageThumbnail(file, Size(192, 192), null) }.getOrNull() ?: systemThumbnail(file) ?: return failed()
                 else -> return failed()
             }
             val bytes = try{ByteArrayOutputStream().use { output ->

@@ -75,6 +75,15 @@
     for(const key of cache.keys())if(key!==activeKey)return key;
     return null;
   }
+  // A periodic revalidation of an unchanged folder should not replace its
+  // metadata arrays, cached sort order or live image elements.
+  function sameDirectorySnapshot(cached,rows,metadata,path){
+    return !!cached&&cached.entries.length===rows.length&&rows.every((row,i)=>{
+      const old=cached.entries[i],meta=metadata.get(pathKey([...path,String(row[0])]));
+      return old[0]===String(row[0])&&old[1]===row[1]&&!!meta&&meta.size===(Number(row[2])||0)&&
+        meta.modified===(Number(row[3])||0)&&meta.thumbUrl===(typeof row[4]==='string'?row[4]:'');
+    });
+  }
   function rememberDirectory(path,response,limit){
     const key=pathKey(path);removeDirectory(key);directoryErrors.delete(key);
     const entries=(response.items||[]).map(row=>{const name=String(row[0]);metadataCache.set(pathKey([...path,name]),{size:Number(row[2])||0,thumbUrl:typeof row[4]==='string'?row[4]:'',date:Number(row[3])||0,created:null,modified:Number(row[3])||0});return [name,row[1]]});
@@ -104,9 +113,12 @@
     function finish(error){
       if(!valid())return;
       cancelDirectory(key);
+      const cached=dirCache.get(key);
+      const unchanged=!error&&sameDirectorySnapshot(cached,token.rows,metadataCache,path);
       if(error)directoryErrors.set(key,error);
+      else if(unchanged){cached.timestamp=Date.now();directoryErrors.delete(key)}
       else rememberDirectory(path,{items:token.rows,count:token.count,truncated:false},token.count);
-      if(visible()){
+      if(visible()&&(!unchanged||current()._explorerRestore)){
         const tab=current(),restore=tab._explorerRestore;
         if(!error&&restore&&restore.key===key){tab._scrollTop=restore.top;tab._resetScroll=true;delete tab._explorerRestore;}
         if(!deferGestureRefresh(tab))render();
@@ -356,7 +368,7 @@
         // both media catalogues; other mutations still reconcile with storage.
         const emptyFolder=command==='create'&&payload.kind==='folder'&&response.ok;
         if(!emptyFolder){
-          galleryCache.clear();galleryDirty=true;if(((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='gallery')requestMediaIndex(true);
+          galleryDirty=true;if(((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='gallery')requestMediaIndex(true);
           moduleDirty=true;if(((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='module')requestModuleIndex(true);
         }
       }
@@ -387,7 +399,7 @@
         if(!deliverNativeResult(done.id,done.response)){
           endOperation(done.id);
           android.acknowledgeOperation(done.id);
-          invalidateDirectories();galleryCache.clear();galleryDirty=true;moduleDirty=true;
+          invalidateDirectories();galleryDirty=true;moduleDirty=true;
           if(((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='gallery')requestMediaIndex(true);
           if(((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='module')requestModuleIndex(true);
           render();toast(((()=>{var _done$response; return (_done$response = done.response) == null ? void 0 : _done$response.message})())||'Operação finalizada.');operationError(done.command,done.response||{});
@@ -431,7 +443,7 @@
     const tab=current(),activeFolder=(tab == null ? void 0 : tab.kind)==='folder'&&isNativeFolder(tab.path)&&pathKey(tab.path)===key;
     if(cached){
       dirCache.delete(key);dirCache.set(key,cached);
-      if(Date.now()-cached.timestamp<15000&&(!activeFolder||!cached.truncated))return cached.entries;
+      if(Date.now()-cached.timestamp<60000&&(!activeFolder||!cached.truncated))return cached.entries;
       if(activeFolder){if(!selectionMode)requestDirectory(path);return cached.truncated?[]:cached.entries}
     }
     if(renderingExplorer&&activeFolder&&!searchQuery(tab)){
@@ -789,9 +801,21 @@
     if(result&&result.ok===true&&(!Number.isSafeInteger(result.count)||result.count<offset))return {ok:false,message:'Contagem final do índice inválida.'};
     return result&&typeof result==='object'?result:{ok:false,message:'Resultado de indexação inválido.'};
   }
-  function publishGalleryRows(rows,status){
-    indexedMedia=rows;galleryRevision++;galleryCache.clear();mediaStatus=status;
-    if(current().kind==='gallery'&&!deferGestureRefresh(current()))render();
+  function sameGalleryRows(previous,next){
+    if(previous.length!==next.length)return false;
+    const same=(a,b)=>a&&b&&a.name===b.name&&a.type===b.type&&a.size===b.size&&a.modified===b.modified&&
+      a.thumbUrl===b.thumbUrl&&a.path.length===b.path.length&&a.path.every((part,i)=>part===b.path[i]);
+    if(previous.every((row,i)=>same(row,next[i])))return true;
+    // MediaStore and the filesystem may enumerate the same files in a
+    // different order. The UI already applies its own sort.
+    const byPath=new Map(previous.map(row=>[galleryFileKey(row),row]));
+    return next.every(row=>same(byPath.get(galleryFileKey(row)),row));
+  }
+  function publishGalleryRows(rows,status,forceRender=false){
+    const changed=!sameGalleryRows(indexedMedia,rows),statusChanged=mediaStatus!==status;
+    if(changed){indexedMedia=rows;galleryRevision++;galleryCache.clear()}
+    mediaStatus=status;
+    if((changed||statusChanged||forceRender)&&current().kind==='gallery'&&!deferGestureRefresh(current()))render();
   }
   function pollGalleryIndex(scan){
     if(galleryScan!==scan)return;
@@ -820,7 +844,7 @@
       galleryError=scan.result.ok?'':(scan.result.message||'Não foi possível concluir a indexação.');
       galleryTruncated=!!scan.result.truncated;
       lastMediaScan=Date.now();
-      if(scan.result.ok)publishGalleryRows(scan.rows,'ready');
+      if(scan.result.ok)publishGalleryRows(scan.rows,'ready',scan.previousError!==galleryError||scan.previousTruncated!==galleryTruncated);
       else if(scan.rows.length&&!scan.keepOld)publishGalleryRows(scan.rows,'ready');
       else{mediaStatus=indexedMedia.length?'ready':'failed';if(current().kind==='gallery'&&!deferGestureRefresh(current()))render()}
       if(scan.result.ok&&galleryDirty&&((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='gallery')requestMediaIndex(true);
@@ -829,10 +853,11 @@
   function requestMediaIndex(force=false){
     if(galleryScan){return}
     if(!force&&mediaStatus==='ready'&&Date.now()-lastMediaScan<MEDIA_REFRESH_AGE)return;
-    galleryDirty=false;indexRequestPending=true;galleryError='';galleryTruncated=false;
-    const scan={id:sessionPrefix+'g'+(++counter),offset:0,rows:[],keys:new Set(),result:null,timer:null,keepOld:indexedMedia.length>0,publishedCount:0,lastPublish:0,nativeDone:false};
+    const previousError=galleryError,previousTruncated=galleryTruncated;
+    galleryDirty=false;indexRequestPending=true;
+    const scan={previousError,previousTruncated,id:sessionPrefix+'g'+(++counter),offset:0,rows:[],keys:new Set(),result:null,timer:null,keepOld:indexedMedia.length>0,publishedCount:0,lastPublish:0,nativeDone:false};
     galleryScan=scan;
-    mediaStatus=scan.keepOld?'partial':'loading';
+    mediaStatus=scan.keepOld?(mediaStatus==='ready'?'ready':'partial'):'loading';
     callbacks.set(scan.id,response=>{scan.nativeDone=true;if(galleryScan===scan){scan.result=validateIndexResult(response,scan.offset);pollGalleryIndex(scan)}else releaseIndexSnapshot(scan.id)});
     try{
       // On a cold launch, display one bounded, revalidated disk snapshot first.
@@ -1965,7 +1990,7 @@
   };
   window.pandoraAndroidRefresh = function(forceMedia=false) {
     refreshStorageIndicator();invalidateDirectories();
-    if(forceMedia){galleryCache.clear();galleryDirty=true;moduleDirty=true;if(((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='gallery')requestMediaIndex(true);if(((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='module')requestModuleIndex(true);render()}
+    if(forceMedia){galleryDirty=true;moduleDirty=true;if(((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='gallery')requestMediaIndex(true);if(((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='module')requestModuleIndex(true);render()}
     else if (((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='gallery') requestMediaIndex(false);
     else render();
   };
@@ -3158,7 +3183,7 @@
   const moduleCommand=command;
   command=function(action){
     if(action.startsWith('module:selected:')&&current().kind==='module'){hideMenu();moduleSelectionAction(action.split(':')[2]);return;}
-    if(action==='gallery:refresh'&&((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='gallery'){hideMenu();galleryCache.clear();galleryDirty=true;requestMediaIndex(true);render();return}
+    if(action==='gallery:refresh'&&((()=>{var _current; return (_current = current()) == null ? void 0 : _current.kind})())==='gallery'){hideMenu();galleryDirty=true;requestMediaIndex(true);render();return}
     if(action==='modulehide'){
       const t=current();
       if(!t.selected.size)return;
@@ -3402,10 +3427,12 @@
   // Resolve native thumbnail URLs only near the viewport. This also works on
   // Android 10 WebViews that do not implement native lazy image loading.
   window.PandoraDeferredGalleryPreview=f=>isNativeFolder(f.path)&&['image','video'].includes(f.type);
-  let galleryThumbObserver=null,galleryThumbGeneration=0,galleryThumbFrame=0;
+  let galleryThumbState=null;
+  const GALLERY_LIVE_THUMBNAILS=320;
   function loadGalleryThumb(img){
     if(!img.hasAttribute('data-gallery-thumb'))return img.dataset.gifStatic||img.getAttribute('src')||'';
     const key=img.dataset.galleryThumb;img.removeAttribute('data-gallery-thumb');
+    img.dataset.galleryThumbKey=key;
     let src=img.dataset.galleryThumbUrl||'';
     img.removeAttribute('data-gallery-thumb-url');
     if(!src)try{
@@ -3413,43 +3440,99 @@
       if(Array.isArray(parts)&&parts.length>=2)src=thumbnailFor({path:parts.slice(0,-1),name:parts[parts.length-1]})||'';
     }catch(_){}
     if(!src)return '';
+    img.dataset.galleryThumbSource=src;
     if(img.hasAttribute('data-gallery-gif'))img.dataset.gifStatic=src;
-    img.addEventListener('load',()=>{
-      if(!img.isConnected)return;
-      img.classList.remove('gallery-pending-thumb');
-      const cover=img.closest('.gallery-cover');if(cover)cover.classList.add('has-preview');
-    });
-    img.addEventListener('error',()=>{
-      if(gifPlaying.has(img))return; // animated GIF handler will restore the static preview
-      img.classList.add('gallery-pending-thumb');
-      const cover=img.closest('.gallery-cover');if(cover)cover.classList.remove('has-preview');
-    });
+    if(!img._pandoraThumbHandlers){
+      img._pandoraThumbHandlers=true;
+      img.addEventListener('load',()=>{
+        if(!img.isConnected||!img.getAttribute('src'))return;
+        img.classList.remove('gallery-pending-thumb');
+        const cover=img.closest('.gallery-cover');if(cover)cover.classList.add('has-preview');
+      });
+      img.addEventListener('error',()=>{
+        if(!img.getAttribute('src')||gifPlaying.has(img))return;
+        img.classList.add('gallery-pending-thumb');
+        const cover=img.closest('.gallery-cover');if(cover)cover.classList.remove('has-preview');
+      });
+    }
     img.src=src;
     return src;
   }
-  function refreshGalleryThumbnails(){
-    if(galleryThumbObserver)galleryThumbObserver.disconnect();galleryThumbObserver=null;
-    if(galleryThumbFrame)cancelAnimationFrame(galleryThumbFrame);galleryThumbFrame=0;
-    const generation=++galleryThumbGeneration;
-    const t=current();if(document.hidden||!t||t.kind!=='gallery')return;
-    const page=$('pages').querySelector('[data-page="'+t.id+'"]');if(!page)return;
-    const pending=page.querySelectorAll('[data-gallery-thumb]'),queue=new Set();
-    function pump(){galleryThumbFrame=0;if(generation!==galleryThumbGeneration)return;let n=0;
-      for(const img of queue){queue.delete(img);if(!img.isConnected||!img.hasAttribute('data-gallery-thumb'))continue;loadGalleryThumb(img);if(++n>=4)break;}
-      if(queue.size)galleryThumbFrame=requestAnimationFrame(pump);
+  function releaseGalleryThumb(img){
+    if(!img.dataset.galleryThumbSource||!img.dataset.galleryThumbKey)return;
+    img.dataset.galleryThumb=img.dataset.galleryThumbKey;
+    img.dataset.galleryThumbUrl=img.dataset.galleryThumbSource;
+    img.removeAttribute('src');
+    img.classList.add('gallery-pending-thumb');
+    const cover=img.closest('.gallery-cover');if(cover)cover.classList.remove('has-preview');
+  }
+  function pruneGalleryThumbs(state){
+    // Keep decoded images both on screen and well outside it. Older,
+    // distant tiles retain their layout and can reload from the disk cache.
+    if(state.loaded.size<=GALLERY_LIVE_THUMBNAILS)return;
+    for(const img of state.loaded){
+      if(state.loaded.size<=GALLERY_LIVE_THUMBNAILS)break;
+      if(state.near.has(img)||gifPlaying.has(img))continue;
+      state.loaded.delete(img);releaseGalleryThumb(img);
     }
-    function schedule(){if(queue.size&&!galleryThumbFrame)galleryThumbFrame=requestAnimationFrame(pump);}
-    if(typeof IntersectionObserver==='undefined'){pending.forEach(img=>queue.add(img));schedule();return;}
-    galleryThumbObserver=new IntersectionObserver(entries=>{
-      if(generation!==galleryThumbGeneration)return;
-      for(const entry of entries){if(entry.isIntersecting)queue.add(entry.target);else queue.delete(entry.target);}schedule();
-    },{root:page,rootMargin:'120px'});
-    pending.forEach(img=>galleryThumbObserver.observe(img));
+  }
+  function stopGalleryThumbs(){
+    const state=galleryThumbState;if(!state)return;
+    if(state.observer)state.observer.disconnect();
+    if(state.frame)cancelAnimationFrame(state.frame);
+    galleryThumbState=null;
+  }
+  function refreshGalleryThumbnails(){
+    const t=current(),page=!document.hidden&&t&&t.kind==='gallery'&&$('pages').querySelector('[data-page="'+t.id+'"]');
+    if(!page){stopGalleryThumbs();return}
+    if(!galleryThumbState||galleryThumbState.page!==page){
+      stopGalleryThumbs();
+      const state={page,observer:null,frame:0,observed:new Set(),near:new Set(),queue:new Set(),loaded:new Set()};
+      galleryThumbState=state;
+      function pump(){
+        state.frame=0;if(galleryThumbState!==state)return;let n=0;
+        for(const img of state.queue){
+          state.queue.delete(img);
+          if(!img.isConnected||!img.hasAttribute('data-gallery-thumb'))continue;
+          if(loadGalleryThumb(img)){state.loaded.delete(img);state.loaded.add(img)}
+          if(++n>=4)break;
+        }
+        pruneGalleryThumbs(state);schedule();
+      }
+      function schedule(){if(state.queue.size&&!state.frame)state.frame=requestAnimationFrame(pump)}
+      state.schedule=schedule;
+      if(typeof IntersectionObserver!=='undefined')state.observer=new IntersectionObserver(entries=>{
+        if(galleryThumbState!==state)return;
+        for(const entry of entries){
+          const img=entry.target;if(!state.observed.has(img))continue;
+          if(entry.isIntersecting){state.near.add(img);if(img.hasAttribute('data-gallery-thumb'))state.queue.add(img)}
+          else{state.near.delete(img);state.queue.delete(img)}
+        }
+        pruneGalleryThumbs(state);schedule();
+      },{root:page,rootMargin:'400px'});
+    }
+    const state=galleryThumbState;
+    for(const img of state.observed)if(!page.contains(img)){
+      if(state.observer)state.observer.unobserve(img);
+      state.observed.delete(img);state.near.delete(img);state.queue.delete(img);state.loaded.delete(img);
+    }
+    for(const img of page.querySelectorAll('[data-gallery-thumb],[data-gallery-thumb-key]')){
+      if(state.observed.has(img))continue;
+      state.observed.add(img);
+      if(img.getAttribute('src')&&img.dataset.galleryThumbSource)state.loaded.add(img);
+      if(state.observer)state.observer.observe(img);
+      else{state.near.add(img);if(img.hasAttribute('data-gallery-thumb'))state.queue.add(img)}
+    }
+    state.schedule();
   }
   // GIFs: opt-in, limited to four visible small animations. Offscreen images revert to static cache.
   window.PandoraAnimatedGifSource=path=>{try{return android.galleryGifUrl(JSON.stringify(path))||''}catch(_){return ''}};
-  let gifObserver=null,gifVisible=new Set(),gifPlaying=new Map(),gifGeneration=0;
+  let gifObserver=null,gifVisible=new Set(),gifPlaying=new Map(),gifGeneration=0,gifObservedPage=null,gifObservedNodes=[];
   function refreshGalleryGifs(){
+    const t=current(),nextPage=!document.hidden&&t&&t.kind==='gallery'&&$('pages').querySelector('[data-page="'+t.id+'"]');
+    const nextNodes=nextPage?Array.from(nextPage.querySelectorAll('[data-gallery-gif]')):[];
+    if(gifObserver&&gifObservedPage===nextPage&&gifObservedNodes.length===nextNodes.length&&gifObservedNodes.every((node,i)=>node===nextNodes[i]))return;
+    gifObservedPage=nextPage;gifObservedNodes=nextNodes;
     if(gifObserver)gifObserver.disconnect();gifObserver=null;
     const generation=++gifGeneration;
     gifVisible.clear();

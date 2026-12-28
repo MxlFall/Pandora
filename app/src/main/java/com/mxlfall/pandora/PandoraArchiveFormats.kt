@@ -85,8 +85,8 @@ internal object PandoraArchiveFormats {
         require(name.length<=4096){"Caminho interno longo demais."}
         return PandoraZipOperations.safeEntryParts(name).joinToString("/")
     }
-    private fun copyStream(input:InputStream,out:OutputStream,expected:Long,limit:Long,progress:Boolean):Long{
-        val buffer=ByteArray(65536);var total=0L
+    private fun copyStream(input:InputStream,out:OutputStream,expected:Long,limit:Long,progress:Boolean,buffer:ByteArray=ByteArray(128*1024)):Long{
+        var total=0L
         while(true){
             check();val count=input.read(buffer);if(count<0)break
             total+=count;require(total<=limit&&(expected<0||total<=expected)){"Tamanho interno excedido."}
@@ -120,6 +120,8 @@ internal object PandoraArchiveFormats {
                 Archive.readSupportFilterNone(reader)
                 if(iso)Archive.readSupportFormatIso9660(reader)else Archive.readSupportFormatRar5(reader)
                 Archive.readOpenFileName(reader,file.absolutePath.toByteArray(),65536L)
+                val bytes=ByteArray(128*1024)
+                val buffer=ByteBuffer.wrap(bytes)
                 while(!stop()){
                     check()
                     val header=Archive.readNextHeader(reader)
@@ -134,7 +136,7 @@ internal object PandoraArchiveFormats {
                     val size=if(ArchiveEntry.sizeIsSet(header))ArchiveEntry.size(header)else -1L
                     require(size>=0){"Tamanho de entrada desconhecido."}
                     emit(Entry(path,type==ArchiveEntry.AE_IFDIR,size)){out->
-                        val bytes=ByteArray(65536);val buffer=ByteBuffer.wrap(bytes);var written=0L
+                        var written=0L
                         while(true){
                             check();buffer.clear();Archive.readData(reader,buffer)
                             val n=buffer.position();if(n==0)break
@@ -162,6 +164,7 @@ internal object PandoraArchiveFormats {
      * Writer is valid only during the current callback. */
     private fun visit(file:File,sequential:Boolean=false,stop:()->Boolean={false},visitor:(Entry,(OutputStream)->Unit)->Unit){
         supported(file);var count=0;var declared=0L
+        val transferBuffer by lazy { ByteArray(128*1024) }
         fun emit(entry:Entry,writer:(OutputStream)->Unit){
             check();require(++count<=MAX_ENTRIES){"Compactado contém itens demais."}
             require(entry.size in -1L..MAX_ONE){"Entrada grande demais."}
@@ -201,7 +204,7 @@ internal object PandoraArchiveFormats {
                         emit(Entry(path,h.isDirectory,h.size)){out->
                             val crc=java.util.zip.CRC32()
                             java.util.zip.CheckedInputStream(zip.getInputStream(h),crc).use{
-                                copyStream(it,out,h.size,MAX_ONE,false)
+                                copyStream(it,out,h.size,MAX_ONE,false,transferBuffer)
                             }
                             require(crc.value==h.crc){"Falha na integridade da entrada do pacote."}
                         }
@@ -219,7 +222,7 @@ internal object PandoraArchiveFormats {
                             val path=normalized(h.fileName)?:continue
                             emit(Entry(path,h.isDirectory,h.uncompressedSize,h.isEncrypted)){out->
                                 require(!h.isEncrypted||secret!=null){"Informe a senha do ZIP em Opções."}
-                                zip.getInputStream(h).use{copyStream(it,out,h.uncompressedSize,MAX_ONE,false)}
+                                zip.getInputStream(h).use{copyStream(it,out,h.uncompressedSize,MAX_ONE,false,transferBuffer)}
                             }
                         }
                     }
@@ -239,14 +242,14 @@ internal object PandoraArchiveFormats {
                             val h=seven.nextEntry?:break
                             require(!h.isAntiItem){"7Z contém entrada especial não suportada."}
                             val path=normalized(h.name)?:continue
-                            emit(Entry(path,h.isDirectory,h.size)){out->copyStream(input,out,h.size,MAX_ONE,false)}
+                            emit(Entry(path,h.isDirectory,h.size)){out->copyStream(input,out,h.size,MAX_ONE,false,transferBuffer)}
                         }
                     }else for(h in seven.entries){
                         if(stop())break
                         require(!h.isAntiItem){"7Z contém entrada especial não suportada."}
                         val path=normalized(h.name)?:continue
                         emit(Entry(path,h.isDirectory,h.size)){out->
-                            seven.getInputStream(h).use{copyStream(it,out,h.size,MAX_ONE,false)}
+                            seven.getInputStream(h).use{copyStream(it,out,h.size,MAX_ONE,false,transferBuffer)}
                         }
                     }
                 }
@@ -285,14 +288,14 @@ internal object PandoraArchiveFormats {
                             check();val h=tar.nextTarEntry?:break
                             require((h.isDirectory||h.isFile)&&!h.isSymbolicLink&&!h.isLink&&!h.isSparse){"TAR contém link ou entrada especial não suportada."}
                             val path=normalized(h.name)?:continue
-                            emit(Entry(path,h.isDirectory,h.size)){out->copyStream(tar,out,h.size,MAX_ONE,false)}
+                            emit(Entry(path,h.isDirectory,h.size)){out->copyStream(tar,out,h.size,MAX_ONE,false,transferBuffer)}
                         }
                     }
                 }
             }
             lower.endsWith(".gz")->{
                 val path=normalized(file.name.dropLast(3))?:error("Nome GZ inválido.")
-                emit(Entry(path,false,-1)){out->GZIPInputStream(file.inputStream().buffered(),65536).use{copyStream(it,out,-1,MAX_ONE,false)}}
+                emit(Entry(path,false,-1)){out->GZIPInputStream(file.inputStream().buffered(),65536).use{copyStream(it,out,-1,MAX_ONE,false,transferBuffer)}}
             }
             lower.endsWith(".bz2")||lower.endsWith(".xz")||lower.endsWith(".lzma")->{
                 val path=normalized(file.name.substringBeforeLast('.'))?:error("Nome inválido.")
@@ -303,7 +306,7 @@ internal object PandoraArchiveFormats {
                             lower.endsWith(".lzma")->org.tukaani.xz.LZMAInputStream(raw,65536)
                             else->org.tukaani.xz.XZInputStream(raw,65536)
                         }
-                        input.use{copyStream(it,out,-1,MAX_ONE,false)}
+                        input.use{copyStream(it,out,-1,MAX_ONE,false,transferBuffer)}
                     }
                 }
             }

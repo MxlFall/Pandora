@@ -23,7 +23,7 @@ internal object PandoraZipOperations {
     private const val MAX_DEPTH = 32
     private const val MAX_BYTES = 6L * 1024 * 1024 * 1024
     private const val MAX_ONE_FILE = 2L * 1024 * 1024 * 1024
-    private const val BUFFER_SIZE = 64 * 1024
+    private const val BUFFER_SIZE = 128 * 1024
 
     internal fun safeEntryParts(entry: String): List<String> {
         require(entry.isNotEmpty() && !entry.startsWith('/') &&
@@ -52,6 +52,7 @@ internal object PandoraZipOperations {
         if(rootContents){require(files.size==1&&files.single().isDirectory){"Selecione uma pasta."};checkNoLinks(files.single())}
         var count = 0
         var total = 0L
+        val buffer = ByteArray(BUFFER_SIZE)
         try {
             ZipOutputStream(BufferedOutputStream(FileOutputStream(temp)), Charsets.UTF_8).use { zip ->
                 zip.setLevel(level)
@@ -76,10 +77,10 @@ internal object PandoraZipOperations {
                             "A seleção ultrapassa o limite de segurança."
                         }
                         total += length
+                        zip.setLevel(PandoraArchiveCompression.zipLevel(relative,level))
                         zip.putNextEntry(ZipEntry(relative))
-                        BufferedInputStream(FileInputStream(file)).use { input ->
+                        BufferedInputStream(FileInputStream(file),BUFFER_SIZE).use { input ->
                             PandoraOperation.item(file.name,length)
-                            val buffer=ByteArray(BUFFER_SIZE)
                             while(true){PandoraOperation.check();val n=input.read(buffer);if(n<0)break;zip.write(buffer,0,n);PandoraOperation.advance(n)}
                         }
                         zip.closeEntry()
@@ -211,6 +212,7 @@ internal object PandoraZipOperations {
         val staging = File(target, ".pandora-unpack-" + UUID.randomUUID())
         require(staging.mkdir()) { "Não foi possível preparar o destino." }
         var writtenBytes = 0L
+        val buffer = ByteArray(BUFFER_SIZE)
         var extracted = 0
         val committed = mutableListOf<File>()
         try {
@@ -239,8 +241,8 @@ internal object PandoraZipOperations {
                                 destination.parentFile.mkdirs()) { "Não foi possível criar pasta." }
                             zip.getInputStream(entry).use { input ->
                                 BufferedOutputStream(FileOutputStream(destination)).use { output ->
-                                    val buffer = ByteArray(BUFFER_SIZE)
                                     var size = 0L
+                                    val crc = java.util.zip.CRC32()
                                     while (true) {
                                         PandoraOperation.check()
                                         val read = input.read(buffer)
@@ -252,8 +254,10 @@ internal object PandoraZipOperations {
                                             "ZIP ultrapassa os limites de segurança."
                                         }
                                         output.write(buffer, 0, read)
+                                        crc.update(buffer, 0, read)
                                         PandoraOperation.advance(read)
                                     }
+                                    require(size == entry.size && crc.value == entry.crc) { "Falha na integridade da entrada ZIP." }
                                 }
                             }
                         }

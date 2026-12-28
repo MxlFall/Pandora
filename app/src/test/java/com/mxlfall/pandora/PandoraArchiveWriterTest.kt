@@ -38,4 +38,20 @@ class PandoraArchiveWriterTest {
         assertTrue(runCatching{PandoraArchiveWriter.create(listOf(source),temp.root,"same.zip","ZIP",6)}.isFailure)
         assertEquals("original",existing.readText())
     }
+    @Test fun thousandEntriesRoundTripWithFastCompression(){
+        val root=temp.newFolder("many")
+        val packed=ByteArray(4096).also{java.util.Random(17).nextBytes(it)}
+        val text="repetitive content ".repeat(128)
+        repeat(1024){i->if(i%2==0)File(root,"media-$i.png").writeBytes(packed)else File(root,"data-$i.txt").writeText(text)}
+        val start=System.nanoTime()
+        val archive=PandoraArchiveWriter.create(listOf(root),temp.root,"many.zip","ZIP",6)
+        val stage=temp.newFolder("many-stage")
+        val outputs=PandoraArchiveAccess.stageSelection(archive,"",listOf("many"),stage)
+        repeat(1024){i->if(i%2==0)assertArrayEquals(packed,File(outputs.single(),"media-$i.png").readBytes())
+            else assertEquals(text,File(outputs.single(),"data-$i.txt").readText())}
+        assertEquals(0,PandoraArchiveCompression.zipLevel("a.jpg",6))
+        assertEquals(9,PandoraArchiveCompression.zipLevel("a.jpg",9))
+        assertEquals(6,PandoraArchiveCompression.zipLevel("a.txt",6))
+        println("PANDORA 1024 archive entries roundtrip: "+(System.nanoTime()-start)/1_000_000+" ms")
+    }
 }

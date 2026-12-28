@@ -208,6 +208,9 @@ internal object PandoraMediaIndex {
                 if (output.count >= limit || android.os.SystemClock.elapsedRealtime()>=deadline) return true
                 if(Thread.currentThread().isInterrupted)throw InterruptedException()
                 if(quick&&child.name.startsWith("."))continue
+                // The canonical parent is already known; MediaStore rows
+                // validated earlier need no second stat or canonical lookup.
+                if (File(canonical,child.name).path in alreadyIndexed) continue
                 if (java.nio.file.Files.isSymbolicLink(child.toPath())) continue
                 if (child.isDirectory) {
                     if (PandoraPathPolicy.excludedIndexSegment(child.name, directory.name)) continue
@@ -294,6 +297,7 @@ internal object PandoraMediaIndex {
                 if(Thread.currentThread().isInterrupted)throw InterruptedException()
                 if (entries.count >= limit || android.os.SystemClock.elapsedRealtime()>=providerDeadline) { truncated = true; break }
                 val path = cursor.getString(pi) ?: continue
+                if (path in seen) continue
                 val file = File(path)
                 if (!file.canRead() || java.nio.file.Files.isSymbolicLink(file.toPath())) continue
                 val info = PandoraDirectoryInfo.read(file)
@@ -336,8 +340,8 @@ internal object PandoraMediaIndex {
         if (save && !quick) {
             try {
                 // The saved index does not need live /thumb token registrations.
-                val stored = JSONObject(response.toString())
-                    .put("savedAt", System.currentTimeMillis())
+                val stored = JSONObject().put("items",entries.rows ?: JSONArray())
+                    .put("savedAt", System.currentTimeMillis()).put("truncated",truncated)
                 val tmp = File(context.cacheDir, "$CACHE_FILE.tmp")
                 tmp.writeText(stored.toString())
                 val dest = File(context.cacheDir, CACHE_FILE)

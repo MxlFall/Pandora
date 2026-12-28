@@ -75,7 +75,7 @@ internal object PandoraArchiveWriter {
         if(trackRoots){PandoraOperation.total(entries.size);PandoraOperation.current.get()?.done=0}
         val temp=File(folder,".pandora-create-"+UUID.randomUUID()+ext)
         val hashes=linkedMapOf<String,ByteArray>()
-        val buffer=ByteArray(65536)
+        val buffer=ByteArray(128*1024)
         fun write(item:Item,out:(ByteArray,Int)->Unit){
             require(item.file.isFile&&!Files.isSymbolicLink(item.file.toPath())&&item.file.length()==item.size&&item.file.lastModified()==item.time){"Arquivo de origem mudou: "+item.path}
             val digest=MessageDigest.getInstance("SHA-256")
@@ -103,10 +103,11 @@ internal object PandoraArchiveWriter {
         try{
             when(format){
                 "ZIP"->if(password.isEmpty()){
-                    ZipOutputStream(temp.outputStream().buffered(),Charsets.UTF_8).use{out->
+                    ZipOutputStream(temp.outputStream().buffered(128*1024),Charsets.UTF_8).use{out->
                         out.setLevel(level)
                         if(comment.isNotEmpty())out.setComment(comment)
                         forEntries{item->
+                            out.setLevel(PandoraArchiveCompression.zipLevel(item.path,level))
                             val entry=ZipEntry(item.path+if(item.directory)"/" else "").apply{time=item.time}
                             out.putNextEntry(entry)
                             if(!item.directory)write(item){bytes,count->out.write(bytes,0,count)}
@@ -114,7 +115,7 @@ internal object PandoraArchiveWriter {
                         }
                     }
                 }else{
-                    net.lingala.zip4j.io.outputstream.ZipOutputStream(temp.outputStream().buffered(),password).use{out->
+                    net.lingala.zip4j.io.outputstream.ZipOutputStream(temp.outputStream().buffered(128*1024),password).use{out->
                         forEntries{item->
                             val params=ZipParameters().apply{
                                 fileNameInZip=item.path+if(item.directory)"/" else ""
@@ -146,7 +147,7 @@ internal object PandoraArchiveWriter {
                     }
                 }
                 "TAR","TAR.GZ"->{
-                    temp.outputStream().buffered().use{raw->
+                    temp.outputStream().buffered(128*1024).use{raw->
                         val stream:OutputStream=if(format=="TAR.GZ")object:GZIPOutputStream(raw,65536){init{def.setLevel(level)}}else raw
                         TarArchiveOutputStream(stream).use{out->
                             out.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)

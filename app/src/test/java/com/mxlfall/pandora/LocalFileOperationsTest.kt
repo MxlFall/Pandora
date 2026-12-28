@@ -204,4 +204,20 @@ class LocalFileOperationsTest {
         assertArrayEquals(data,File(dest,"tree/nested/file.bin").readBytes())
         assertEquals(mapOf("tree" to "tree"),report.destinations)
     }
+    @Test fun verifiedSharedMountMovesDeepTreeWithoutRecursivePreflight(){
+        val origin=temp.newFolder("sharedOrigin")
+        val dest=temp.newFolder("sharedDest")
+        val root=File(origin,"tree").apply{mkdir()}
+        var leaf=root
+        repeat(52){leaf=File(leaf,"d").apply{mkdir()}}
+        File(leaf,"data.txt").writeText("kept")
+        var checked=0
+        // Simulate a native verified no-symlink mount. The normal JVM path
+        // cannot pass the deliberately deep tree's recursive preflight.
+        val result=LocalFileOperations.transfer(listOf(root),dest,true,sharedMount={_,_->checked++;true})
+        assertEquals(1,checked)
+        assertEquals(result.errors.toString(),1,result.completed)
+        assertFalse(root.exists())
+        assertEquals("kept",File(File(dest,"tree"),leaf.relativeTo(root).path+"/data.txt").readText())
+    }
 }

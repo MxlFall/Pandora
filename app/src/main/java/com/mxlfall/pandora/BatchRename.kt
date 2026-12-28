@@ -75,13 +75,14 @@ internal object BatchRename {
     private fun occupied(file: File): Boolean =
         java.nio.file.Files.exists(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
 
+    fun apply(plan: List<RenamePlan>): String = applyInternal(plan,true) { from,to ->
+        java.nio.file.Files.move(from.toPath(),to.toPath())
+    }
+
     // The injectable mover permits deterministic tests of failures after staging.
-    fun apply(
-        plan: List<RenamePlan>,
-        move: (File, File) -> Unit = { from, to ->
-            java.nio.file.Files.move(from.toPath(), to.toPath())
-        }
-    ): String {
+    fun apply(plan: List<RenamePlan>, move: (File, File) -> Unit): String = applyInternal(plan,false,move)
+
+    private fun applyInternal(plan: List<RenamePlan>, directSingle:Boolean, move: (File,File)->Unit):String {
         require(plan.isNotEmpty()) { "Nenhuma alteração programada." }
         require(plan.size <= 5000) { "Selecione no máximo 5.000 itens por operação." }
         val originals = plan.map { it.source.canonicalPath }.toSet()
@@ -104,6 +105,16 @@ internal object BatchRename {
             while (parent != null) {
                 require(parent.canonicalPath !in originals) { "Não selecione uma pasta e seus itens ao mesmo tempo." }
                 parent = parent.parentFile
+            }
+        }
+        // Ordinary single-file or directory renames need only one metadata
+        // operation. Swaps, cycles and case-only names keep staged rollback.
+        if(directSingle&&plan.size==1){
+            val item=plan.single()
+            if(item.source.absolutePath==item.target.absolutePath)return "0 item(ns) renomeado(s)."
+            if(!occupied(item.target)){
+                move(item.source,item.target)
+                return "1 item(ns) renomeado(s)."
             }
         }
         data class Move(val original: File, val temporary: File, val final: File, var active: File)

@@ -722,3 +722,21 @@ assert.ok(convertDialogBody.includes('paths:rows.map(r=>r.path)'));
 assert.ok(convertDialogBody.includes('data-conversion-quality'));
 assert.ok(adapter.includes("if(t.title==='Conversor')return conversionWorkspace(t)"));
 console.log('Pandora file-first offline converter checks OK');
+
+// Large stable snapshots must not churn the native cache because of enumeration order.
+{
+  const start=adapter.indexOf('  function sameGalleryRows('),end=adapter.indexOf('  function publishGalleryRows(',start);
+  const same=new Function('galleryFileKey',adapter.slice(start,end)+';return sameGalleryRows')(r=>JSON.stringify([...r.path,r.name]));
+  const rows=Array.from({length:4000},(_,i)=>({path:['SD','Photos'],name:i+'.jpg',size:1024,modified:10,type:'image',thumbUrl:'thumb/'+i}));
+  assert.equal(same(rows,[...rows].reverse()),true);
+  assert.equal(same(rows,rows.map((r,i)=>i===123?{...r,modified:11}:r)),false);
+  assert.equal(same(rows,rows.slice(1)),false);
+  const ds=adapter.indexOf('  function sameDirectorySnapshot('),de=adapter.indexOf('  function rememberDirectory(',ds);
+  const sameDir=new Function('pathKey',adapter.slice(ds,de)+';return sameDirectorySnapshot')(JSON.stringify);
+  const path=['SD','Photos'],raw=rows.map(r=>[r.name,r.type,r.size,r.modified,r.thumbUrl]);
+  const cached={entries:raw.map(r=>r.slice(0,2))},metadata=new Map(rows.map(r=>[JSON.stringify([...path,r.name]),{size:r.size,modified:r.modified,thumbUrl:r.thumbUrl}]));
+  assert.equal(sameDir(cached,raw,metadata,path),true);
+  raw[300][2]++;
+  assert.equal(sameDir(cached,raw,metadata,path),false);
+  console.log('Pandora 4000-item unchanged gallery and directory snapshot checks OK');
+}
