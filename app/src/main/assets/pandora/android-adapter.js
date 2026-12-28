@@ -234,7 +234,7 @@
   }
   window.PandoraNativeResult=(id,raw)=>deliverNativeResult(id,asJson(raw));
   let progressJob=null;
-  const progressActions={musicTags:'Salvando MP3',moduleImageEdit:'Editando imagens',moduleAppBackup:'Salvando backup',transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',archiveExtractSelection:'Extraindo seleção',archiveEdit:'Atualizando ZIP',archiveVerify:'Verificando integridade',eraseBatch:'Apagando definitivamente',moduleConvert:'Convertendo',moduleExtract:'Descompactando',restore:'Restaurando',erase:'Apagando definitivamente',restoreBatch:'Restaurando',trashEraseBatch:'Apagando definitivamente'};
+  const progressActions={packageInstall:'Preparando instalação',musicTags:'Salvando MP3',moduleImageEdit:'Editando imagens',moduleAppBackup:'Salvando backup',transfer:'Transferindo',trash:'Movendo para a lixeira',archiveCreate:'Compactando',archiveExtract:'Descompactando',archiveExtractSelection:'Extraindo seleção',archiveEdit:'Atualizando ZIP',archiveVerify:'Verificando integridade',eraseBatch:'Apagando definitivamente',moduleConvert:'Convertendo',moduleExtract:'Descompactando',restore:'Restaurando',erase:'Apagando definitivamente',restoreBatch:'Restaurando',trashEraseBatch:'Apagando definitivamente'};
   const operationOverlay=document.createElement('div');
   operationOverlay.id='nativeOperationOverlay';operationOverlay.hidden=true;
   operationOverlay.innerHTML='<section class="native-operation" role="dialog" aria-label="Progresso da operação"><h3></h3><div class="op-route"></div><div class="op-name"></div><div class="op-item-text"></div><progress class="op-item"></progress><div class="op-total-text"></div><progress class="op-total"></progress><div class="op-conflict" hidden></div><div class="op-buttons"><button data-op="switch">Outra tarefa</button><button data-op="cancel">Cancelar</button><button data-op="hide">Ocultar</button></div></section>';
@@ -645,7 +645,7 @@
     return url;
   };
   window.PandoraFilePreview = (file, tab) => {
-    const apk=file.type==='app'&&/\.(apk|xapk)$/i.test(file.name);
+    const apk=file.type==='app'&&/\.(apk|xapk|apks)$/i.test(file.name);
     const book=file.type!=='folder'&&/\.(pdf|cbz|cbr|cb7|cbt|epub|docx)$/i.test(file.name);
     const audio=file.type==='audio'&&/\.(mp3|m4a|flac|ogg|opus)$/i.test(file.name);
     if ((!isNativeFolder(tab.path)&&tab.path[0]!=='Lixeira') ||
@@ -1732,22 +1732,13 @@
     const z=tab.archive;
     perform('archiveNested',{path:z.path,entry:entry.path,revision:z.revision||''},r=>{if(r.ok&&Array.isArray(r.path))openZipTab(r.path,entry.name);else toast(r.message||'Não foi possível abrir o conteúdo interno.')});
   }
-  function installArchiveApk(tab,entry){
-    const z=tab.archive;
-    if(z.locked){unlockArchive(tab);return}
-    modal('Instalar aplicativo','<p>'+esc(entry.name)+'</p><p class="note">O Android verificará o APK e solicitará confirmação. APKs complementares podem exigir o pacote completo.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-zip-install-confirm>Continuar</button></div>');
-    $('modalBody').querySelector('[data-zip-install-confirm]').addEventListener('click',()=>{
-      closeModal();perform('archiveOpen',{path:z.path,entry:entry.path,revision:z.revision||'',install:true},r=>{if(!r.ok)toast(r.message)});
-    },{once:true});
-  }
   function zipPreview(tab,entry){
     const z=tab.archive;
     if(z.locked){unlockArchive(tab);return}
     if(/\.(pmf|at3)$/i.test(entry.name)){const request={path:z.path,entry:entry.path,revision:z.revision||''};pspOpenDialog(entry.name,{archivePath:z.path,entry:entry.path,revision:z.revision||''},()=>perform('archiveOpen',request,r=>{if(!r.ok)toast(r.message)}));return}
     if(isPackageContainer(entry.name)){
-      if(/\.apk$/i.test(entry.name)){
-        packageActionDialog(entry.name,()=>openNestedArchive(tab,entry),()=>installArchiveApk(tab,entry));
-      }else openNestedArchive(tab,entry);
+      const request={path:z.path,entry:entry.path,revision:z.revision||''};
+      packageActionDialog(entry.name,()=>openNestedArchive(tab,entry),()=>packageInstallDialog(entry.name,request),()=>packageExtractDialog(entry.name,request),()=>packageDetailsDialog(entry.name,request));
       return;
     }
     if(supportedArchive(entry.name)){openNestedArchive(tab,entry);return}
@@ -2109,7 +2100,7 @@
     'Música':['Todos','Playlists','Favoritos','Recentes','Mais ouvidas','Pastas','Álbum','Artista','Gênero','Músicas','Outros','Adicionadas','Modificadas'],
     'Vídeo':['Todos','Pastas','Filmes','Episódios','Curtos','Continuar','Histórico','Playlists','Formato','Resolução','Sem duração'],
     'Biblioteca':['Todos','Continuar','Histórico','Coleções','Não lidos','Concluídos','Documentos','Pastas','PDF','DOCX','E-books','Quadrinhos','TXT'],
-    'Aplicativos':['Arquivos','Instalados'],
+    'Aplicativos':['Arquivos','APK','XAPK','APKS','Instalados'],
     'Compactados':['Todos','ZIP','RAR','7Z','TAR','Discos / PSP','Ren’Py','Outros'],
     'Conversor':[]
   };
@@ -2635,6 +2626,7 @@
       if(mode==='Documentos')rows=rows.filter(r=>['pdf','docx','text'].includes(r.bookClass));
       const k=({'PDF':'pdf','DOCX':'docx','E-books':'ebook','Quadrinhos':'comic','TXT':'text'})[mode];if(k)rows=rows.filter(r=>r.bookClass===k);
     }
+    if(t.title==='Aplicativos'&&['APK','XAPK','APKS'].includes(mode))rows=rows.filter(r=>r.ext===mode.toLowerCase());
     if(t.title==='Compactados'&&mode!=='Todos')rows=rows.filter(r=>archiveFamily(r.name)===mode);
     if(t.title==='Conversor'){
       const c=conversions.find(c=>c.id===t.conversion);
@@ -2683,7 +2675,7 @@
     const extra=r.kind==='audio'?[cleanTag(r.artist,'Artista desconhecido'),cleanTag(r.album,'Sem álbum')].join(' · '):displayPath(r.folder);
     const list=t.moduleView==='list';
     const history=r.kind==='video'?historyFor(r):null;
-    const secondary=[showFormatBadge?'':String(r.ext||'').toUpperCase(),r.kind==='book'&&!libraryReaderKind(r.name)?'Leitor externo':'',r.kind==='archive'&&!supportedArchive(r.name)?'Leitor externo':'',fmtDuration(r.duration),r.kind==='audio'?String(r.year||''):'',r.kind==='audio'&&moduleMode(t)==='Mais ouvidas'&&listeningFor(r)?listeningFor(r).count+' reprodução(ões)':'',r.kind==='video'&&r.width>0&&r.height>0?r.width+' × '+r.height:'',history&&!history.completed&&history.position>=3000?'Visto '+Math.round(history.position/history.duration*100)+'%':''].filter(Boolean).join(' · ');
+    const secondary=[r.kind==='app'?compactBytes(Number(r.size)||0):'',showFormatBadge?'':String(r.ext||'').toUpperCase(),r.kind==='book'&&!libraryReaderKind(r.name)?'Leitor externo':'',r.kind==='archive'&&!supportedArchive(r.name)?'Leitor externo':'',fmtDuration(r.duration),r.kind==='audio'?String(r.year||''):'',r.kind==='audio'&&moduleMode(t)==='Mais ouvidas'&&listeningFor(r)?listeningFor(r).count+' reprodução(ões)':'',r.kind==='video'&&r.width>0&&r.height>0?r.width+' × '+r.height:'',history&&!history.completed&&history.position>=3000?'Visto '+Math.round(history.position/history.duration*100)+'%':''].filter(Boolean).join(' · ');
     const details=r.kind==='book'&&r.page?progressBar(r):list&&r.kind!=='audio'?listDetailHTML({type:classifiedType(r.name,r.type),size:r.size,modified:r.modified},t,{view:'lista',size:t.moduleSize}):'';
     return '<article class="module-row '+(hiddenInModule(r.kind,r.path)?'module-hidden-mark':'')+'"><button class="module-open" data-module-open="'+r.id+'" data-module-key="'+esc(pathKey(r.path))+'">'+moduleIcon(r)+'<span class="module-row-label"><strong>'+esc(title)+'</strong>'+fileTagBadge(r.path)+(t.moduleView==='compact'?'':'<small>'+esc(extra)+'</small>'+(secondary?'<small>'+esc(secondary)+'</small>':'')+'')+'</span>'+details+'</button><button class="module-more" data-module-more="'+r.id+'" aria-label="Opções de '+esc(r.name)+'">'+icon('more')+'</button></article>';
   }
@@ -2854,7 +2846,8 @@
   function moduleFavoriteLabel(rows){return allFavoritePaths(rows.map(r=>r.path))?'Remover dos favoritos':'Adicionar aos favoritos'}
   function moduleOptionsDialog(r){
     if(!r)return;moduleDialogRow=r;
-    modal('Opções','<p>'+esc(r.name)+'</p><div class="module-dialog-actions">'+(r.kind==='book'?'<button class="action" data-book-collections>'+iconLabel('books','Coleções')+'</button>':'')+(r.kind==='audio'&&r.ext==='mp3'?'<button class="action" data-edit-mp3>'+iconLabel('edit','Editar tags e capa')+'</button>':'')+(r.kind==='audio'?'<button class="action secondary" data-music-rename>'+iconLabel('edit','Renomear por tags')+'</button>':'')+(r.kind==='archive'&&supportedArchive(r.name)?'<button class="action secondary" data-module-confirm-extract="'+r.id+'" data-module-extract-dialog>'+iconLabel('extract','Descompactar')+'</button>':'')+'<button class="action secondary" data-module-delete="'+r.id+'">'+iconLabel('trash','Apagar')+'</button><button class="action secondary" data-module-locate="'+r.id+'">'+icon('folder')+' Localizar na pasta</button><button class="action secondary" data-module-favorite="'+r.id+'">'+icon('star')+' '+moduleFavoriteLabel([r])+'</button><button class="action secondary" data-module-tags="'+r.id+'">'+iconLabel('edit','Etiquetas')+'</button><button class="action secondary" data-module-hide="'+r.id+'">'+icon('eye')+' Esconder deste módulo</button><button class="action secondary" data-module-external="'+r.id+'">'+icon('open')+' Abrir com</button>'+(['video','audio'].includes(r.kind)?'<button class="action secondary" data-video-playlist-add>'+iconLabel('playlist','Adicionar à playlist')+'</button>'+(moduleMode(current())==='Playlists'&&current().moduleGroup?'<button class="action secondary" data-video-playlist-remove>'+iconLabel('trash','Remover da playlist')+'</button>':''):'')+'</div>');
+    modal('Opções','<p>'+esc(r.name)+'</p><div class="module-dialog-actions">'+(r.kind==='app'&&isPackageContainer(r.name)?'<button class="action" data-module-package>'+iconLabel('app','Abrir pacote')+'</button>':'')+(r.kind==='book'?'<button class="action" data-book-collections>'+iconLabel('books','Coleções')+'</button>':'')+(r.kind==='audio'&&r.ext==='mp3'?'<button class="action" data-edit-mp3>'+iconLabel('edit','Editar tags e capa')+'</button>':'')+(r.kind==='audio'?'<button class="action secondary" data-music-rename>'+iconLabel('edit','Renomear por tags')+'</button>':'')+(r.kind==='archive'&&supportedArchive(r.name)?'<button class="action secondary" data-module-confirm-extract="'+r.id+'" data-module-extract-dialog>'+iconLabel('extract','Descompactar')+'</button>':'')+'<button class="action secondary" data-module-delete="'+r.id+'">'+iconLabel('trash','Apagar')+'</button><button class="action secondary" data-module-locate="'+r.id+'">'+icon('folder')+' Localizar na pasta</button><button class="action secondary" data-module-favorite="'+r.id+'">'+icon('star')+' '+moduleFavoriteLabel([r])+'</button><button class="action secondary" data-module-tags="'+r.id+'">'+iconLabel('edit','Etiquetas')+'</button><button class="action secondary" data-module-hide="'+r.id+'">'+icon('eye')+' Esconder deste módulo</button><button class="action secondary" data-module-external="'+r.id+'">'+icon('open')+' Abrir com</button>'+(['video','audio'].includes(r.kind)?'<button class="action secondary" data-video-playlist-add>'+iconLabel('playlist','Adicionar à playlist')+'</button>'+(moduleMode(current())==='Playlists'&&current().moduleGroup?'<button class="action secondary" data-video-playlist-remove>'+iconLabel('trash','Remover da playlist')+'</button>':''):'')+'</div>');
+    if(r.kind==='app'&&isPackageContainer(r.name))$('modalBody').querySelector('[data-module-package]').onclick=()=>{closeModal();packageOpenDialog(r.name,r.path)};
     const t=current(),p=t.title==='Música'&&moduleMode(t)==='Playlists'?musicPlaylist(t):null;
     if(p&&r.kind==='audio'){
       const key=pathKey(r.path),i=p.paths.indexOf(key),container=$('modalBody').querySelector('.module-dialog-actions');
@@ -3343,26 +3336,50 @@
     modal('Limpeza automática da Lixeira','<p class="note">Excluir definitivamente itens da Lixeira com '+days+' dias ou mais? Isso também se aplica aos itens já existentes. Não será possível restaurá-los.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-retention-confirm>Ativar</button></div>');
     $('modalBody').querySelector('[data-retention-confirm]').onclick=()=>{closeModal();save()};
   },true);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)runTrashRetention()});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){runTrashRetention();const t=current();if(t&&t.kind==='module'&&t.title==='Aplicativos'&&moduleMode(t)==='Instalados')requestApps(true)}});
   setTimeout(runTrashRetention,1200);
   function isPackageContainer(name){return /\.(apk|xapk|apks)$/i.test(name)}
-  function packageActionDialog(name,explore,install){
-    modal('Abrir pacote','<p>'+esc(name)+'</p><div class="archive-option-list"><button class="action" data-package-explore>'+iconLabel('folder','Explorar conteúdo')+'</button><button class="action secondary" data-package-choose-install>'+iconLabel('app','Instalar')+'</button><button class="action secondary" data-modal-action="close">Cancelar</button></div>');
-    $('modalBody').querySelector('[data-package-explore]').onclick=()=>{closeModal();explore()};
-    $('modalBody').querySelector('[data-package-choose-install]').onclick=()=>{closeModal();install()};
+  function packageActionDialog(name,explore,install,extract,inspect){
+    modal('Abrir pacote','<div class="package-summary">'+icon('app')+'<div><strong>'+esc(name)+'</strong><small>'+esc(name.split('.').pop().toUpperCase())+'</small></div></div><div class="archive-option-list package-actions"><button class="action" data-package-choose-install>'+iconLabel('app','Instalar aplicativo')+'</button><button class="action secondary" data-package-explore>'+iconLabel('folder','Explorar conteúdo')+'</button>'+(extract?'<button class="action secondary" data-package-extract>'+iconLabel('extract','Descompactar')+'</button>':'')+(inspect?'<button class="action secondary" data-package-inspect>'+iconLabel('info','Informações do pacote')+'</button>':'')+'<button class="action secondary" data-modal-action="close">Cancelar</button></div>');
+    const body=$('modalBody');
+    body.querySelector('[data-package-explore]').onclick=()=>{closeModal();explore()};
+    body.querySelector('[data-package-choose-install]').onclick=()=>{closeModal();install()};
+    if(extract)body.querySelector('[data-package-extract]').onclick=()=>{closeModal();extract()};
+    if(inspect)body.querySelector('[data-package-inspect]').onclick=()=>{closeModal();inspect()};
   }
   function packageOpenDialog(name,path){
-    packageActionDialog(name,()=>openZipTab(path,name),()=>{
-      if(/\.apk$/i.test(name))perform('open',{path},r=>{if(!r.ok)toast(r.message)});
-      else packageInstallDialog(name,path);
-    });
+    const request={path};
+    packageActionDialog(name,()=>openZipTab(path,name),()=>packageInstallDialog(name,request),()=>packageExtractDialog(name,request),()=>packageDetailsDialog(name,request));
   }
-  function packageInstallDialog(name,path){
-    modal('Instalar pacote','<p>'+esc(name)+'</p><p class="note">O Android verificará os APKs e solicitará sua confirmação. Instale somente pacotes de origem confiável. Pacotes com OBB não são suportados nesta versão.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-package-install>Continuar</button></div>');
-    $('modalBody').querySelector('[data-package-install]').onclick=()=>{
-      closeModal();if(perform('packageInstall',{path},r=>toast(r.message||'Confira a confirmação do Android.')))toast('Preparando o pacote…');
-    };
+  function packageExtractDialog(name,request){
+    modal('Descompactar pacote','<p>'+esc(name)+'</p><p class="note">Destino: Documents/Pandora/Compactados. O pacote original permanece intacto.</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Cancelar</button><button class="action" data-package-extract-confirm>Descompactar</button></div>');
+    $('modalBody').querySelector('[data-package-extract-confirm]').onclick=()=>{if(perform('moduleExtract',{...request,trashOriginal:false},r=>{toast(r.message);render()}))closeModal()};
   }
+  function packageInfoMarkup(r){
+    const fields=[['Pacote',r.package],['Versão',(r.version||'')+' ('+r.versionCode+')'],['Android mínimo','API '+r.minSdk],['Android alvo','API '+r.targetSdk],['Tamanho',compactBytes(Number(r.fileSize)||0)],['APKs complementares',r.splits],['Arquiteturas',(r.abis||[]).join(', ')||'Sem código nativo declarado']];
+    if(r.installedCode!==undefined)fields.push(['Versão instalada',(r.installedVersion||'')+' ('+r.installedCode+')']);
+    return '<div class="package-summary">'+icon('app')+'<div><strong>'+esc(r.name||r.package)+'</strong><small>'+esc(r.version||'')+'</small></div></div><div class="package-fields">'+fields.map(([key,value])=>'<div class="property-row"><span>'+esc(key)+'</span><strong>'+esc(String(value))+'</strong></div>').join('')+'</div>'+
+      (r.issue?'<p class="package-warning">'+esc(r.issue)+'</p>':'<p class="module-note">Estrutura compatível com o aparelho. O Android ainda verificará as assinaturas e a instalação.</p>')+
+      ((r.obb||[]).length?'<p class="package-warning">Contém '+r.obb.length+' arquivo(s) OBB. A instalação automática dos dados OBB não está disponível; use Descompactar. Instalar somente os APKs pode deixar o aplicativo incompleto.</p>':'')+
+      ((r.skipped||[]).length?'<p class="module-note">Módulos de arquitetura não selecionados: '+esc(r.skipped.join(', '))+'</p>':'')+
+      '<details><summary>APKs internos ('+(r.entries||[]).length+')</summary>'+ (r.entries||[]).map(p=>'<div class="package-part"><strong>'+esc(p.name)+'</strong><small>'+esc(p.split||'Principal')+' · '+esc(compactBytes(Number(p.size)||0))+'</small></div>').join('')+'</details>'+
+      ((r.signatures||[]).length?'<details><summary>Assinatura SHA-256 do APK</summary>'+r.signatures.map(x=>'<p class="package-part">'+esc(x)+'</p>').join('')+'</details>':'')+
+      ((r.permissions||[]).length?'<details><summary>Permissões declaradas ('+r.permissions.length+')</summary>'+r.permissions.map(x=>'<p class="package-part">'+esc(x)+'</p>').join('')+'</details>':'');
+  }
+  function packageDetailsDialog(name,request,install=false){
+    if(!perform('packageDetails',request,r=>{
+      if(!r.ok){modal('Pacote indisponível','<p>'+esc(name)+'</p><p class="package-warning">'+esc(r.message||'Não foi possível verificar este pacote.')+'</p><div class="dialog-actions"><button class="action secondary" data-modal-action="close">Fechar</button><button class="action" data-package-extract>Descompactar</button></div>');$('modalBody').querySelector('[data-package-extract]').onclick=()=>packageExtractDialog(name,request);return}
+      const hasObb=(r.obb||[]).length>0;
+      modal(install?'Confirmar instalação':'Informações do pacote',packageInfoMarkup(r)+(hasObb&&r.installable?'<label class="archive-check"><input type="checkbox" data-package-apk-only> Entendo: instalar somente os APKs, sem os dados OBB.</label>':'')+
+        '<div class="dialog-actions"><button class="action secondary" data-package-extract>Descompactar</button><button class="action" data-package-install '+(!r.installable||hasObb?'disabled':'')+'>Instalar</button></div>');
+      const body=$('modalBody'),button=body.querySelector('[data-package-install]'),ack=body.querySelector('[data-package-apk-only]');
+      body.querySelector('[data-package-extract]').onclick=()=>packageExtractDialog(name,request);
+      if(ack)ack.onchange=()=>{button.disabled=!ack.checked||!r.installable};
+      button.onclick=()=>{if(button.disabled)return;if(perform('packageInstall',{...request,apkOnly:Boolean(ack&&ack.checked)},result=>{toast(result.message||'Confira a confirmação do Android.')}))closeModal()};
+    }))return;
+    toast('Verificando manifesto e APKs do pacote…');
+  }
+  function packageInstallDialog(name,request){packageDetailsDialog(name,request,true)}
   function installedAppDetails(pkg){
     perform('moduleAppDetails',{package:pkg},r=>{
       if(!r.ok){toast(r.message);return}

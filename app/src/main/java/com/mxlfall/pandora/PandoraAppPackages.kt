@@ -123,54 +123,87 @@ internal object PandoraAppPackages {
             return output
         }finally{stage.delete()}
     }
-    fun installBundle(context:Context,file:File):String{
-        require(file.isFile&&file.canRead()&&file.extension.lowercase() in setOf("xapk","apks")){"Pacote indisponível."}
+    fun packageDetails(context:Context,file:File):JSONObject{
+        val plan=PandoraPackagePlan.inspect(file,context.cacheDir)
+        val data=plan.json()
+        val installed=runCatching{context.packageManager.getPackageInfo(plan.base.manifest.pkg,0)}.getOrNull()
+        if(installed!=null)data.put("installedVersion",installed.versionName.orEmpty()).put("installedCode",installed.longVersionCode)
+        if(file.extension.equals("apk",true)){
+            val pm=context.packageManager
+            val archive=runCatching{pm.getPackageArchiveInfo(file.absolutePath,PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_PERMISSIONS)}.getOrNull()
+            archive?.applicationInfo?.let{app->
+                app.sourceDir=file.absolutePath;app.publicSourceDir=file.absolutePath
+                runCatching{data.put("name",pm.getApplicationLabel(app).toString())}
+            }
+            if(archive!=null){
+                data.put("permissions",JSONArray(archive.requestedPermissions.orEmpty().toList()))
+                data.put("signatures",JSONArray(archive.signingInfo?.apkContentsSigners.orEmpty().map{s->
+                    java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString(":"){"%02X".format(it.toInt() and 255)}
+                }))
+            }
+        }
+        data.put("fileSize",file.length())
+        return data
+    }
+    /** Write only the verified single-base set into a fresh system session.
+     * The Android installer validates signatures and owns user confirmation. */
+    internal data class StagedInstall(val sessionId:Int,val hasObb:Boolean)
+    internal fun stageInstall(context:Context,file:File,apkOnly:Boolean=false):StagedInstall{
+        val length=file.length();val modified=file.lastModified()
+        val plan=PandoraPackagePlan.inspect(file,context.cacheDir)
+        require(plan.issue==null){plan.issue.orEmpty()}
+        require(plan.obb.isEmpty()||apkOnly){"Este pacote inclui OBB. Extraia os dados; confirme explicitamente se deseja instalar somente os APKs."}
+        val installer=context.packageManager.packageInstaller
+        val total=plan.selected.sumOf{it.size}
+        val params=PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(plan.base.manifest.pkg);params.setSize(total)
+        if(Build.VERSION.SDK_INT>=31)params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+        val id=installer.createSession(params)
+        var staged=false
+        try{
+            installer.openSession(id).use{session->
+                PandoraOperation.total(plan.selected.size)
+                fun put(index:Int,part:PandoraPackagePlan.Part,input:InputStream,expectedCrc:Long?){
+                    PandoraOperation.check();PandoraOperation.item(part.name,part.size)
+                    val name=if(index==0)"base.apk" else "split_"+index+".apk"
+                    session.openWrite(name,0,part.size).use{out->
+                        val crc=CRC32();copy(input,out,part.size,crc)
+                        require(expectedCrc==null||crc.value==expectedCrc){"APK interno corrompido."}
+                        session.fsync(out)
+                    }
+                    PandoraOperation.next()
+                }
+                if(file.extension.equals("apk",true)){
+                    file.inputStream().use{put(0,plan.base,it,null)}
+                }else ZipFile(file).use{zip->
+                    plan.selected.forEachIndexed{i,part->
+                        val entry=zip.getEntry(part.name)?:error("APK interno ausente.")
+                        require(entry.size==part.size&&entry.crc>=0){"Pacote alterado."}
+                        zip.getInputStream(entry).use{put(i,part,it,entry.crc)}
+                    }
+                }
+                PandoraOperation.check()
+                require(file.length()==length&&file.lastModified()==modified){"Pacote alterado durante a preparação."}
+                staged=true
+            }
+            return StagedInstall(id,plan.obb.isNotEmpty())
+        }finally{if(!staged)runCatching{installer.abandonSession(id)}}
+    }
+    fun installBundle(context:Context,file:File,apkOnly:Boolean=false):String{
         require(context.packageManager.canRequestPackageInstalls()){"Autorize a instalação de aplicativos desta fonte."}
         val installer=context.packageManager.packageInstaller
-        ZipFile(file).use{zip->
-            require(zip.size()<=4096){"Pacote contém itens demais."}
-            val entries=zip.entries().asSequence().filterNot{it.isDirectory}.toList()
-            require(entries.none{it.name.endsWith(".obb",true)}){"XAPK com dados OBB ainda não é suportado."}
-            val apks=entries.filter{it.name.endsWith(".apk",true)}
-            require(apks.size in 1..MAX_APKS&&apks.map{it.name}.distinct().size==apks.size){"Pacote de APKs inválido."}
-            require(apks.all{it.size in 1L..MAX_TOTAL}){"Tamanho de APK inválido."}
-            val total=apks.sumOf{it.size}
-            require(total in 1L..MAX_TOTAL){"Pacote ultrapassa 2 GiB."}
-            val manifest=entries.singleOrNull{it.name.equals("manifest.json",true)&&it.size in 1L..65536L}
-            val pkg=manifest?.let{entry->
-                runCatching{
-                    val bytes=ByteArray(65537);var n=0
-                    zip.getInputStream(entry).use{input->while(n<bytes.size){val count=input.read(bytes,n,bytes.size-n);if(count<0)break;n+=count}}
-                    require(n<=65536)
-                    JSONObject(String(bytes,0,n,Charsets.UTF_8)).optString("package_name")
-                }.getOrNull()
+        val staged=stageInstall(context,file,apkOnly)
+        val id=staged.sessionId;var committed=false
+        try{
+            installer.openSession(id).use{session->
+                PandoraOperation.check()
+                val intent=Intent(context,PandoraInstallResultReceiver::class.java).setAction("com.mxlfall.pandora.INSTALL_RESULT")
+                val flags=PendingIntent.FLAG_UPDATE_CURRENT or if(Build.VERSION.SDK_INT>=31)PendingIntent.FLAG_MUTABLE else 0
+                val pending=PendingIntent.getBroadcast(context,id,intent,flags)
+                session.commit(pending.intentSender);committed=true
             }
-            val main=mainApk(apks.map{it.name},pkg)?:error("Não foi possível identificar o APK principal.")
-            val ordered=apks.sortedBy{if(it.name==main)0 else 1}
-            val params=PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-            params.setSize(total)
-            if(Build.VERSION.SDK_INT>=31)params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
-            val id=installer.createSession(params)
-            var committed=false
-            try{
-                installer.openSession(id).use{session->
-                    ordered.forEachIndexed{i,entry->
-                        val name=if(i==0)"base.apk" else "split_"+i+".apk"
-                        session.openWrite(name,0,entry.size).use{out->
-                            val crc=CRC32()
-                            zip.getInputStream(entry).use{copy(it,out,entry.size,crc)}
-                            require(crc.value==entry.crc){"APK interno corrompido."}
-                            session.fsync(out)
-                        }
-                    }
-                    val intent=Intent(context,PandoraInstallResultReceiver::class.java).setAction("com.mxlfall.pandora.INSTALL_RESULT")
-                    val flags=PendingIntent.FLAG_UPDATE_CURRENT or if(Build.VERSION.SDK_INT>=31)PendingIntent.FLAG_MUTABLE else 0
-                    val pending=PendingIntent.getBroadcast(context,id,intent,flags)
-                    session.commit(pending.intentSender);committed=true
-                }
-            }finally{if(!committed)runCatching{installer.abandonSession(id)}}
-        }
-        return "Pacote preparado. Confirme a instalação na janela do Android."
+        }finally{if(!committed)runCatching{installer.abandonSession(id)}}
+        return "Pacote preparado. Confirme a instalação na janela do Android."+(if(staged.hasObb)" Os dados OBB não foram instalados." else "")
     }
 }
 
@@ -186,7 +219,14 @@ class PandoraInstallResultReceiver:BroadcastReceiver(){
                 catch(_:Exception){Toast.makeText(context,"Não foi possível abrir a confirmação do Android.",Toast.LENGTH_LONG).show()}
             }
         }else{
-            val message=if(status==PackageInstaller.STATUS_SUCCESS)"Aplicativo instalado." else "Instalação não concluída: "+(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)?:"cancelada ou incompatível")
+            val message=when(status){
+                PackageInstaller.STATUS_SUCCESS->"Aplicativo instalado."
+                PackageInstaller.STATUS_FAILURE_ABORTED->"Instalação cancelada."
+                PackageInstaller.STATUS_FAILURE_CONFLICT->"Conflito com aplicativo já instalado ou assinatura incompatível."
+                PackageInstaller.STATUS_FAILURE_INCOMPATIBLE->"Aplicativo incompatível com este aparelho."
+                PackageInstaller.STATUS_FAILURE_STORAGE->"Espaço insuficiente para instalação."
+                else->"Instalação não concluída: "+(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)?:"pacote inválido ou bloqueado")
+            }
             Toast.makeText(context,message,Toast.LENGTH_LONG).show()
         }
     }

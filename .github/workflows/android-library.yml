@@ -8,6 +8,7 @@ on:
       - '.github/scripts/test-image-editor.sh'
       - '.github/workflows/android-library.yml'
       - 'tools/generate-pandora-runtime-fixtures.py'
+      - 'tools/generate-pandora-package-fixtures.sh'
   workflow_dispatch:
 
 permissions:
@@ -44,12 +45,13 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq genisoimage
           python3 tools/generate-pandora-runtime-fixtures.py app/src/androidTest/assets/format-fixtures
+          bash tools/generate-pandora-package-fixtures.sh app/src/androidTest/assets/package-fixtures
       - name: Build instrumentation APKs for internal tests only
         run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
       - name: Test library, music and archive extraction
         env:
           PANDORA_TEST_API: ${{ matrix.api }}
-          PANDORA_TEST_CLASS: com.mxlfall.pandora.PandoraLibraryRuntimeTest,com.mxlfall.pandora.PandoraMusicRuntimeTest,com.mxlfall.pandora.PandoraFormatsRuntimeTest,com.mxlfall.pandora.PandoraImageViewerRuntimeTest,com.mxlfall.pandora.PandoraConversionRuntimeTest
+          PANDORA_TEST_CLASS: com.mxlfall.pandora.PandoraLibraryRuntimeTest,com.mxlfall.pandora.PandoraMusicRuntimeTest,com.mxlfall.pandora.PandoraFormatsRuntimeTest,com.mxlfall.pandora.PandoraImageViewerRuntimeTest,com.mxlfall.pandora.PandoraConversionRuntimeTest,com.mxlfall.pandora.PandoraPackageRuntimeTest
           PANDORA_APK: app/build/outputs/apk/debug/app-debug.apk
           PANDORA_TEST_APK: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
         run: bash .github/scripts/test-image-editor.sh

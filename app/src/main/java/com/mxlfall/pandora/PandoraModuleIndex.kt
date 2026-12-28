@@ -20,7 +20,7 @@ internal object PandoraModuleIndex {
     private val documentConversionExtensions=setOf("pdf","cbz","cbr")
     private val audioThumbExtensions=setOf("mp3","m4a","flac","ogg","opus")
     private val bookThumbExtensions=setOf("pdf","cbz","cbr","cb7","cbt","epub","docx","fb2","fb2.zip")
-    private val appThumbExtensions=setOf("apk","xapk")
+    private val appThumbExtensions=setOf("apk","xapk","apks")
     private val conversionOutputPath=listOf("Documents","Pandora","Cópia de Conversão")
 
     /** Decide whether a name belongs to a module before filesystem/path work. */

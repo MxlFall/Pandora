@@ -150,11 +150,11 @@ assert.match(deferredCover,/data-gallery-thumb=/);
 assert.match(deferredCover,/data-gallery-gif=/);
 assert.doesNotMatch(deferredCover,/ src=/);
 
-const packageStart=adapter.indexOf('  function isPackageContainer('),packageEnd=adapter.indexOf('  function packageInstallDialog(',packageStart);
+const packageStart=adapter.indexOf('  function isPackageContainer('),packageEnd=adapter.indexOf('  function packageExtractDialog(',packageStart);
 assert.ok(packageStart>=0&&packageEnd>packageStart);
 const actions={},calls=[];
-const pkgDialog=new Function('modal','$','esc','iconLabel','closeModal','openZipTab','perform','packageInstallDialog',adapter.slice(packageStart,packageEnd)+';return {isPackageContainer,packageOpenDialog,packageActionDialog}')(
-  (...args)=>calls.push(['modal',args[0]]),()=>({querySelector:s=>actions[s]||(actions[s]={})}),String,(_,s)=>s,()=>calls.push(['close']),(...a)=>calls.push(['explore',...a]),(command,request)=>calls.push([command,request]),(...a)=>calls.push(['bundleInstall',...a])
+const pkgDialog=new Function('modal','$','esc','icon','iconLabel','closeModal','openZipTab','packageInstallDialog','packageExtractDialog','packageDetailsDialog',adapter.slice(packageStart,packageEnd)+';return {isPackageContainer,packageOpenDialog,packageActionDialog}')(
+  (...args)=>calls.push(['modal',args[0]]),()=>({querySelector:s=>actions[s]||(actions[s]={})}),String,x=>x,(_,s)=>s,()=>calls.push(['close']),(...a)=>calls.push(['explore',...a]),(...a)=>calls.push(['bundleInstall',...a]),(...a)=>calls.push(['extract',...a]),(...a)=>calls.push(['inspect',...a])
 );
 for(const name of ['app.APK','bundle.xapk','split.apks'])assert.equal(pkgDialog.isPackageContainer(name),true);
 for(const name of ['app.apk.zip','folder','file.apk.txt'])assert.equal(pkgDialog.isPackageContainer(name),false);
@@ -165,11 +165,21 @@ assert.deepEqual(calls.slice(1),[['close'],['explore',['Interno','bundle.xapk'],
 calls.length=0;
 pkgDialog.packageOpenDialog('app.apk',['Interno','app.apk']);
 actions['[data-package-choose-install]'].onclick();
-assert.deepEqual(calls.slice(1),[['close'],['open',{path:['Interno','app.apk']}]]);
+assert.deepEqual(calls.slice(1),[['close'],['bundleInstall','app.apk',{path:['Interno','app.apk']}]]);
 calls.length=0;
 pkgDialog.packageOpenDialog('bundle.xapk',['Interno','bundle.xapk']);
 actions['[data-package-choose-install]'].onclick();
-assert.deepEqual(calls.slice(1),[['close'],['bundleInstall','bundle.xapk',['Interno','bundle.xapk']]]);
+assert.deepEqual(calls.slice(1),[['close'],['bundleInstall','bundle.xapk',{path:['Interno','bundle.xapk']}]]);
+calls.length=0;
+pkgDialog.packageOpenDialog('bundle.apks',['Interno','bundle.apks']);
+actions['[data-package-extract]'].onclick();
+assert.deepEqual(calls.slice(1),[['close'],['extract','bundle.apks',{path:['Interno','bundle.apks']}]]);
+calls.length=0;
+pkgDialog.packageOpenDialog('bundle.apks',['Interno','bundle.apks']);
+actions['[data-package-inspect]'].onclick();
+assert.deepEqual(calls.slice(1),[['close'],['inspect','bundle.apks',{path:['Interno','bundle.apks']}]]);
+assert.ok(adapter.includes("perform('packageDetails',request"));
+assert.ok(adapter.includes("apkOnly:Boolean(ack&&ack.checked)"));
 assert.match(adapter,/function zipWritable\(t\)\{return archiveTab\(t\)&&\/\\\.zip\$\/i\.test/);
 
 const grantedArchiveStart=adapter.indexOf('  let externalArchiveRootKey=null;'),grantedArchiveEnd=adapter.indexOf('  function openZipTab(',grantedArchiveStart);

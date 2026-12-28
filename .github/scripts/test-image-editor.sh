@@ -60,6 +60,10 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb install "$PANDORA_APK"
 adb install "$PANDORA_TEST_APK"
+# Only in the isolated test emulator, permit creating a user-initiated installer session.
+if [[ "${PANDORA_TEST_CLASS:-}" == *PandoraPackageRuntimeTest* ]]; then
+    adb shell appops set com.mxlfall.pandora REQUEST_INSTALL_PACKAGES allow
+fi
 args=()
 if [[ -n "${PANDORA_TEST_CLASS:-}" ]]; then args=(-e class "$PANDORA_TEST_CLASS"); fi
 result=$(adb shell am instrument -w -r "${args[@]}" com.mxlfall.pandora.test/androidx.test.runner.AndroidJUnitRunner 2>&1) || true
