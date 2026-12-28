@@ -844,6 +844,12 @@
       galleryError=scan.result.ok?'':(scan.result.message||'Não foi possível concluir a indexação.');
       galleryTruncated=!!scan.result.truncated;
       lastMediaScan=Date.now();
+      // A local operation completed during this scan. Keep the stable old
+      // catalogue until its successor reconciles the new filesystem state.
+      if(scan.result.ok&&galleryDirty&&scan.keepOld&&mediaStatus==='ready'){
+        if(current().kind==='gallery')requestMediaIndex(true);
+        return;
+      }
       if(scan.result.ok)publishGalleryRows(scan.rows,'ready',scan.previousError!==galleryError||scan.previousTruncated!==galleryTruncated);
       else if(scan.rows.length&&!scan.keepOld)publishGalleryRows(scan.rows,'ready');
       else{mediaStatus=indexedMedia.length?'ready':'failed';if(current().kind==='gallery'&&!deferGestureRefresh(current()))render()}

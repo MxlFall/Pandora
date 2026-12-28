@@ -217,7 +217,7 @@ internal class PandoraSafStorage(private val context:Context,private val removab
     fun transfer(sources:List<File>,destination:File,move:Boolean):LocalFileOperations.Report{
         val destinationSaf=useSaf(destination)
         val sourceSaf=if(move)sources.associateWith{useSaf(it.parentFile?:error("Origem inválida."))}else emptyMap()
-        if(!destinationSaf&&sourceSaf.values.none{it})return LocalFileOperations.transfer(sources,destination,move,sharedMount=PandoraSharedVolume::sameEmulatedMount)
+        if(!destinationSaf&&sourceSaf.values.none{it})return LocalFileOperations.transfer(sources,destination,move,sharedMount=PandoraSharedVolume.detector())
         val parent=if(destinationSaf)directory(destination)else null
         var complete=0;val errors=mutableListOf<String>()
         val destinations=mutableMapOf<String,String>()

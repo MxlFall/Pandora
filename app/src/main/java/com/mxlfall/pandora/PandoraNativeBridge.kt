@@ -60,7 +60,7 @@ internal class PandoraNativeBridge(private val activity: ComponentActivityWithWe
         val info=PandoraDirectoryInfo.read(file)
         return info.regularFile && key==thumbnailKey(file,info.modified,info.size)
     }
-    private val diskThumbnails by lazy { PandoraThumbnailDiskCache(pandoraThumbnailDir(activity)) }
+    private val diskThumbnails by lazy { pandoraThumbnailCache(activity) }
     private val thumbPrefs = activity.getSharedPreferences("pandora.thumbnail.cache",0)
     @Volatile private var diskLimitMb = PandoraMediaBudget.thumbnailLimitMb(thumbPrefs.getInt("limitMb",64))
     private fun readThumb(key:String):ByteArray?=runCatching {

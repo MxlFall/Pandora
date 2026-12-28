@@ -70,23 +70,23 @@ private object ThumbLoader {
     private val decodes = Semaphore(2)
 
     suspend fun load(key: String, producer: suspend () -> Bitmap?): Bitmap? = coroutineScope {
-        val running = lock.withLock { inFlight[key] }
-        if (running != null) return@coroutineScope running.await()
-        val task = async(start = CoroutineStart.LAZY) {
-            try {
-                decodes.withPermit { producer() }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
+        var owner=false
+        val task=lock.withLock {
+            inFlight[key] ?: async(start = CoroutineStart.LAZY) {
+                try {
+                    decodes.withPermit { producer() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            }.also { inFlight[key]=it;owner=true }
         }
-        lock.withLock { inFlight[key] = task }
         try {
             task.start()
             task.await()
         } finally {
-            lock.withLock { inFlight.remove(key) }
+            if(owner)lock.withLock { if(inFlight[key]===task)inFlight.remove(key) }
         }
     }
 }
@@ -104,51 +104,27 @@ private const val SHARED_THUMB_PX = 192
 
 /** Mesma regra de formato MIME do cache nativo para não divergir no WebView. */
 private val pngThumbnailExtensions = setOf("png", "webp", "gif", "apng", "apk", "xapk", "psd", "psb", "ipv", "rpgmvp", "png_")
-private val sharedThumbName = Regex("[a-f0-9-]{36}(\\.px\\d+)?")
-
-/** Diretório único de miniaturas persistentes de todo o aplicativo. */
+/** One cache instance for both Compose and WebView, including size variants. */
 internal fun pandoraThumbnailDir(ctx: Context): File = File(ctx.cacheDir, "pandora-thumbs-v3")
+private val sharedThumbnailCaches=mutableMapOf<String,PandoraThumbnailDiskCache>()
+@Synchronized internal fun pandoraThumbnailCache(ctx:Context):PandoraThumbnailDiskCache{
+    val directory=pandoraThumbnailDir(ctx)
+    return sharedThumbnailCaches.getOrPut(directory.absolutePath){PandoraThumbnailDiskCache(directory)}
+}
 
 private var legacyCacheCleared = false
 
 /** Remove o cache antigo do explorador para restar um único cache no aparelho. */
-private fun clearLegacyCache(ctx: Context) {
+@Synchronized private fun clearLegacyCache(ctx: Context) {
     if (legacyCacheCleared) return
     legacyCacheCleared = true
     runCatching { File(ctx.cacheDir, "pandora-thumbs").deleteRecursively() }
 }
-
-/** LRU único: mesma regra e limite do cache nativo, incluindo as variantes. */
-private fun trimSharedCache(ctx: Context) {
-    val prefs = ctx.getSharedPreferences("pandora.thumbnail.cache", 0)
-    val limitMb = PandoraMediaBudget.thumbnailLimitMb(prefs.getInt("limitMb", 64))
-    if (limitMb == 0) return
-    val limit = PandoraMediaBudget.thumbnailDiskBytes(limitMb)
-    val files = pandoraThumbnailDir(ctx).listFiles()
-        ?.filter { it.isFile && sharedThumbName.matches(it.name) }
-        ?.sortedBy { it.lastModified() }.orEmpty()
-    var size = files.sumOf { it.length() }
-    var count = files.size
-    for (file in files) {
-        if (size <= limit && count <= 1800) break
-        val bytes = file.length()
-        if (file.delete()) { size -= bytes; count-- }
-    }
-}
-
-/** Gravação atômica; o primeiro gravador define o conteúdo, como no cache nativo. */
+private fun sharedCacheLimit(ctx:Context):Long = PandoraMediaBudget.thumbnailDiskBytes(
+    ctx.getSharedPreferences("pandora.thumbnail.cache",0).getInt("limitMb",64)
+)
 private fun saveSharedAtomic(ctx: Context, key: String, bytes: ByteArray) {
-    if (bytes.isEmpty() || bytes.size > 2_000_000L) return
-    val dir = pandoraThumbnailDir(ctx)
-    dir.mkdirs()
-    val target = File(dir, key)
-    if (target.exists()) return
-    val temp = File(dir, key + ".tmp")
-    runCatching {
-        temp.writeBytes(bytes)
-        if (!temp.renameTo(target)) temp.delete()
-    }
-    trimSharedCache(ctx)
+    runCatching { pandoraThumbnailCache(ctx).write(key,bytes,sharedCacheLimit(ctx)) }
 }
 
 private fun compressThumb(bitmap: Bitmap, png: Boolean): ByteArray? = try {
@@ -299,13 +275,12 @@ internal fun FilePreview(
         if (bitmap != null) return@LaunchedEffect
         bitmap = withContext(Dispatchers.IO) {
             clearLegacyCache(context)
-            if (thumbnailCooldown.blocked(diskKey)) return@withContext null
-            val disk = File(pandoraThumbnailDir(context), diskKey)
-            val fromDisk = if (disk.isFile && disk.length() in 1L..2_000_000L) {
-                BitmapFactory.decodeFile(disk.absolutePath)?.also {
-                    disk.setLastModified(System.currentTimeMillis())
+            val fromDisk = runCatching {
+                pandoraThumbnailCache(context).read(diskKey,sharedCacheLimit(context))?.let {
+                    BitmapFactory.decodeByteArray(it,0,it.size)
                 }
-            } else null
+            }.getOrNull()
+            if (fromDisk==null&&thumbnailCooldown.blocked(diskKey)) return@withContext null
             val result = fromDisk ?: ThumbLoader.load(diskKey) {
                 val produced = loadBitmap(context, file, isDirectory, generationPx)
                 if (produced == null) thumbnailCooldown.record(diskKey)
