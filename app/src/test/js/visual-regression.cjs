@@ -521,7 +521,7 @@ console.log('Pandora native capability and non-simulated fallback checks OK');
 
 const conversionCatalogStart=adapter.indexOf('  const conversions=['),conversionCatalogEnd=adapter.indexOf('  let videoHistory=',conversionCatalogStart);
 assert.ok(conversionCatalogStart>=0&&conversionCatalogEnd>conversionCatalogStart);
-const conversionCatalog=new Function(adapter.slice(conversionCatalogStart,conversionCatalogEnd)+';return conversions')();
+const {conversions:conversionCatalog,conversionOptions}=new Function(adapter.slice(conversionCatalogStart,conversionCatalogEnd)+';return {conversions,conversionOptions}')();
 const conversionIds=conversionCatalog.map(item=>item.id);
 for(const id of ['images-pdf','images-cbz','pdf-cbz','comic-pdf'])assert.ok(conversionIds.includes(id),id);
 assert.equal(conversionCatalog.find(item=>item.id==='images-pdf').to,'PDF');
@@ -688,3 +688,25 @@ assert.deepEqual(backup.validateMusicPlaylistBackup(fixture)[0].paths,['["SD","a
 assert.equal(backup.mergeMusicPlaylistBackup([{name:'Favoritas',paths:[]}],backup.validateMusicPlaylistBackup(fixture))[1].name,'Favoritas (2)');
 assert.throws(()=>backup.validateMusicPlaylistBackup({...fixture,playlists:[{name:'Inválida',paths:['["SD","..","a.mp3"]']}]}));
 console.log('Pandora music playlist backup validation and non-destructive merge OK');
+
+// Converter is file-first; options are computed from actual selected paths.
+const conversionFor=(...exts)=>conversionOptions(exts.map(ext=>({ext}))).map(c=>c.id);
+assert.deepEqual(conversionFor('png'),['image-jpg','image-webp','images-pdf','images-cbz']);
+assert.deepEqual(conversionFor('png','jpg'),['image-webp','images-pdf','images-cbz']);
+assert.deepEqual(conversionFor('pdf'),['pdf-png','pdf-jpg','pdf-cbz']);
+assert.deepEqual(conversionFor('pdf','pdf'),['pdf-png','pdf-jpg']);
+assert.deepEqual(conversionFor('mp4','mp3'),['media-wav','media-flac','media-m4a']);
+assert.deepEqual(conversionFor('pdf','mp3'),[]);
+assert.deepEqual(conversionFor(...Array(101).fill('png')),[]);
+assert.ok(conversionFor('svgz').includes('image-png'));
+assert.ok(conversionFor('ipv').includes('image-webp'));
+const workspaceBody=adapter.slice(adapter.indexOf('  function conversionWorkspace('),adapter.indexOf('  function conversionRoutes('));
+assert.ok(workspaceBody.includes('conversionRow(r,t)'));
+assert.ok(workspaceBody.includes('data-convert-category'));
+const iconBody=adapter.slice(adapter.indexOf('  function moduleIcon('),adapter.indexOf('  function moduleRow('));
+assert.ok(iconBody.includes("'convert'")&&iconBody.includes('data-explorer-thumb'));
+const convertDialogBody=adapter.slice(adapter.indexOf('  function conversionDialog('),adapter.indexOf('  window.PandoraModuleHTML='));
+assert.ok(convertDialogBody.includes('paths:rows.map(r=>r.path)'));
+assert.ok(convertDialogBody.includes('data-conversion-quality'));
+assert.ok(adapter.includes("if(t.title==='Conversor')return conversionWorkspace(t)"));
+console.log('Pandora file-first offline converter checks OK');

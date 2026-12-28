@@ -5,6 +5,10 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.ImageDecoder
+import android.graphics.Rect
+import android.os.Build
+import java.nio.ByteBuffer
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import java.io.File
@@ -13,14 +17,21 @@ import java.nio.file.Files
 import kotlin.math.sqrt
 
 internal object PandoraModuleConversion {
+    private val raster=setOf("jpg","jpeg","jpe","png","webp","bmp","gif","heic","heif","avif","svg","svgz","psd","psb","ipv","rpgmvp","png_")
     val conversions=mapOf("rpgmvp-png" to setOf("rpgmvp"),"mz-png" to setOf("png_"),
         "jpg-png" to setOf("jpg","jpeg"),"png-jpg" to setOf("png"),"webp-png" to setOf("webp"),
         "webp-jpg" to setOf("webp"),"bmp-png" to setOf("bmp"),"gif-png" to setOf("gif"),
         "pdf-png" to setOf("pdf"),"pdf-jpg" to setOf("pdf"),
         "images-pdf" to setOf("jpg","jpeg","png","webp","bmp","gif"),
         "images-cbz" to setOf("jpg","jpeg","png","webp","bmp","gif"),
-        "pdf-cbz" to setOf("pdf"),"comic-pdf" to setOf("cbz","cbr"))
-    fun extension(kind:String)=when(kind){"images-pdf","comic-pdf"->"pdf";"images-cbz","pdf-cbz"->"cbz";else->if(kind.endsWith("-jpg"))"jpg"else "png"}
+        "pdf-cbz" to setOf("pdf"),"comic-pdf" to setOf("cbz","cbr"),
+        "image-png" to (raster-"png"),"image-jpg" to (raster-setOf("jpg","jpeg","jpe")),
+        "image-webp" to (raster-"webp"))+PandoraOfflineAudio.conversions
+    fun extension(kind:String)=when(kind){
+        "images-pdf","comic-pdf"->"pdf"
+        "images-cbz","pdf-cbz"->"cbz"
+        else->kind.substringAfterLast('-').also{require(it in setOf("png","jpg","webp","wav","flac","m4a")){"Saída indisponível."}}
+    }
     fun pdfSize(width:Int,height:Int,maxPixels:Long):Pair<Int,Int>{
         require(width>0&&height>0&&maxPixels>0){"Dimensões de página inválidas."}
         val scale=minOf(150.0/72,4096.0/maxOf(width,height),sqrt(maxPixels/(width.toDouble()*height)))
@@ -37,7 +48,14 @@ internal object PandoraModuleConversion {
     }
     private fun writeBitmap(bitmap:Bitmap,target:File,ext:String,quality:Int){
         target.outputStream().use{out->
-            require(bitmap.compress(if(ext=="jpg")Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG,quality,out)){"Falha na conversão."}
+            val format=when(ext){
+                "jpg"->Bitmap.CompressFormat.JPEG
+                "webp"->if(Build.VERSION.SDK_INT>=30){
+                    if(quality==100)Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP_LOSSY
+                }else Bitmap.CompressFormat.WEBP
+                else->Bitmap.CompressFormat.PNG
+            }
+            require(bitmap.compress(format,quality,out)){"Falha na conversão."}
             out.fd.sync()
         }
         val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
@@ -50,25 +68,33 @@ internal object PandoraModuleConversion {
         require(folder.isDirectory&&folder.canWrite()){"Pasta de conversão indisponível."}
         val modified=source.lastModified();val length=source.length()
         val ext=extension(kind)
-        PandoraOperation.item(source.name,length)
+        if(kind in PandoraOfflineAudio.conversions){
+            val target=available(folder,PandoraConflictNames.fit(source.nameWithoutExtension,"."+ext),false)
+            return PandoraOfflineAudio.convert(source,folder,target,kind,modified,length)
+        }
+        PandoraOperation.item(source.name)
         if(kind.startsWith("pdf-"))return convertPdf(source,folder,ext,maxPixels,modified,length,quality)
         val target=available(folder,PandoraConflictNames.fit(source.nameWithoutExtension,"."+ext),false)
         val temp=File(folder,".pandora-convert-"+UUID.randomUUID()+".part")
         try{
-            if(kind in setOf("rpgmvp-png","mz-png")){
+            val sourceExt=source.extension.lowercase()
+            if(ext=="png"&&sourceExt in setOf("rpgmvp","png_")){
                 val data=rpg(source)
                 val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
                 BitmapFactory.decodeByteArray(data,0,data.size,bounds)
                 require(bounds.outWidth>0&&bounds.outHeight>0){"Imagem RPG Maker inválida."}
                 PandoraStorageErrors.requireSpace(folder,data.size.toLong())
                 temp.outputStream().use{it.write(data);it.fd.sync()}
+            }else if(ext=="png"&&sourceExt=="ipv"){
+                val preview=PandoraIpvPreview.savedPreview(source)?:error("Composição IPV não reconhecida.")
+                PandoraStorageErrors.requireSpace(folder,preview.size.toLong())
+                temp.outputStream().use{out->PandoraIpvPreview.copySavedPreview(source,out);out.fd.sync()}
             }else{
-                val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
-                BitmapFactory.decodeFile(source.absolutePath,bounds)
-                require(bounds.outWidth>0&&bounds.outHeight>0&&bounds.outWidth.toLong()*bounds.outHeight<=maxPixels){"Imagem inválida ou acima do limite de "+(maxPixels/1_000_000)+" MP neste aparelho."}
-                val bitmap=BitmapFactory.decodeFile(source.absolutePath,BitmapFactory.Options().apply{inPreferredConfig=Bitmap.Config.ARGB_8888})?:error("Imagem não decodificada.")
+                val bitmap=decodeImage(source,maxPixels,rpg)
                 var image=bitmap
                 try{
+                    // Allow enough storage for an uncompressed raster plus a small margin.
+                    PandoraStorageErrors.requireSpace(folder,bitmap.width.toLong()*bitmap.height*4+65536)
                     if(ext=="jpg"&&bitmap.hasAlpha()){
                         image=Bitmap.createBitmap(bitmap.width,bitmap.height,Bitmap.Config.ARGB_8888)
                         Canvas(image).apply{drawColor(Color.WHITE);drawBitmap(bitmap,0f,0f,null)}
@@ -78,9 +104,40 @@ internal object PandoraModuleConversion {
             }
             PandoraOperation.check()
             require(temp.length()>0L&&source.length()==length&&source.lastModified()==modified){"Origem mudou ou conversão vazia."}
+            require(!target.exists()){"Já existe um arquivo com esse nome."}
             Files.move(temp.toPath(),target.toPath())
             return target
         }finally{temp.delete()}
+    }
+    /** Read full original pixels or fail explicitly; SVG is intentionally rasterized
+     * within the vector renderer's safe dimensions. Android applies EXIF orientation. */
+    private fun decodeImage(source:File,maxPixels:Long,rpg:(File)->ByteArray):Bitmap{
+        fun check(w:Int,h:Int,limit:Long=maxPixels){
+            require(w>0&&h>0&&w.toLong()*h<=limit){"Imagem inválida ou acima do limite de "+(limit/1_000_000)+" MP neste aparelho."}
+        }
+        val ext=source.extension.lowercase()
+        if(ext in setOf("psd","psb")){
+            val size=PandoraPsdPreview.size(source)
+            check(size.width,size.height,minOf(maxPixels,6_000_000L))
+            return PandoraPsdPreview.region(source,Rect(0,0,size.width,size.height),1)
+        }
+        if(ext in setOf("svg","svgz")){
+            val drawable=PandoraSvgDrawable.open(source,maxPixels.toDouble())
+            val w=drawable.intrinsicWidth;val h=drawable.intrinsicHeight
+            check(w,h)
+            val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+            try{drawable.setBounds(0,0,w,h);drawable.draw(Canvas(bitmap));return bitmap}
+            catch(e:Throwable){bitmap.recycle();throw e}
+        }
+        val data=when(ext){
+            "rpgmvp","png_"->ImageDecoder.createSource(ByteBuffer.wrap(rpg(source)))
+            "ipv"->ImageDecoder.createSource(ByteBuffer.wrap(PandoraIpvPreview.read(source)))
+            else->ImageDecoder.createSource(source)
+        }
+        return ImageDecoder.decodeBitmap(data){decoder,info,_->
+            check(info.size.width,info.size.height)
+            decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
+        }
     }
     private fun convertPdf(source:File,folder:File,ext:String,maxPixels:Long,modified:Long,length:Long,quality:Int):File{
         val target=available(folder,PandoraConflictNames.fit(source.nameWithoutExtension,"_paginas_"+ext),true)

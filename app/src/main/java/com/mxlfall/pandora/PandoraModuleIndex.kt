@@ -181,7 +181,7 @@ internal object PandoraModuleIndex {
                 if(total>=MAX_ITEMS){truncated=true;break}
                 val count=counts[kind]?:0
                 if(count>=MAX_PER_KIND){truncated=true;continue}
-                val type=when(kind){"book"->"doc";"convert"->if(actualExt in documentConversionExtensions)"doc"else "image";else->kind}
+                val type=when(kind){"book"->"doc";"convert"->when(actualExt){in documentConversionExtensions->"doc";in PandoraOfflineAudio.audio->"audio";in PandoraOfflineAudio.video->"video";else->"image"};else->kind}
                 val row=JSONObject().put("path",full).put("kind",kind).put("type",type)
                     .put("name",file.name).put("ext",if(kind=="convert"||kind=="archive"&&actualExt=="zip")actualExt else ext)
                     .put("size",size).put("modified",modified)
@@ -197,6 +197,11 @@ internal object PandoraModuleIndex {
                     if(ext in bookThumbExtensions||file.name.endsWith(".fb2.zip",ignoreCase=true))row.put("thumb",thumbnail(file,modified,size))
                 }
                 if(kind=="app"&&ext in appThumbExtensions)row.put("thumb",thumbnail(file,modified,size))
+                // Registration only: the on-screen observer loads real pixels lazily.
+                if(kind=="convert"){
+                    if(type in setOf("image","video","doc")||actualExt in audioThumbExtensions)row.put("thumb",thumbnail(file,modified,size))
+                    if(type in setOf("audio","video"))row.put("duration",tag.duration).put("width",tag.width).put("height",tag.height)
+                }
                 publish(row);counts[kind]=count+1;total++
             }
         }
