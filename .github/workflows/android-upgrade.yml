@@ -28,6 +28,14 @@ jobs:
           run-id: 52163160395
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/previous-041
+      - name: Download verified Pandora 0.42 baseline
+        if: github.ref_name == 'correcoes/pandora-0.43'
+        uses: actions/download-artifact@v4
+        with:
+          name: Pandora-signed-release
+          run-id: 52338365681
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/previous-042
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'

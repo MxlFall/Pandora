@@ -3,10 +3,11 @@ name: Pandora Signed Release
 on:
   workflow_dispatch:
   push:
-    branches: [main, feat/native-media-v014, reconstrucao/pandora-0.39, correcoes/pandora-0.41, correcoes/pandora-0.42]
+    branches: [main, feat/native-media-v014, reconstrucao/pandora-0.39, correcoes/pandora-0.41, correcoes/pandora-0.42, correcoes/pandora-0.43]
     paths:
       - 'app/build.gradle.kts'
       - '.github/release/pandora-0.42-approved.json'
+      - '.github/release/pandora-0.43-approved.json'
 
 concurrency:
   group: pandora-release-${{ github.ref }}
@@ -18,7 +19,7 @@ permissions:
 
 jobs:
   assemble-release:
-    if: github.ref_name != 'correcoes/pandora-0.42' || github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release Pandora 0.42:')
+    if: (github.ref_name != 'correcoes/pandora-0.42' || github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release Pandora 0.42:')) && (github.ref_name != 'correcoes/pandora-0.43' || github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release Pandora 0.43:'))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -34,6 +35,11 @@ jobs:
         run: |
           set -euo pipefail
           python3 .github/scripts/verify-release-042.py
+      - name: Verify approved 0.43 source and tests
+        if: github.ref_name == 'correcoes/pandora-0.43'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/verify-release-043.py
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -91,6 +97,9 @@ jobs:
           grep -Fx "targetSdkVersion:'35'" "$RUNNER_TEMP/badging.txt"
           if [[ "$GITHUB_REF_NAME" == reconstrucao/pandora-0.39 || "$GITHUB_REF_NAME" == vibe/pandora-039-3f2f4d ]]; then
             grep -F "versionCode='86' versionName='0.40'" "$RUNNER_TEMP/badging.txt"
+          elif [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.43 ]]; then
+            grep -F "versionCode='89' versionName='0.43'" "$RUNNER_TEMP/badging.txt"
+            unzip -l "$apk" | grep -F 'assets/licenses/FFmpegKit-NOTICE.txt'
           elif [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.42 ]]; then
             grep -F "versionCode='88' versionName='0.42'" "$RUNNER_TEMP/badging.txt"
             unzip -l "$apk" | grep -F 'assets/licenses/FFmpegKit-NOTICE.txt'
@@ -108,6 +117,6 @@ jobs:
           retention-days: 15
 
   check-upgrade:
-    if: github.ref_name == 'reconstrucao/pandora-0.39' || github.ref_name == 'vibe/pandora-039-3f2f4d' || github.ref_name == 'correcoes/pandora-0.41' || github.ref_name == 'correcoes/pandora-0.42'
+    if: github.ref_name == 'reconstrucao/pandora-0.39' || github.ref_name == 'vibe/pandora-039-3f2f4d' || github.ref_name == 'correcoes/pandora-0.41' || github.ref_name == 'correcoes/pandora-0.42' || github.ref_name == 'correcoes/pandora-0.43'
     needs: assemble-release
     uses: ./.github/workflows/android-upgrade.yml

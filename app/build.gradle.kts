@@ -23,8 +23,8 @@ android {
         applicationId = "com.mxlfall.pandora"
         minSdk = 29
         targetSdk = 35
-        versionCode = 88
-        versionName = "0.42"
+        versionCode = 89
+        versionName = "0.43"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

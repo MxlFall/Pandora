@@ -44,7 +44,11 @@ collect_diagnostics(){
     exit "$status"
 }
 trap collect_diagnostics EXIT
-if [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.42 ]]; then
+if [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.43 ]]; then
+    old="$RUNNER_TEMP/previous-042/app-release.apk"
+    echo "a5b0bbbee5f96cf4a8a3d746ce6b1619d36cabce0bf9e3724581b0945267a42e  $old" | sha256sum -c -
+    baseline=88
+elif [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.42 ]]; then
     old="$RUNNER_TEMP/previous-041/app-release.apk"
     echo "24b87de59b5c3a9616daf82d7e8ea16ab9a7c476eab25549da0587842731ac94  $old" | sha256sum -c -
     baseline=87
@@ -79,7 +83,7 @@ launch(){
 launch
 adb shell am force-stop "$package"
 adb install -r -g "$RUNNER_TEMP/signed/app-release.apk"
-if [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.42 ]]; then version 88; elif [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.41 ]]; then version 87; else version 86; fi
+if [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.43 ]]; then version 89; elif [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.42 ]]; then version 88; elif [[ "$GITHUB_REF_NAME" == correcoes/pandora-0.41 ]]; then version 87; else version 86; fi
 echo "Instalação sobre o build $baseline aprovada na API $API" >> "$GITHUB_STEP_SUMMARY"
 launch
 adb shell pidof "$package" || { adb logcat -d -b crash -t 30; exit 1; }
